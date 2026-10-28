@@ -1,0 +1,248 @@
+"""Pannello "Effetti" con anteprima live e preset, separato dalle proprietà generali.
+
+Contiene: scelta dell'effetto (con descrizione), modalità colore, intensità,
+parametri avanzati raggruppati e preset rapidi ("Comic classico", "Inchiostro",
+"Manga B/N", "Sin City", "Acquerello", "Pop art").
+"""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from effects.engine import list_effects
+from models.document import EffectParams, Panel
+from ui.widgets import SliderRow, section_label, separator
+
+PRESETS: dict[str, dict[str, object]] = {
+    "Comic classico": {"effect_id": "cartoon", "colors": 8, "mono": "color", "intensity": 0.75, "edge_px": 2.5},
+    "Inchiostro": {"effect_id": "ink", "mono": "bw", "intensity": 0.8, "edge_px": 2.0, "threshold": 0.5},
+    "Manga B/N": {"effect_id": "screentone", "mono": "bw", "hatch_px": 0.6, "halftone_angle": 45.0},
+    "Sin City": {"effect_id": "noir", "mono": "bw", "threshold": 0.5, "edge_px": 2.0},
+    "Acquerello": {"effect_id": "watercolor", "colors": 12, "mono": "color", "blur_px": 2.5},
+    "Schizzo a matita": {"effect_id": "pencil", "mono": "bw", "intensity": 0.8},
+    "Matita": {"effect_id": "pencil", "mono": "bw", "intensity": 0.8},
+    "Olio": {"effect_id": "oil", "mono": "color", "colors": 14, "blur_px": 3.0},
+    "Hand Sketch": {"effect_id": "pencil", "mono": "bw", "intensity": 0.6},
+    "Ink Brush": {"effect_id": "ink", "mono": "bw", "intensity": 0.7, "edge_px": 1.5},
+    "Cross‑Hatch": {"effect_id": "hatching", "mono": "bw", "hatch_px": 0.5, "intensity": 0.5},
+}
+
+
+
+class EffectsPanel(QWidget):
+    """Controlli dell'effetto per la vignetta selezionata."""
+
+    def __init__(self, controller, parent=None) -> None:
+        super().__init__(parent)
+        self.controller = controller
+        self.panel: Panel | None = None
+        self._building = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(4)
+        self.title = QLabel("Effetti")
+        f = self.title.font()
+        f.setBold(True)
+        f.setPointSize(f.pointSize() + 1)
+        self.title.setFont(f)
+        lay.addWidget(self.title)
+        self.hint = QLabel("Seleziona una vignetta con una foto per applicare un effetto.")
+        self.hint.setWordWrap(True)
+        lay.addWidget(self.hint)
+        self.body = QVBoxLayout()
+        self.body.setSpacing(4)
+        lay.addLayout(self.body)
+        lay.addStretch(1)
+        self._rows: list[SliderRow] = []
+        self._build_empty()
+        controller.selection_changed.connect(self.show_element)
+        controller.page_changed.connect(lambda _i: self.show_element(controller.selection))
+
+    # ------------------------------------------------------------------
+    def _clear(self) -> None:
+        self._rows.clear()
+        while self.body.count():
+            item = self.body.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+            elif item.layout() is not None:
+                self._clear_layout(item.layout())
+
+    @staticmethod
+    def _clear_layout(layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+            elif item.layout() is not None:
+                EffectsPanel._clear_layout(item.layout())
+
+    def _build_empty(self) -> None:
+        self._building = True
+        self._clear()
+        self.body.addWidget(QLabel("Nessuna vignetta selezionata."))
+        self._building = False
+
+    # ------------------------------------------------------------------
+    def show_element(self, element) -> None:
+        """Mostra i controlli dell'effetto per la vignetta selezionata."""
+        panel = element if isinstance(element, Panel) else None
+        self._building = True
+        self._clear()
+        self.panel = panel
+        if panel is None:
+            self.hint.setText("Seleziona una vignetta con una foto per applicare un effetto.")
+            self.body.addWidget(QLabel("Nessuna vignetta selezionata."))
+            self._building = False
+            return
+        if panel.photo is None:
+            self.hint.setText("Questa vignetta non ha una foto: inseriscine una per usare gli effetti.")
+            btn = QPushButton("Scegli foto…")
+            btn.clicked.connect(lambda: self.controller.choose_photo_for(panel))
+            self.body.addWidget(btn)
+            self._building = False
+            return
+        self.hint.setText("L'anteprima si aggiorna in tempo reale; l'export ricompone la foto all'originale.")
+        effect = panel.photo.effect
+
+        # --- scelta effetto
+        combo = QComboBox()
+        for eff in list_effects():
+            combo.addItem(eff.label, eff.id)
+        combo.setCurrentIndex(max(0, combo.findData(effect.effect_id)))
+        combo.currentIndexChanged.connect(self._on_effect_changed)
+        self.body.addWidget(QLabel("Effetto"))
+        self.body.addWidget(combo)
+        self.desc = QLabel(next((e.description for e in list_effects() if e.id == effect.effect_id), ""))
+        self.desc.setWordWrap(True)
+        self.desc.setStyleSheet("color: #777; font-size: 11px;")
+        self.body.addWidget(self.desc)
+
+        # --- modalità colore
+        mono = QComboBox()
+        for key, lab in (("color", "A colori"), ("bw", "Bianco e nero"), ("sepia", "Seppia")):
+            mono.addItem(lab, key)
+        mono.setCurrentIndex(max(0, mono.findData(effect.mono)))
+        mono.currentIndexChanged.connect(lambda i: self._set(mono=mono.itemData(i)))
+        self.body.addWidget(QLabel("Modalità colore"))
+        self.body.addWidget(mono)
+
+        # --- preset
+        self.body.addWidget(section_label("Preset"))
+        presets = QWidget()
+        pl = QHBoxLayout(presets)
+        pl.setContentsMargins(0, 0, 0, 0)
+        for name in ("Comic classico", "Inchiostro", "Sin City"):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
+            pl.addWidget(b)
+        self.body.addWidget(presets)
+        presets2 = QWidget()
+        pl2 = QHBoxLayout(presets2)
+        pl2.setContentsMargins(0, 0, 0, 0)
+        for name in ("Manga B/N", "Acquerello", "Schizzo a matita"):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
+            pl2.addWidget(b)
+        self.body.addWidget(presets2)
+        presets3 = QWidget()
+        pl3 = QHBoxLayout(presets3)
+        pl3.setContentsMargins(0, 0, 0, 0)
+        for name in ("Hand Sketch", "Ink Brush", "Cross‑Hatch"):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
+            pl3.addWidget(b)
+        self.body.addWidget(presets3)
+        # --- parametri principali
+        self.body.addWidget(separator())
+        self._slider("Intensità", "intensity", 0.0, 1.0, 0.02, 2, effect)
+        self._slider("Spessore bordi", "edge_px", 0.5, 12.0, 0.5, 1, effect, suffix=" px")
+        self._slider("Numero colori", "colors", 2, 32, 1, 0, effect)
+        self._slider("Soglia", "threshold", 0.05, 0.95, 0.01, 2, effect)
+
+        # --- parametri avanzati
+        box = QGroupBox("Avanzati")
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(6, 12, 6, 6)
+        self.body.addWidget(box)
+        self._slider("Contrasto", "contrast", -100, 100, 1, 0, effect, layout=bl, suffix="")
+        self._slider("Luminosità", "brightness", -100, 100, 1, 0, effect, layout=bl)
+        self._slider("Saturazione", "saturation", -100, 100, 1, 0, effect, layout=bl)
+        self._slider("Retino (LPI)", "halftone_lpi", 10, 100, 1, 0, effect, layout=bl)
+        self._slider("Angolo retino", "halftone_angle", 0, 90, 1, 0, effect, layout=bl, suffix="°")
+        self._slider("Passo tratteggio", "hatch_px", 0.5, 4.0, 0.1, 2, effect, layout=bl, suffix=" px")
+        self._slider("Raggio sfocature", "blur_px", 0.5, 8.0, 0.5, 1, effect, layout=bl, suffix=" px")
+
+        reset = QPushButton("Ripristina parametri")
+        reset.clicked.connect(self._reset)
+        self.body.addWidget(reset)
+        self._building = False
+
+    # ------------------------------------------------------------------
+    def _slider(
+        self,
+        label: str,
+        attr: str,
+        lo: float,
+        hi: float,
+        step: float,
+        decimals: int,
+        effect: EffectParams,
+        layout=None,
+        suffix: str = "",
+    ) -> SliderRow:
+        row = SliderRow(label, lo, hi, float(getattr(effect, attr)), step, decimals, suffix)
+        row.value_changed.connect(lambda v, a=attr: self._set(**{a: v}))
+        (layout or self.body).addWidget(row)
+        self._rows.append(row)
+        return row
+
+    def _set(self, **kwargs) -> None:
+        if self._building or self.panel is None:
+            return
+        self.controller.update_effect(self.panel, **kwargs)
+        # aggiorna la descrizione se cambia l'effetto
+        if "effect_id" in kwargs:
+            self.desc.setText(next((e.description for e in list_effects() if e.id == kwargs["effect_id"]), ""))
+
+    def _on_effect_changed(self, index: int) -> None:
+        combo = self.sender()
+        if combo is None:
+            return
+        self._set(effect_id=combo.itemData(index))
+
+    def _apply_preset(self, name: str) -> None:
+        preset = PRESETS.get(name)
+        if preset is None or self.panel is None:
+            return
+        self.controller.update_effect(self.panel, **preset)
+        self.show_element(self.panel)
+
+    def _reset(self) -> None:
+        if self.panel is None:
+            return
+        self.controller.update_effect(
+            self.panel,
+            intensity=0.75,
+            edge_px=2.0,
+            colors=8,
+            contrast=0.0,
+            brightness=0.0,
+            saturation=0.0,
+            threshold=0.5,
+            halftone_lpi=45.0,
+            halftone_angle=45.0,
+            hatch_px=0.6,
+            blur_px=1.5,
+        )
+        self.show_element(self.panel)

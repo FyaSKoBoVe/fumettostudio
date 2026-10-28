@@ -1,0 +1,406 @@
+"""Scena dell'editor: pagina in millimetri, guide di stampa, efetti e foto.
+
+La scena ha origine nell'angolo in alto a sinistra del **rifilo** della pagina e
+unità = millimetri. Il margine di abbondanza (bleed) vive in coordinate negative;
+le guide (bleed, area di sicurezza, margini, griglia) sono disegnate nel
+``drawBackground`` e non fanno parte del contenuto esportato.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene
+
+from models.document import Balloon, ComicDocument, Page, Panel, TextBox
+from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem
+
+TEMPLATE_COLORS = {
+    "trim": QColor(0, 0, 0, 90),
+    "bleed": QColor(220, 40, 40, 140),
+    "safe": QColor(40, 120, 220, 140),
+    "margin": QColor(120, 120, 120, 110),
+    "grid": QColor(0, 0, 0, 22),
+}
+
+
+class GuidesItem(QGraphicsItem):
+    """Elemento grafico dedicato alle guide personalizzate (sempre ridisegnate).
+
+    Disegnare le guide nel ``drawBackground`` le rendeva invisibili con le
+    modalità di aggiornamento della vista che mettono in cache lo sfondo: come
+    elemento della scena non hanno questo problema e restano sopra le vignette.
+    """
+
+    def __init__(self, scene: PageScene) -> None:
+        super().__init__()
+        self._scene_ref = scene
+        self._bounds = QRectF(-100, -100, 200, 200)
+        self.setZValue(50_000.0)
+        self.setAcceptedMouseButtons(Qt.NoButton)
+
+    def boundingRect(self) -> QRectF:
+        # rettangolo memorizzato: chiedere sceneRect() alla scena farebbe ricadere
+        # il calcolo sul boundingRect dell'elemento (ricorsione infinita)
+        return self._bounds
+
+    def sync_bounds(self) -> None:
+        """Aggiorna l'area dell'elemento (dopo un cambio di formato pagina)."""
+        self.prepareGeometryChange()
+        self._bounds = QRectF(self._scene_ref.sceneRect())
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        sc = self._scene_ref
+        if sc.page is None or not sc.show_guides:
+            return
+        w, h = sc.page.settings.size()
+        bleed = sc.page.settings.bleed_mm
+        painter.setPen(Qt.NoPen)
+        color = QColor(0, 190, 255, 220)
+        for gx in sc.guides_x:
+            painter.fillRect(QRectF(gx - 0.12, -bleed, 0.24, h + 2 * bleed), color)
+        for gy in sc.guides_y:
+            painter.fillRect(QRectF(-bleed, gy - 0.12, w + 2 * bleed, 0.24), color)
+
+
+class PageScene(QGraphicsScene):
+    """Scena che contiene una sola pagina del documento."""
+
+    selection_details_changed = Signal(object)  # elemento selezionato (o None)
+
+    def __init__(self, controller, parent=None) -> None:
+        super().__init__(parent)
+        self.controller = controller
+        self.doc: ComicDocument | None = None
+        self.page: Page | None = None
+        self.items_by_id: dict[str, QGraphicsItem] = {}
+        self.show_bleed = True
+        self.show_safe = True
+        self.show_margins = True
+        self.show_grid = False
+        # guide personalizzate: posizioni in mm dal rifilo
+        self.guides_x: list[float] = []
+        self.guides_y: list[float] = []
+        self.show_guides = True
+        self._drag_guide = None  # ("v" | "o", indice) durante il trascinamento
+        self._new_guide_hint = None  # ("v" | "o", valore) mentre si crea una guida
+        self._guides_item = GuidesItem(self)
+        self._guides_item.sync_bounds()
+        self.addItem(self._guides_item)
+        self.grid_mm = 5.0
+        self.snap_enabled = True
+        self.dark_outside = True
+        self.setBackgroundBrush(QBrush(QColor("#3a3d42")))
+
+    # ------------------------------------------------------------------ pagina
+    def set_page(self, doc: ComicDocument, page: Page) -> None:
+        """Carica una pagina nella scena (creando gli elementi grafici).
+
+        Gli elementi precedenti vengono rimossi uno a uno (``clear``): è
+        necessario perché la scena deve restare viva per i segnali di selezione.
+        """
+        for item in list(self.items()):
+            if item is getattr(self, "_guides_item", None):
+                continue  # le guide sono un elemento permanente della scena
+            self.removeItem(item)
+        self.items_by_id.clear()
+        self.doc = doc
+        self.page = page
+        w, h = page.settings.size()
+        bleed = page.settings.bleed_mm
+        # margine attorno al foglio sufficiente per bleed + segni di taglio
+        margin = bleed + max(4.0, page.settings.margin_mm) + 2.0
+        self.setSceneRect(QRectF(-margin, -margin, w + 2 * margin, h + 2 * margin))
+        if hasattr(self, "_guides_item"):
+            self._guides_item.sync_bounds()
+        for panel in page.panels:
+            self.add_panel_item(panel)
+        for balloon in page.balloons:
+            self.add_balloon_item(balloon)
+        for box in page.texts:
+            self.add_textbox_item(box)
+        self.add_title_item(page.title)
+        self.refresh_from_models()
+        self.update()
+
+    def refresh_from_models(self) -> None:
+        """Riallinea tutti gli elementi grafici ai modelli (layers, visibilità, z)."""
+        for item in self.items():
+            if hasattr(item, "sync_from_model"):
+                item.sync_from_model()  # type: ignore[attr-defined]
+        self.update()
+
+    def _register(self, element_id: str, item: QGraphicsItem) -> None:
+        self.items_by_id[element_id] = item
+        self.addItem(item)
+
+    def add_panel_item(self, panel: Panel) -> PanelItem:
+        item = PanelItem(panel, self.controller)
+        self._register(panel.id, item)
+        return item
+
+    def add_balloon_item(self, balloon: Balloon) -> BalloonItem:
+        item = BalloonItem(balloon, self.controller)
+        self._register(balloon.id, item)
+        return item
+
+    def add_textbox_item(self, box: TextBox) -> TextBoxItem:
+        item = TextBoxItem(box, self.controller)
+        self._register(box.id, item)
+        return item
+
+    def add_title_item(self, title) -> TitleItem:
+        item = TitleItem(title, self.controller)
+        self._register(f"title:{id(title)}", item)
+        return item
+
+    def remove_element(self, element) -> None:
+        """Toglie un elemento dalla scena (non dal modello)."""
+        key = self._key_for(element)
+        item = self.items_by_id.pop(key, None)
+        if item is not None:
+            self.removeItem(item)
+
+    def item_for(self, element) -> QGraphicsItem | None:
+        return self.items_by_id.get(self._key_for(element))
+
+    def _key_for(self, element) -> str:
+        for attr in ("id",):
+            val = getattr(element, attr, None)
+            if val:
+                return val
+        return f"title:{id(element)}"
+
+    # ------------------------------------------------------------------ sfondo
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        painter.fillRect(rect, self.backgroundBrush())
+        if self.page is None:
+            return
+        s = self.page.settings
+        w, h = s.size()
+        bleed = s.bleed_mm
+        painter.setRenderHint(QPainter.Antialiasing, True)
+
+        # foglio con bleed
+        paper = QColor("#ffffff") if s.paper != "color" else QColor(s.paper_color)
+        if s.paper == "aged":
+            paper = QColor("#f3e7c7")
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(paper)
+        painter.drawRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed))
+
+        # ombra/ritaglio: annerisce fuori dal bleed
+        if self.dark_outside:
+            outside = QColor(0, 0, 0, 60)
+            painter.setBrush(outside)
+            frame = QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed)
+            painter.drawRect(QRectF(rect.left(), rect.top(), frame.left() - rect.left(), rect.height()))
+            painter.drawRect(QRectF(frame.right(), rect.top(), rect.right() - frame.right(), rect.height()))
+            painter.drawRect(QRectF(frame.left(), rect.top(), frame.width(), frame.top() - rect.top()))
+            painter.drawRect(QRectF(frame.left(), frame.bottom(), frame.width(), rect.bottom() - frame.bottom()))
+
+        # griglia
+        if self.show_grid:
+            pen = QPen(TEMPLATE_COLORS["grid"])
+            pen.setWidthF(0.1)
+            painter.setPen(pen)
+            step = self.grid_mm
+            x = 0.0
+            while x <= w + 1e-6:
+                painter.drawLine(QPointF(x, 0), QPointF(x, h))
+                x += step
+            y = 0.0
+            while y <= h + 1e-6:
+                painter.drawLine(QPointF(0, y), QPointF(w, y))
+                y += step
+
+        # guide
+        if self.show_margins:
+            pen = QPen(TEMPLATE_COLORS["margin"])
+            pen.setWidthF(0.15)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            m = s.margin_mm
+            painter.drawRect(QRectF(m, m, w - 2 * m, h - 2 * m))
+        if self.show_safe:
+            pen = QPen(TEMPLATE_COLORS["safe"])
+            pen.setWidthF(0.25)
+            pen.setStyle(Qt.DashDotLine)
+            painter.setPen(pen)
+            safe = s.safe_rect()
+            painter.drawRect(QRectF(safe.x, safe.y, safe.w, safe.h))
+        if self.show_bleed:
+            pen = QPen(TEMPLATE_COLORS["bleed"])
+            pen.setWidthF(0.3)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed))
+
+        if self._new_guide_hint is not None:
+            kind, value = self._new_guide_hint
+            pen = QPen(QColor(255, 120, 0, 220))
+            pen.setWidthF(0.3)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            if kind == "v":
+                painter.drawLine(QPointF(value, -bleed), QPointF(value, h + bleed))
+            else:
+                painter.drawLine(QPointF(-bleed, value), QPointF(w + bleed, value))
+
+        # linee di rifilo
+        pen = QPen(TEMPLATE_COLORS["trim"])
+        pen.setWidthF(0.2)
+        pen.setStyle(Qt.SolidLine)
+        painter.setPen(pen)
+        painter.drawRect(QRectF(0, 0, w, h))
+
+        # etichette delle guide
+        painter.setPen(QPen(QColor(90, 90, 90), 0.15))
+        font = QFont()
+        painter.setFont(font)
+        painter.save()
+        painter.translate(-bleed - 1.2, -bleed - 1.2)
+        painter.setPen(QColor(60, 60, 60))
+        painter.drawText(QRectF(0, -8, 80, 6), Qt.AlignLeft, f"{w:.1f} × {h:.1f} mm  bleed {bleed:.1f} mm")
+        painter.restore()
+
+    # ------------------------------------------------------------------ guide
+    GUIDE_TOL_MM = 1.2
+
+    def _sync_guides_item(self) -> None:
+        """Aggiorna l'elemento grafico delle guide (dopo ogni modifica)."""
+        self._guides_item.update()
+
+    def set_guides_visible(self, visible: bool) -> None:
+        """Mostra/nasconde le guide personalizzate."""
+        self.show_guides = bool(visible)
+        self._sync_guides_item()
+
+    def guide_at(self, point: QPointF) -> tuple[str, int] | None:
+        """Guida personalizzata vicina al punto (``("v", i)`` o ``("o", i)``)."""
+        if not self.show_guides:
+            return None
+        for i, gx in enumerate(self.guides_x):
+            if abs(point.x() - gx) <= self.GUIDE_TOL_MM:
+                return ("v", i)
+        for i, gy in enumerate(self.guides_y):
+            if abs(point.y() - gy) <= self.GUIDE_TOL_MM:
+                return ("o", i)
+        return None
+
+    def add_guide(self, kind: str, value: float) -> None:
+        """Aggiunge una guida verticale (``v``) o orizzontale (``o``) in mm.
+
+        Le guide vivono in un elemento grafico dedicato (``self._guides_item``):
+        così il canvas le ridisegna sempre, mentre il ``drawBackground`` può
+        essere messo in cache dalla vista (``BoundingRectViewportUpdate``).
+        """
+        if self.page is None:
+            return
+        w, h = self.page.settings.size()
+        value = max(0.0, min(w if kind == "v" else h, value))
+        (self.guides_x if kind == "v" else self.guides_y).append(round(value, 2))
+        self._sync_guides_item()
+
+    def remove_guide(self, kind: str, index: int) -> None:
+        """Elimina una guida personalizzata."""
+        target = self.guides_x if kind == "v" else self.guides_y
+        if 0 <= index < len(target):
+            target.pop(index)
+            self._sync_guides_item()
+
+    def move_guide(self, kind: str, index: int, value: float) -> None:
+        """Sposta una guida (con snap alle altre guide e ai margini)."""
+        if self.page is None:
+            return
+        w, h = self.page.settings.size()
+        limit = w if kind == "v" else h
+        value = max(0.0, min(limit, value))
+        # snap morbido ai margini del rifilo e alle guide esistenti
+        for candidate in (0.0, limit):
+            if abs(value - candidate) < 0.8:
+                value = candidate
+        target = self.guides_x if kind == "v" else self.guides_y
+        target[index] = round(value, 2)
+        self._sync_guides_item()
+
+    def clear_guides(self) -> None:
+        """Toglie tutte le guide personalizzate."""
+        self.guides_x.clear()
+        self.guides_y.clear()
+        self._sync_guides_item()
+
+    # ------------------------------------------------------------------ selezione
+    def select_all(self, kinds: tuple[str, ...] = ("panels", "balloons", "text")) -> int:
+        """Seleziona tutti gli elementi dei livelli indicati (non bloccati).
+
+        Returns:
+            Numero di elementi selezionati.
+        """
+        if self.page is None:
+            return 0
+        self.clearSelection()
+        count = 0
+        page = self.page
+        collections = {"panels": page.panels, "balloons": page.balloons, "text": page.texts}
+        for kind in kinds:
+            if not page.layer_visible(kind) or page.layer_locked(kind):
+                continue
+            for element in collections.get(kind, []):
+                item = self.item_for(element)
+                if item is not None and getattr(element, "visible", True) and not getattr(element, "locked", False):
+                    item.setSelected(True)
+                    count += 1
+        return count
+
+    # ------------------------------------------------------------------ snap
+    def snap_point(self, point: QPointF, exclude=None, axes: tuple[str, ...] = ("x", "y")) -> QPointF:
+        """Aggancia un punto alla griglia o ai bordi/guide più vicini.
+
+        Args:
+            point: posizione del cursore in mm.
+            exclude: elemento da ignorare (quello in movimento).
+            axes: assi da agganciare (es. ``("x",)`` quando si trascina un lato
+                orizzontale e la coordinata Y non deve muoversi).
+        """
+        if not self.snap_enabled or self.page is None:
+            return point
+        threshold = 1.6  # mm
+        best = QPointF(point)
+        best_d = threshold
+        candidates_x = [0.0, self.page.settings.size()[0]]
+        candidates_y = [0.0, self.page.settings.size()[1]]
+        safe = self.page.settings.safe_rect()
+        candidates_x += [safe.x, safe.right]
+        candidates_y += [safe.y, safe.bottom]
+        for item in self.items():
+            if item is exclude or not isinstance(item, QGraphicsItem):
+                continue
+            if getattr(item, "panel", None) is not None or getattr(item, "box", None) is not None:
+                r = item.sceneBoundingRect()
+                candidates_x += [r.left(), r.right()]
+                candidates_y += [r.top(), r.bottom()]
+        if "x" in axes:
+            for cx in candidates_x:
+                d = abs(point.x() - cx)
+                if d < best_d:
+                    best_d = d
+                    best.setX(cx)
+        if "y" in axes:
+            for cy in candidates_y:
+                d = abs(point.y() - cy)
+                if d < best_d:
+                    best_d = d
+                    best.setY(cy)
+        if best_d >= threshold and self.show_grid:
+            best.setX(round(point.x() / self.grid_mm) * self.grid_mm)
+            best.setY(round(point.y() / self.grid_mm) * self.grid_mm)
+        return best
+
+    # ------------------------------------------------------------------ foto
+    def update_panel_photo(self, panel: Panel, pixmap: QPixmap | None) -> None:
+        """Aggiorna la foto visualizzata in una vignetta."""
+        item = self.item_for(panel)
+        if isinstance(item, PanelItem):
+            item.set_photo_pixmap(pixmap)

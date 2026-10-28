@@ -1,0 +1,1146 @@
+"""Finestra principale: barre, dock (strumenti, pagine/livelli, proprietà), canvas.
+
+Layout
+------
+* sinistra: *Strumenti* (selezione/vignette/fumetti/testo + template + evidenzia)
+  e sotto *Pagine / Livelli*
+* centro: canvas in millimetri
+* destra: *Proprietà* dell'elemento selezionato (o della pagina)
+* alto: barra dei menu e barra strumenti (file, undo/redo, pagine, zoom, export)
+
+Tema chiaro/scuro commutabile (``Visualizza → Tema``), scorciatoie in italiano.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDockWidget,
+    QDoubleSpinBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStatusBar,
+    QToolBar,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from export.project_io import PROJECT_SUFFIX, ProjectError, default_project_path, load_project, save_project
+from models.document import Balloon, ComicDocument, Panel, TextBox, new_id
+from ui.canvas import TEMPLATES, EditorView
+from ui.controller import EditorController
+from ui.panels import LayersPanel, PagesPanel
+from ui.print_preview import PrintPreviewDialog
+from ui.properties import PropertiesPanel
+from ui.template_dialogs import SaveTemplateDialog, TemplateManagerDialog
+from ui.widgets import section_label
+
+DARK_STYLE = """
+QMainWindow, QWidget { background: #2b2d31; color: #e4e6eb; }
+QDockWidget::title { background: #34373c; padding: 4px; }
+QGroupBox { border: 1px solid #45484e; border-radius: 4px; margin-top: 8px; }
+QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #cfd3d9; }
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit { background: #1f2125; color: #e4e6eb; border: 1px solid #4a4d53; border-radius: 3px; padding: 2px; }
+QToolBar { background: #34373c; border: 0; spacing: 3px; }
+QStatusBar { background: #34373c; }
+QLabel { background: transparent; }
+"""
+
+LIGHT_STYLE = """
+QMainWindow, QWidget { background: #f4f5f7; color: #1e1e1e; }
+QDockWidget::title { background: #e3e5e8; padding: 4px; }
+QGroupBox { border: 1px solid #cfd2d6; border-radius: 4px; margin-top: 8px; }
+QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #3a3a3a; }
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit { background: #ffffff; color: #1e1e1e; border: 1px solid #c3c7cc; border-radius: 3px; padding: 2px; }
+QToolBar { background: #e3e5e8; border: 0; spacing: 3px; }
+QStatusBar { background: #e3e5e8; }
+QLabel { background: transparent; }
+"""
+
+
+def _assets_dir() -> Path:
+    """Cartella ``assets`` (anche dentro il bundle PyInstaller)."""
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        return Path(bundled) / "assets"
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "assets"
+    return Path(__file__).resolve().parent.parent / "assets"
+
+
+def _icon(glyph: str, color: str = "#333333") -> QIcon:
+    """Icona semplice disegnata da un carattere (nessuna dipendenza da file)."""
+    pix = QPixmap(24, 24)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.TextAntialiasing, True)
+    f = QFont()
+    f.setPointSize(14)
+    p.setFont(f)
+    p.setPen(QColor(color))
+    p.drawText(pix.rect(), Qt.AlignCenter, glyph)
+    p.end()
+    return QIcon(pix)
+
+
+class ToolsPanel(QWidget):
+    """Pannello strumenti (sinistra): inserimento elementi, template, evidenzia."""
+
+    def reload_templates(self, select_id: str | None = None) -> None:
+        """Ricarica l'elenco dei template (predefiniti + personalizzati)."""
+        combo = getattr(self, "templates", None)
+        if combo is None:
+            return
+        current = select_id or combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        from core.templates import BUILTIN_TEMPLATES
+
+        for tpl in BUILTIN_TEMPLATES:
+            combo.addItem(tpl.name, tpl.id)
+        lib = self.controller.templates()
+        user = lib.user_templates()
+        if user:
+            combo.insertSeparator(combo.count())
+            for tpl in user:
+                combo.addItem(f"★ {tpl.name}", tpl.id)
+        idx = combo.findData(current)
+        combo.setCurrentIndex(max(0, idx))
+        combo.blockSignals(False)
+
+    def __init__(self, window: MainWindow) -> None:
+        super().__init__()
+        self.window = window
+        self.controller = window.controller
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(4)
+
+        lay.addWidget(section_label("Inserisci"))
+        for label, glyph, slot in (
+            ("Vignetta", "▭", self.window.add_panel),
+            ("Fumetto", "💬", self.window.add_balloon),
+            ("Testo libero", "T", self.window.add_text),
+            ("Foto nella vignetta…", "🖼", self.window.choose_photo),
+        ):
+            b = QPushButton(f"{glyph}  {label}")
+            b.setStyleSheet("text-align: left; padding: 5px;")
+            b.clicked.connect(slot)
+            lay.addWidget(b)
+
+        lay.addWidget(section_label("Template di pagina"))
+        self.templates = QComboBox()
+        lay.addWidget(self.templates)
+        row_tpl = QHBoxLayout()
+        b = QPushButton("Applica")
+        b.clicked.connect(lambda: self.controller.apply_template(self.templates.currentData()))
+        b_save = QPushButton("Salva layout…")
+        b_save.setToolTip("Salva le vignette di questa pagina come template con nome (Ctrl+Shift+T)")
+        b_save.clicked.connect(lambda: window.save_layout_template())
+        b_manage = QPushButton("Gestisci…")
+        b_manage.setToolTip("Rinomina, duplica, elimina, importa/esporta template")
+        b_manage.clicked.connect(lambda: window.manage_templates())
+        row_tpl.addWidget(b, 2)
+        row_tpl.addWidget(b_save, 2)
+        row_tpl.addWidget(b_manage, 1)
+        lay.addLayout(row_tpl)
+        self.reload_templates()
+
+        lay.addWidget(section_label("Inserto fumetto"))
+        self.balloon_kind = QComboBox()
+        from models.document import BALLOON_KINDS
+
+        for key, label in BALLOON_KINDS.items():
+            self.balloon_kind.addItem(label, key)
+        lay.addWidget(self.balloon_kind)
+        b = QPushButton("Aggiungi fumetto (tipo scelto)")
+        b.clicked.connect(lambda: self.window.add_balloon(self.balloon_kind.currentData()))
+        lay.addWidget(b)
+
+        lay.addWidget(section_label("Evidenzia"))
+        row = QHBoxLayout()
+        for text, attr in (
+            ("Bleed", "show_bleed"),
+            ("Safe", "show_safe"),
+            ("Margini", "show_margins"),
+            ("Griglia", "show_grid"),
+        ):
+            tb = QToolButton()
+            tb.setText(text)
+            tb.setCheckable(True)
+            tb.setChecked(bool(getattr(self.controller.scene, attr)))
+            tb.toggled.connect(lambda v, a=attr: self.window.toggle_guide(a, v))
+            row.addWidget(tb)
+        lay.addLayout(row)
+        snap = QToolButton()
+        snap.setText("Snap alle guide")
+        snap.setCheckable(True)
+        snap.setChecked(self.controller.scene.snap_enabled)
+        snap.toggled.connect(lambda v: setattr(self.controller.scene, "snap_enabled", v))
+        lay.addWidget(snap)
+        lay.addStretch(1)
+
+
+class MainWindow(QMainWindow):
+    """Finestra principale dell'applicazione."""
+
+    def __init__(self, doc: ComicDocument | None = None) -> None:
+        super().__init__()
+        self.doc = doc or ComicDocument()
+        self.controller = EditorController(self.doc)
+        icon_file = _assets_dir() / "icon.png"
+        if icon_file.exists():
+            self.setWindowIcon(QIcon(str(icon_file)))
+        self.setWindowTitle("Fumetto Studio — nuovo fumetto")
+        self.resize(1500, 940)
+        self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks)
+
+        self.view = EditorView(self.controller.scene, self.controller, self)
+        self.controller.attach_view(self.view)
+        self.setCentralWidget(self.view)
+        self.view.scene().selectionChanged.connect(self._update_actions)
+
+        self._updating_font_toolbar = False
+        self._build_docks()
+        self._build_actions()
+        self._build_toolbars()
+        self._build_menus()
+        self._build_statusbar()
+        self.apply_theme("light")
+        self._update_font_toolbar()
+
+        self.controller.selection_changed.connect(self._on_selection)
+        self.controller.status_message.connect(self._status)
+        self.controller.document_changed.connect(self._mark_dirty)
+        self.controller.templates_changed.connect(self._rebuild_template_menu)
+        self.controller.page_changed.connect(lambda i: self.pages_panel.refresh(i))
+        self.controller.page_changed.connect(self._update_title)
+        self._dirty = False
+        self._update_title()
+
+    # ------------------------------------------------------------------ dock
+    def _build_docks(self) -> None:
+        tools = ToolsPanel(self)
+        self.tools_panel = tools
+        dock_tools = QDockWidget("Strumenti", self)
+        dock_tools.setObjectName("dock_tools")
+        dock_tools.setWidget(tools)
+        self.addDockWidget(Qt.LeftDockWidgetArea, dock_tools)
+
+        self.pages_panel = PagesPanel(self.controller)
+        self.layers_panel = LayersPanel(self.controller)
+        bottom = QWidget()
+        bl = QVBoxLayout(bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(self.pages_panel, 3)
+        bl.addWidget(self.layers_panel, 2)
+        dock_pages = QDockWidget("Pagine e livelli", self)
+        dock_pages.setObjectName("dock_pages")
+        dock_pages.setWidget(bottom)
+        self.addDockWidget(Qt.LeftDockWidgetArea, dock_pages)
+        self.pages_panel.refresh()
+
+        # a destra: proprietà e, sotto, gli effetti (tab)
+        self.properties = PropertiesPanel(self.controller)
+        dock_props = QDockWidget("Proprietà", self)
+        dock_props.setObjectName("dock_props")
+        dock_props.setWidget(self.properties)
+        dock_props.setMinimumWidth(300)
+        self.addDockWidget(Qt.RightDockWidgetArea, dock_props)
+
+        from ui.effects_panel import EffectsPanel
+
+        self.effects = EffectsPanel(self.controller)
+        dock_effects = QDockWidget("Effetti", self)
+        dock_effects.setObjectName("dock_effects")
+        dock_effects.setWidget(self.effects)
+        self.addDockWidget(Qt.RightDockWidgetArea, dock_effects)
+        self.tabifyDockWidget(dock_props, dock_effects)
+        dock_props.raise_()
+
+    # ------------------------------------------------------------------ azioni
+    def _act(self, text: str, slot, shortcut=None, icon: str | None = None, checkable=False, tip: str = "") -> QAction:
+        a = QAction(text, self)
+        if icon:
+            a.setIcon(_icon(icon))
+        if shortcut:
+            a.setShortcut(QKeySequence(shortcut))
+        a.setCheckable(checkable)
+        a.setToolTip(tip or text)
+        a.triggered.connect(slot)
+        self.addAction(a)
+        return a
+
+    def _build_actions(self) -> None:
+        self.act_new = self._act("Nuovo fumetto", self.new_document, "Ctrl+N")
+        self.act_open = self._act("Apri progetto…", self.open_project, "Ctrl+O")
+        self.act_save = self._act("Salva progetto", self.save_project, "Ctrl+S")
+        self.act_save_as = self._act("Salva con nome…", self.save_project_as, "Ctrl+Shift+S")
+        self.act_import = self._act("Importa foto…", self.choose_photo, "Ctrl+I")
+        self.act_export_pdf = self._act("Esporta PDF…", self.export_pdf, "Ctrl+E")
+        self.act_export_page = self._act("Esporta pagina…", self.export_page, "Ctrl+Shift+E")
+        self.act_print_preview = self._act("Anteprima di stampa…", self.print_preview, "Ctrl+P")
+        self.act_quit = self._act("Esci", self.close, "Ctrl+Q")
+        self.act_undo = self._act("Annulla", self.controller.undo.undo, "Ctrl+Z", "↶")
+        self.act_redo = self._act("Ripeti", self.controller.undo.redo, "Ctrl+Y", "↷")
+        self.act_cut = self._act("Elimina", self.controller.delete_selection, "Del")
+        self.act_dup = self._act("Duplica", self.controller.duplicate_selection, "Ctrl+D")
+        self.act_front = self._act(
+            "Primo piano", lambda: self._with_selection(self.controller.bring_to_front), "Ctrl+Shift+]"
+        )
+        self.act_back = self._act(
+            "In fondo", lambda: self._with_selection(self.controller.send_to_back), "Ctrl+Shift+["
+        )
+        self.act_lock = self._act("Blocca/sblocca", lambda: self._with_selection(self.controller.toggle_lock), "Ctrl+L")
+        self.act_crop = self._act(
+            "Ritaglia foto", self.controller.toggle_crop_mode, "R", tip="Maniglie sui bordi e trascinamento della foto"
+        )
+        self.act_save_template = self._act(
+            "Salva layout come template…",
+            self.save_layout_template,
+            "Ctrl+Shift+T",
+            tip="Salva le vignette della pagina corrente come template con nome",
+        )
+        self.act_manage_templates = self._act("Gestione template…", self.manage_templates, "Ctrl+Alt+T")
+        self.act_guide_mode = self._act(
+            "Aggiungi guida",
+            self.toggle_guide_mode,
+            "G",
+            checkable=True,
+            tip="Clic sul foglio per creare una guida verticale; trascina una guida fuori dal foglio per eliminarla",
+        )
+        self.act_clear_guides = self._act("Elimina tutte le guide", self.clear_guides, "Ctrl+Shift+G")
+        self.act_select_all = self._act("Seleziona tutto", self.select_all, "Ctrl+A")
+        self.act_deselect = self._act("Deseleziona", lambda: self.controller.scene.clearSelection(), "Ctrl+Shift+A")
+        self.act_zoom_in = self._act(
+            "Zoom +",
+            lambda: self.view.set_zoom(self.view.transform().m11() / self.view.BASE_PX_PER_MM * 1.25),
+            "Ctrl++",
+        )
+        self.act_zoom_out = self._act(
+            "Zoom −",
+            lambda: self.view.set_zoom(self.view.transform().m11() / self.view.BASE_PX_PER_MM / 1.25),
+            "Ctrl+-",
+        )
+        self.act_fit = self._act("Adatta", self.view.fit_page, "Ctrl+0")
+        self.act_100 = self._act("1:1", self.view.zoom_100, "Ctrl+1")
+        self.act_pages_add = self._act("Aggiungi pagina", self.pages_panel.add_page, "Ctrl+Shift+N")
+        self.act_pages_dup = self._act("Duplica pagina", self.pages_panel.duplicate_page, "Ctrl+Shift+D")
+        self.act_pages_del = self._act("Elimina pagina", self.pages_panel.delete_page, "Ctrl+Shift+Delete")
+        self.act_theme = self._act(
+            "Tema scuro", lambda v: self.apply_theme("dark" if v else "light"), "Ctrl+T", checkable=True
+        )
+        # Azioni font per fumetti e testi
+        self.act_font_bigger = self._act(
+            "Ingrandisci font",
+            lambda: self.font_increase(1.0),
+            "Ctrl+Shift+>",
+            tip="Ingrandisci font (+1 pt) [Ctrl+Shift+>]",
+        )
+        self.act_font_smaller = self._act(
+            "Riduci font",
+            lambda: self.font_decrease(1.0),
+            "Ctrl+Shift+<",
+            tip="Riduci font (-1 pt) [Ctrl+Shift+<]",
+        )
+        self.act_font_bold = self._act(
+            "Grassetto",
+            self.font_toggle_bold,
+            "Ctrl+Shift+B",
+            checkable=True,
+            tip="Attiva/disattiva grassetto [Ctrl+Shift+B]",
+        )
+        self.act_font_italic = self._act(
+            "Corsivo",
+            self.font_toggle_italic,
+            "Ctrl+Shift+I",
+            checkable=True,
+            tip="Attiva/disattiva corsivo [Ctrl+Shift+I]",
+        )
+        self.act_font_uppercase = self._act(
+            "MAIUSCOLO",
+            self.font_toggle_uppercase,
+            checkable=True,
+            tip="Converti testo in MAIUSCOLO",
+        )
+        self.act_docs = self._act(
+            "Documentazione ed utilizzo…",
+            self.show_documentation,
+            "F1",
+            tip="Consulta il manuale utente completo di Fumetto Studio [F1]",
+        )
+
+    def _with_selection(self, fn) -> None:
+        if self.controller.selection is not None:
+            fn(self.controller.selection)
+
+    # ------------------------------------------------------------------ toolbar
+    def _build_toolbars(self) -> None:
+        tb = QToolBar("Principale", self)
+        tb.setObjectName("toolbar_main")
+        tb.setIconSize(QSize(22, 22))
+        tb.setMovable(False)
+        for a in (self.act_new, self.act_open, self.act_save):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.act_undo, self.act_redo):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.act_print_preview, self.act_export_pdf):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.act_zoom_out, self.act_fit, self.act_zoom_in):
+            tb.addAction(a)
+        tb.addSeparator()
+        btn_doc = QToolButton()
+        btn_doc.setDefaultAction(self.act_docs)
+        btn_doc.setText("📖 Manuale")
+        btn_doc.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        tb.addWidget(btn_doc)
+        self.addToolBar(tb)
+        # barra inserimento rapido
+        tb2 = QToolBar("Inserimento", self)
+        tb2.setObjectName("toolbar_insert")
+        tb2.addAction(self._act("▭ Vignetta", self.add_panel, "Ctrl+Shift+V"))
+        tb2.addAction(self._act("💬 Fumetto", self.add_balloon))
+        tb2.addAction(self._act("T Testo", self.add_text, "Ctrl+Shift+T"))
+        tb2.addAction(self._act("🖼 Foto", self.choose_photo))
+        self.addToolBar(tb2)
+
+        # barra formattazione testo e fumetto
+        tb_font = QToolBar("Testo e Fumetto", self)
+        tb_font.setObjectName("toolbar_font")
+        tb_font.setIconSize(QSize(20, 20))
+        tb_font.setMovable(False)
+
+        lbl_f = QLabel(" 💬 Font: ")
+        lbl_f.setStyleSheet("font-weight: bold; color: #777;")
+        tb_font.addWidget(lbl_f)
+
+        from core.fonts import registry
+
+        self.font_combo = QComboBox()
+        self.font_combo.setToolTip("Famiglia font del fumetto o testo selezionato")
+        for fam in registry().families():
+            self.font_combo.addItem(fam)
+        self.font_combo.setMinimumWidth(130)
+        self.font_combo.currentTextChanged.connect(self._on_toolbar_font_family_changed)
+        tb_font.addWidget(self.font_combo)
+
+        tb_font.addSeparator()
+
+        self.font_size_spin = QDoubleSpinBox()
+        self.font_size_spin.setToolTip("Dimensione carattere in punti tipografici (pt)")
+        self.font_size_spin.setRange(4.0, 120.0)
+        self.font_size_spin.setSingleStep(0.5)
+        self.font_size_spin.setDecimals(1)
+        self.font_size_spin.setSuffix(" pt")
+        self.font_size_spin.setValue(11.0)
+        self.font_size_spin.setFixedWidth(82)
+        self.font_size_spin.valueChanged.connect(self._on_toolbar_font_size_changed)
+        tb_font.addWidget(self.font_size_spin)
+
+        btn_bigger = QToolButton()
+        btn_bigger.setDefaultAction(self.act_font_bigger)
+        btn_bigger.setText("A⁺")
+        btn_bigger.setToolTip("Ingrandisci font (+1 pt) [Ctrl+Shift+>]")
+        tb_font.addWidget(btn_bigger)
+
+        btn_smaller = QToolButton()
+        btn_smaller.setDefaultAction(self.act_font_smaller)
+        btn_smaller.setText("A⁻")
+        btn_smaller.setToolTip("Riduci font (-1 pt) [Ctrl+Shift+<]")
+        tb_font.addWidget(btn_smaller)
+
+        tb_font.addSeparator()
+
+        btn_bold = QToolButton()
+        btn_bold.setDefaultAction(self.act_font_bold)
+        btn_bold.setText("G")
+        btn_bold.setStyleSheet("font-weight: bold;")
+        btn_bold.setToolTip("Grassetto [Ctrl+Shift+B]")
+        tb_font.addWidget(btn_bold)
+
+        btn_italic = QToolButton()
+        btn_italic.setDefaultAction(self.act_font_italic)
+        btn_italic.setText("C")
+        btn_italic.setStyleSheet("font-style: italic;")
+        btn_italic.setToolTip("Corsivo [Ctrl+Shift+I]")
+        tb_font.addWidget(btn_italic)
+
+        btn_upper = QToolButton()
+        btn_upper.setDefaultAction(self.act_font_uppercase)
+        btn_upper.setText("aA")
+        btn_upper.setToolTip("MAIUSCOLO")
+        tb_font.addWidget(btn_upper)
+
+        self.addToolBar(tb_font)
+        self.toolbar_font = tb_font
+
+    def _build_menus(self) -> None:
+        mb = self.menuBar()
+        m = mb.addMenu("&File")
+        for a in (
+            self.act_new,
+            self.act_open,
+            self.act_save,
+            self.act_save_as,
+            self.act_import,
+            self.act_print_preview,
+            self.act_export_pdf,
+            self.act_export_page,
+        ):
+            m.addAction(a)
+        m.addSeparator()
+        m.addAction(self.act_quit)
+        m = mb.addMenu("&Modifica")
+        for a in (
+            self.act_undo,
+            self.act_redo,
+            self.act_dup,
+            self.act_cut,
+            self.act_front,
+            self.act_back,
+            self.act_lock,
+        ):
+            m.addAction(a)
+        m.addSeparator()
+        m.addAction(self.act_select_all)
+        m.addAction(self.act_deselect)
+        m.addAction(self.act_crop)
+        m = mb.addMenu("&Inserisci")
+        m.addAction(self._act("Vignetta", self.add_panel))
+        m.addAction(self._act("Fumetto", self.add_balloon))
+        m.addAction(self._act("Testo libero", self.add_text))
+        m.addAction(self._act("Foto…", self.choose_photo))
+        tpl = m.addMenu("Template di pagina")
+        for key, label in TEMPLATES.items():
+            tpl.addAction(self._act(label, lambda _=False, k=key: self.controller.apply_template(k)))
+        tpl.addSeparator()
+        self.template_menu = tpl
+        tpl.addAction(self.act_save_template)
+        tpl.addAction(self.act_manage_templates)
+        self._rebuild_template_menu()
+        # Menu Testo
+        m_text = mb.addMenu("&Testo")
+        m_text.addAction(self.act_font_bigger)
+        m_text.addAction(self.act_font_smaller)
+        m_text.addSeparator()
+
+        sub_fam = m_text.addMenu("Famiglia font")
+        self.font_menu_actions: dict[str, QAction] = {}
+        from core.fonts import registry
+
+        for fam in registry().families():
+            act = QAction(fam, self)
+            act.setCheckable(True)
+            act.triggered.connect(lambda _c=False, f=fam: self._set_font_family(f))
+            sub_fam.addAction(act)
+            self.font_menu_actions[fam] = act
+
+        sub_size = m_text.addMenu("Dimensione font")
+        for sz in (6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72):
+            sub_size.addAction(self._act(f"{sz} pt", lambda _c=False, s=sz: self._set_font_size(float(s))))
+
+        m_text.addSeparator()
+        m_text.addAction(self.act_font_bold)
+        m_text.addAction(self.act_font_italic)
+        m_text.addAction(self.act_font_uppercase)
+        m_text.addSeparator()
+        m_text.addAction(self._act("Modifica testo…", self._edit_selected_text, "F2"))
+
+        m = mb.addMenu("&Pagina")
+        m.addAction(self.act_pages_add)
+        m.addAction(self.act_pages_dup)
+        m.addAction(self.act_pages_del)
+        m = mb.addMenu("&Visualizza")
+        for a in (self.act_zoom_in, self.act_zoom_out, self.act_fit, self.act_100):
+            m.addAction(a)
+        m.addSeparator()
+        m.addAction(self.act_theme)
+        m.addAction(self._act("Guide: bleed", lambda v: self.toggle_guide("show_bleed", v), "Ctrl+B"))
+        m.addAction(self._act("Guide: safe area", lambda v: self.toggle_guide("show_safe", v), "Ctrl+M"))
+        m.addSeparator()
+        m.addAction(self.act_guide_mode)
+        m.addAction(self.act_clear_guides)
+        m.addAction(
+            self._act("Mostra guide personalizzate", lambda v: self.toggle_guide("show_guides", v), "Ctrl+Shift+U")
+        )
+        m = mb.addMenu("&Effetti")
+        m.addAction(self._act("Pannello effetti", lambda: self.effects_dock().raise_(), "Ctrl+Shift+F"))
+        m.addSeparator()
+        from ui.effects_panel import PRESETS
+
+        for name in PRESETS:
+            m.addAction(self._act(f"Preset: {name}", lambda _c=False, n=name: self._apply_preset(n)))
+        m = mb.addMenu("&Aiuto")
+        m.addAction(self.act_docs)
+        m.addAction(
+            self._act(
+                "Apri file manuale (MANUALE.md)",
+                self.open_manual_file,
+                tip="Apri il file MANUALE.md con l'applicazione di sistema predefinita",
+            )
+        )
+        m.addAction(
+            self._act(
+                "Apri cartella documentazione…",
+                self.open_docs_folder,
+                tip="Mostra la cartella docs/ nel file manager del sistema",
+            )
+        )
+        m.addSeparator()
+        m.addAction(self._act("Scorciatoie da tastiera…", self.show_shortcuts, tip="Guida rapida ai tasti di scelta rapida"))
+        m.addSeparator()
+        m.addAction(self._act("Informazioni su Fumetto Studio", self.about))
+
+    def _rebuild_template_menu(self) -> None:
+        """Aggiunge al menu «Template di pagina» i template salvati dall'utente."""
+        menu = getattr(self, "template_menu", None)
+        if menu is None:
+            return
+        # rimuove le voci dinamiche precedenti
+        for act in list(getattr(self, "_template_actions", [])):
+            menu.removeAction(act)
+        self._template_actions = []
+        user = self.controller.templates().user_templates()
+        if not user:
+            return
+        menu.addSeparator()
+        for tpl in user:
+            act = QAction(tpl.name, self)
+            act.triggered.connect(lambda _c=False, tid=tpl.id: self.apply_template_by_id(tid))
+            menu.addAction(act)
+            self._template_actions.append(act)
+
+    def apply_template_by_id(self, template_id: str) -> None:
+        """Applica un template della libreria alla pagina corrente."""
+        self.controller.apply_template(template_id)
+        tpl = self.controller.templates().get(template_id)
+        if tpl is not None:
+            self._status(f"Template applicato: {tpl.name}")
+
+    def toggle_guide_mode(self, active: bool) -> None:
+        """Modalità "aggiungi guida": clic sul foglio crea una guida trascinabile."""
+        self.view.set_guide_mode(active)
+        self._status(
+            "Modalità guida attiva: clic sul foglio per aggiungere una guida."
+            if active
+            else "Modalità guida disattivata."
+        )
+
+    def clear_guides(self) -> None:
+        """Rimuove tutte le guide personalizzate."""
+        self.controller.scene.clear_guides()
+        self._status("Guide personalizzate eliminate.")
+
+    def select_all(self) -> None:
+        """Seleziona tutte le vignette, i fumetti e i testi non bloccati."""
+        n = self.controller.scene.select_all()
+        self._status(f"{n} elementi selezionati")
+
+    def save_layout_template(self) -> None:
+        """Dialogo «Salva layout come template» con nome."""
+        page = self.controller.page
+        if not page.panels:
+            self._status("La pagina non ha vignette: crea prima un layout.")
+            return
+        dlg = SaveTemplateDialog(page, self.controller.templates(), self)
+        if dlg.exec() and dlg.template() is not None:
+            tpl = dlg.template()
+            self._rebuild_template_menu()
+            self.tools_panel.reload_templates(tpl.id)
+            self._status(f"Template salvato: «{tpl.name}» (menu Inserisci → Template di pagina)")
+
+    def manage_templates(self) -> None:
+        """Gestione della libreria (rinomina, duplica, elimina, import/export)."""
+        dlg = TemplateManagerDialog(self.controller.templates(), self)
+        dlg.exec()
+        self._rebuild_template_menu()
+        self.tools_panel.reload_templates()
+
+    def effects_dock(self) -> QDockWidget:
+        """Dock del pannello Effetti (per portarlo in primo piano)."""
+        return self.findChild(QDockWidget, "dock_effects")
+
+    def _apply_preset(self, name: str) -> None:
+        """Applica un preset d'effetto alla vignetta selezionata."""
+        from ui.effects_panel import PRESETS
+
+        el = self.controller.selection
+        if el is None or not hasattr(el, "photo") or el.photo is None:
+            self._status("Seleziona una vignetta con una foto per applicare un preset.")
+            return
+        self.controller.update_effect(el, **PRESETS[name])
+        self.effects_dock().raise_()
+        self.effects.show_element(el)
+        self._status(f"Preset applicato: {name}")
+
+    def _build_statusbar(self) -> None:
+        sb = QStatusBar()
+        self.setStatusBar(sb)
+        self.lbl_pos = QLabel("0.0, 0.0 mm")
+        self.lbl_zoom = QLabel("100%")
+        self.lbl_info = QLabel("")
+        sb.addWidget(self.lbl_info, 1)
+        sb.addPermanentWidget(self.lbl_pos)
+        sb.addPermanentWidget(self.lbl_zoom)
+        self.view.cursor_mm_changed.connect(lambda x, y: self.lbl_pos.setText(f"{x:.1f}, {y:.1f} mm"))
+        self.view.zoom_changed.connect(lambda z: self.lbl_zoom.setText(f"{z:.0f}%"))
+
+    # ------------------------------------------------------------------ tema
+    def apply_theme(self, name: str) -> None:
+        QApplication.instance().setStyleSheet(DARK_STYLE if name == "dark" else LIGHT_STYLE)
+        self.act_theme.setChecked(name == "dark")
+
+    def toggle_guide(self, attr: str, value: bool) -> None:
+        """Mostra/nasconde una guida di pagina (bleed, safe area, margini, griglia)."""
+        if attr == "show_guides":
+            self.controller.scene.set_guides_visible(value)
+            return
+        setattr(self.controller.scene, attr, value)
+        self.controller.scene.update()
+        self.view.viewport().update()
+
+    # ------------------------------------------------------------------ titolo
+    def _update_title(self, *_args) -> None:
+        name = os.path.basename(self.doc.path) if self.doc.path else "nuovo fumetto"
+        star = " •" if getattr(self, "_dirty", False) else ""
+        self.setWindowTitle(
+            f"Fumetto Studio — {name} — pagina {self.controller.page_index + 1}/{len(self.doc.pages)}{star}"
+        )
+
+    def _mark_dirty(self) -> None:
+        self._dirty = True
+        self._update_title()
+        self.pages_panel.refresh()
+
+    def _status(self, message: str) -> None:
+        self.lbl_info.setText(message)
+        self.statusBar().showMessage(message, 6000)
+
+    def _on_selection(self, element) -> None:
+        self.properties.show_element(element)
+        self._update_actions()
+        self._update_font_toolbar()
+        if element is not None:
+            kind = type(element).__name__
+            self._status(f"Selezionato: {kind}")
+
+    def _update_actions(self, *_args) -> None:
+        has_sel = self.controller.selection is not None
+        for a in (self.act_dup, self.act_front, self.act_back, self.act_lock, self.act_cut):
+            a.setEnabled(has_sel)
+        self._update_font_toolbar()
+
+    # ------------------------------------------------------------------ inserimento
+    def _content_center(self):
+        r = self.doc.pages[self.controller.page_index].settings.content_rect()
+        return r.center
+
+    def add_panel(self) -> None:
+        cx, cy = self._content_center()
+        panel = Panel(id=new_id("pnl"), x=cx - 30, y=cy - 40, w=60, h=80, z=self._next_z_panels())
+        self.controller.add_element(panel, "Aggiungi vignetta")
+
+    def _next_z_panels(self) -> float:
+        page = self.controller.page
+        return max([p.z for p in page.panels] + [0.0]) + 1
+
+    def add_balloon(self, kind: str | None = None) -> None:
+        cx, cy = self._content_center()
+        b = Balloon(
+            id=new_id("bal"),
+            kind=kind or "oval",
+            x=cx - 22,
+            y=cy - 14,
+            w=44,
+            h=28,
+            tail_x=cx,
+            tail_y=cy + 34,
+            z=max([x.z for x in self.controller.page.balloons] + [0.0]) + 1,
+        )
+        self.controller.add_element(b, "Aggiungi fumetto")
+        self.controller.select(b)
+        # apri subito l'editor del testo
+        self.controller.edit_text(b)
+
+    def add_text(self) -> None:
+        cx, cy = self._content_center()
+        t = TextBox(
+            id=new_id("txt"),
+            text="BOOM!",
+            x=cx - 30,
+            y=cy - 10,
+            w=60,
+            h=20,
+            z=max([x.z for x in self.controller.page.texts] + [0.0]) + 1,
+        )
+        self.controller.add_element(t, "Aggiungi testo")
+        self.controller.select(t)
+        self.controller.edit_text(t)
+
+    def choose_photo(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        panels = self.controller.page.panels
+        if not panels:
+            self.controller.apply_template("splash")
+            panels = self.controller.page.panels
+        labels = [f"Vignetta {i + 1}" for i in range(len(panels))]
+        current = 0
+        sel = self.controller.selection
+        if isinstance(sel, Panel) and sel in panels:
+            current = panels.index(sel)
+        idx, ok = QInputDialog.getItem(self, "Foto", "Inserisci nella vignetta:", labels, current, False)
+        if not ok:
+            return
+        self.controller.choose_photo_for(panels[labels.index(idx)])
+
+    # ------------------------------------------------------------------ file
+    def new_document(self) -> None:
+        self.doc = ComicDocument()
+        self.controller.doc = self.doc
+        self.controller.undo.clear()
+        self.controller.load_page(0)
+        self.pages_panel.refresh()
+        self._dirty = False
+        self._update_title()
+
+    def open_project(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Apri progetto", "", f"Progetto Fumetto (*{PROJECT_SUFFIX})")
+        if not path:
+            return
+        try:
+            doc = load_project(path)
+        except ProjectError as exc:
+            QMessageBox.critical(self, "Apertura non riuscita", str(exc))
+            return
+        self.doc = doc
+        self.controller.doc = doc
+        self.controller.undo.clear()
+        self.controller.load_page(0)
+        self.pages_panel.refresh()
+        self._dirty = False
+        self._update_title()
+        self._status(f"Progetto aperto: {os.path.basename(path)}")
+
+    def save_project(self) -> None:
+        if not self.doc.path:
+            self.save_project_as()
+            return
+        try:
+            save_project(self.doc, self.doc.path)
+        except ProjectError as exc:
+            QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
+            return
+        self._dirty = False
+        self._update_title()
+        self._status(f"Salvato: {self.doc.path}")
+
+    def save_project_as(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Salva progetto", default_project_path(self.doc.title), f"Progetto Fumetto (*{PROJECT_SUFFIX})"
+        )
+        if not path:
+            return
+        try:
+            save_project(self.doc, path)
+        except ProjectError as exc:
+            QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
+            return
+        self._dirty = False
+        self._update_title()
+        self._status(f"Salvato: {self.doc.path}")
+
+    def print_preview(self) -> None:
+        dlg = PrintPreviewDialog(self.doc, self.controller.page_index, self)
+        dlg.exec()
+
+    def export_pdf(self) -> None:
+        self.print_preview()
+
+    def export_page(self) -> None:
+        from export.image_export import RenderOptions, export_page_image
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Esporta pagina", f"pagina_{self.controller.page_index + 1}.png", "Immagini (*.png *.jpg *.tif)"
+        )
+        if not path:
+            return
+        opts = RenderOptions(dpi=300, include_bleed=True, crop_marks=True, color_mode="rgb")
+        try:
+            export_page_image(self.controller.page, path, opts, lambda f, m: self._status(m))
+        except Exception as exc:  # pragma: no cover
+            QMessageBox.critical(self, "Errore", str(exc))
+            return
+        self._status(f"Pagina esportata: {path}")
+
+    # ------------------------------------------------------------------ font & testo
+    def _current_text_target(self) -> Balloon | TextBox | None:
+        try:
+            sel = self.controller.selection
+            if isinstance(sel, (Balloon, TextBox)):
+                return sel
+        except Exception:
+            return None
+        try:
+            scene = getattr(self.controller, "scene", None)
+            if scene is not None:
+                for item in scene.selectedItems():
+                    el = getattr(item, "balloon", None) or getattr(item, "box", None)
+                    if isinstance(el, (Balloon, TextBox)):
+                        return el
+        except (RuntimeError, Exception):
+            pass
+        return None
+
+    def _update_font_toolbar(self) -> None:
+        target = self._current_text_target()
+        has_text = target is not None
+        for a in (
+            getattr(self, "act_font_bigger", None),
+            getattr(self, "act_font_smaller", None),
+            getattr(self, "act_font_bold", None),
+            getattr(self, "act_font_italic", None),
+            getattr(self, "act_font_uppercase", None),
+        ):
+            if a is not None:
+                a.setEnabled(has_text)
+        if hasattr(self, "font_combo"):
+            self.font_combo.setEnabled(has_text)
+        if hasattr(self, "font_size_spin"):
+            self.font_size_spin.setEnabled(has_text)
+
+        if not has_text or target is None:
+            return
+
+        font_fam = getattr(target, "font_family", "Liberation Sans")
+        font_sz = float(getattr(target, "font_size_pt", 11.0))
+        bold = bool(getattr(target, "bold", False))
+        italic = bool(getattr(target, "italic", False))
+        upper = bool(getattr(target, "uppercase", False))
+
+        if hasattr(self, "font_combo"):
+            self.font_combo.blockSignals(True)
+            idx = self.font_combo.findText(font_fam)
+            if idx >= 0:
+                self.font_combo.setCurrentIndex(idx)
+            self.font_combo.blockSignals(False)
+
+        if hasattr(self, "font_size_spin"):
+            self.font_size_spin.blockSignals(True)
+            self.font_size_spin.setValue(font_sz)
+            self.font_size_spin.blockSignals(False)
+
+        if hasattr(self, "act_font_bold"):
+            self.act_font_bold.blockSignals(True)
+            self.act_font_bold.setChecked(bold)
+            self.act_font_bold.blockSignals(False)
+
+        if hasattr(self, "act_font_italic"):
+            self.act_font_italic.blockSignals(True)
+            self.act_font_italic.setChecked(italic)
+            self.act_font_italic.blockSignals(False)
+
+        if hasattr(self, "act_font_uppercase"):
+            self.act_font_uppercase.blockSignals(True)
+            self.act_font_uppercase.setChecked(upper)
+            self.act_font_uppercase.blockSignals(False)
+
+        if hasattr(self, "font_menu_actions"):
+            for fam, act in self.font_menu_actions.items():
+                act.blockSignals(True)
+                act.setChecked(fam.lower() == font_fam.lower())
+                act.blockSignals(False)
+
+    def _on_toolbar_font_family_changed(self, family: str) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        if getattr(target, "font_family", "") != family:
+            self._set_font_family(family)
+
+    def _on_toolbar_font_size_changed(self, size: float) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        if abs(getattr(target, "font_size_pt", 0.0) - size) > 0.01:
+            self._set_font_size(size)
+
+    def _set_font_family(self, family: str) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        self.controller.set_property(target, "font_family", family, text=f"Font: {family}")
+        self.properties.show_element(target)
+        self._update_font_toolbar()
+        self._mark_dirty()
+        self._status(f"Font impostato: {family}")
+
+    def _set_font_size(self, size: float) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        clamped = max(4.0, min(144.0, size))
+        self.controller.set_property(target, "font_size_pt", clamped, text=f"Dimensione font: {clamped:.1f} pt")
+        self.properties.show_element(target)
+        self._update_font_toolbar()
+        self._mark_dirty()
+        self._status(f"Dimensione font: {clamped:.1f} pt")
+
+    def font_increase(self, step: float = 1.0) -> None:
+        target = self._current_text_target()
+        if target is None:
+            self._status("Seleziona un fumetto o un testo per modificare il font.")
+            return
+        curr = float(getattr(target, "font_size_pt", 11.0))
+        self._set_font_size(curr + step)
+
+    def font_decrease(self, step: float = 1.0) -> None:
+        target = self._current_text_target()
+        if target is None:
+            self._status("Seleziona un fumetto o un testo per modificare il font.")
+            return
+        curr = float(getattr(target, "font_size_pt", 11.0))
+        self._set_font_size(curr - step)
+
+    def font_toggle_bold(self) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        new_val = not getattr(target, "bold", False)
+        self.controller.set_property(target, "bold", new_val, text="Attiva/disattiva grassetto")
+        self.properties.show_element(target)
+        self._update_font_toolbar()
+        self._mark_dirty()
+        self._status(f"Grassetto: {'attivo' if new_val else 'disattivato'}")
+
+    def font_toggle_italic(self) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        new_val = not getattr(target, "italic", False)
+        self.controller.set_property(target, "italic", new_val, text="Attiva/disattiva corsivo")
+        self.properties.show_element(target)
+        self._update_font_toolbar()
+        self._mark_dirty()
+        self._status(f"Corsivo: {'attivo' if new_val else 'disattivato'}")
+
+    def font_toggle_uppercase(self) -> None:
+        target = self._current_text_target()
+        if target is None:
+            return
+        new_val = not getattr(target, "uppercase", False)
+        self.controller.set_property(target, "uppercase", new_val, text="Attiva/disattiva MAIUSCOLO")
+        self.properties.show_element(target)
+        self._update_font_toolbar()
+        self._mark_dirty()
+        self._status(f"MAIUSCOLO: {'attivo' if new_val else 'disattivato'}")
+
+    def _edit_selected_text(self) -> None:
+        target = self._current_text_target()
+        if target is None:
+            self._status("Nessun fumetto o testo selezionato da modificare.")
+            return
+        self.controller.edit_text(target)
+
+    # ------------------------------------------------------------------ documentazione & aiuto
+    def show_documentation(self) -> None:
+        from ui.documentation_dialog import DocumentationDialog
+
+        dlg = DocumentationDialog(self)
+        dlg.exec()
+
+    def open_manual_file(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        manual_path = Path(__file__).resolve().parent.parent / "docs" / "MANUALE.md"
+        if manual_path.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(manual_path)))
+            self._status(f"Aperto manuale: {manual_path.name}")
+        else:
+            QMessageBox.warning(self, "Attenzione", f"File manuale non trovato:\n{manual_path}")
+
+    def open_docs_folder(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        docs_dir = Path(__file__).resolve().parent.parent / "docs"
+        if docs_dir.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(docs_dir)))
+            self._status(f"Aperta cartella documentazione: {docs_dir}")
+        else:
+            QMessageBox.warning(self, "Attenzione", f"Cartella documentazione non trovata:\n{docs_dir}")
+
+    def show_shortcuts(self) -> None:
+        text = (
+            "<h3>Scorciatoie principali</h3>"
+            "<table cellpadding='3'>"
+            "<tr><td><b>F1</b></td><td>Documentazione ed utilizzo</td></tr>"
+            "<tr><td><b>F2</b></td><td>Modifica testo selezionato</td></tr>"
+            "<tr><td><b>Ctrl+Shift+&gt;</b></td><td>Ingrandisci font (+1 pt)</td></tr>"
+            "<tr><td><b>Ctrl+Shift+&lt;</b></td><td>Riduci font (-1 pt)</td></tr>"
+            "<tr><td><b>Ctrl+Shift+B</b></td><td>Grassetto</td></tr>"
+            "<tr><td><b>Ctrl+Shift+I</b></td><td>Corsivo</td></tr>"
+            "<tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>Annulla / Ripristina</td></tr>"
+            "<tr><td><b>Ctrl+S / Ctrl+Shift+S</b></td><td>Salva / Salva con nome</td></tr>"
+            "<tr><td><b>Ctrl+D</b></td><td>Duplica elemento</td></tr>"
+            "<tr><td><b>Del</b></td><td>Elimina selezione</td></tr>"
+            "<tr><td><b>Ctrl+Shift+] / [</b></td><td>Porta avanti / In fondo</td></tr>"
+            "<tr><td><b>Ctrl+L</b></td><td>Blocca / Sblocca elemento</td></tr>"
+            "<tr><td><b>Ctrl+P</b></td><td>Anteprima di stampa</td></tr>"
+            "<tr><td><b>Ctrl+E</b></td><td>Esporta PDF</td></tr>"
+            "<tr><td><b>Ctrl+T</b></td><td>Attiva/Disattiva tema scuro</td></tr>"
+            "</table>"
+        )
+        QMessageBox.information(self, "Scorciatoie da tastiera", text)
+
+    def _icc_info(self) -> str:
+        from core import color
+
+        return color.describe_available()
+
+    def about(self) -> None:
+        QMessageBox.about(
+            self,
+            "Fumetto Studio",
+            "<b>Fumetto Studio</b><br>Fumetti dalle fotografie, pronti per la stampa.<br><br>"
+            "Anteprima leggera e export nitido a 300/600 DPI.<br>"
+            "Bordi, fumetti e testi vettoriali; font liberi in <code>assets/fonts</code>.<br><br>"
+            "Scorciatoie: Ctrl+Z / Ctrl+Y, Ctrl+S, Del, Ctrl+D, Ctrl+P.<br><br>" + f"<small>{self._icc_info()}</small>",
+        )
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape) and self.controller.crop_mode:
+            self.controller.set_crop_mode(False)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event) -> None:
+        if getattr(self, "_dirty", False):
+            reply = QMessageBox.question(
+                self,
+                "Uscire?",
+                "Ci sono modifiche non salvate. Uscire comunque?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if reply != QMessageBox.Yes:
+                event.ignore()
+                return
+        event.accept()

@@ -1,0 +1,241 @@
+# Manuale di Fumetto Studio
+
+Guida passo-passo per creare un fumetto dalle fotografie e portarlo in
+tipografia. Ogni sezione corrisponde a un pannello dell'interfaccia.
+
+> **In breve:** *File → Nuovo* → scegli formato e margini → applica un template →
+> trascina le foto nelle vignette → scegli gli effetti → aggiungi fumetti e testi →
+> *Anteprima di stampa → Esporta PDF*.
+
+---
+
+## 1. Primo avvio
+
+| Sistema | Avvio |
+|---|---|
+| Windows | `python main.py` oppure `dist\FumettoStudio\FumettoStudio.exe` |
+| macOS | `python main.py` oppure `dist/FumettoStudio.app` |
+| Linux | `python main.py` oppure `dist/FumettoStudio/FumettoStudio` |
+
+All'avvio l'app cerca i font in `assets/fonts` (se mancano: `python tools/download_fonts.py`).
+
+**La finestra** è divisa in quattro zone:
+
+* **Strumenti** (sinistra, in alto): inserimento elementi, template, guide.
+* **Pagine e livelli** (sinistra, in basso): miniature delle pagine e livelli.
+* **Canvas** (centro): la tavola in millimetri, con guide di stampa.
+* **Proprietà** e **Effetti** (destra): parametri dell'elemento selezionato.
+
+In basso: posizione del cursore in mm, zoom, messaggi.
+
+---
+
+## 2. Creare il fumetto: formato e margini
+
+1. **File → Nuovo** (`Ctrl+N`).
+2. Nel pannello **Proprietà** (senza selezioni si vedono le proprietà della pagina) scegli:
+   * **Formato**: A4, A5, A3, Comic USA (6,625 × 10,25 in), Manga B6, Quadrato o *Personalizzato* (larghezza/altezza in mm).
+   * **Orientamento**: verticale o orizzontale.
+   * **Margine**: distanza dal taglio per il contenuto (tipico 10 mm).
+   * **Safe area**: quanto stare lontani dal bordo con testi e fumetti (8 mm).
+   * **Bleed (abbondanza)**: quanto il disegno esce dal taglio (3 mm).
+   * **Gutter**: spazio fra le vignette (4 mm).
+3. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**; lo **Snap** aggancia gli elementi alle guide.
+
+**Consiglio:** imposta margini e bleed *prima* del layout: i template li usano.
+
+---
+
+## 3. Layout delle vignette
+
+### Template pronti
+Nel pannello Strumenti scegli un template (2×2, 2×3, 3×3, una grande + due
+piccole, strisce, manga, splash) e premi **Applica**. Il template si adatta al
+formato della pagina e rispetta gutter e margini.
+
+### Salvare il tuo template con un nome
+1. Componi le vignette come vuoi (sposta, ridimensiona, inclina).
+2. **Inserisci → Template di pagina → Salva layout come template…** (`Ctrl+Shift+T`).
+3. Dai un **nome**, decidi se includere il titolo/banner, conferma.
+4. Lo ritrovi con la ★ nel pannello Strumenti, nel menu *Inserisci* e in
+   **Gestione template** (`Ctrl+Alt+T`), dove puoi rinominarlo, duplicarlo,
+   eliminarlo ed **esportarlo/importarlo** come file `.fumtpl` da passare a un
+   collaboratore.
+
+### Vignette manuali
+* **▭ Vignetta** (Strumenti o `Ctrl+Shift+V`): aggiunge un riquadro.
+* Trascina per spostare, usa le maniglie laterali in **modalità R** per ridimensionare.
+* **Inclinazione alto/basso** (Proprietà) rende la vignetta obliqua.
+* **Rendi poligonale (vertici trascinabili)**: con **R** compaiono maniglie
+  rosse sui vertici: trascinale per creare forme diagonali, a punta, irregolari.
+  Pulsante **Riporta a rettangolo** per tornare indietro.
+* **Bordo**: spessore in pt, colore, stile *Netto* o *A mano libera*, angoli arrotondati.
+
+---
+
+## 4. Inserire le foto
+
+* **Trascina** un file immagine dal file manager sul canvas: se cade dentro una
+  vignetta la riempie, altrimenti va nelle vignette vuote.
+* Oppure **Inserisci → Foto…** (`Ctrl+I`) e scegli la vignetta.
+* Formati: JPG, PNG, TIFF, BMP, WEBP (anche con rotazione EXIF).
+
+**Inquadratura** (Proprietà → Foto):
+* **Adatta**: *Riempi vignetta* (ritaglia), *Intera* (bande), *Adatta* (deforma).
+* **Zoom**, **Offset X/Y** (mm), **Rotazione**, **Specchia**.
+* **✂ Ritaglia / ridimensiona** (o tasto **R**): trascina i lati della vignetta e
+  la foto dentro di essa; **Invio/Esc** per uscire.
+* **Ripristina posizione foto** riporta tutto all'inizio.
+
+> Se la foto è a risoluzione troppo bassa per i DPI di stampa, compare un avviso
+> nella barra di stato con i **DPI effettivi**.
+
+---
+
+## 5. Effetti "disegno"
+
+Seleziona una vignetta con foto e apri la scheda **Effetti** (a destra) o
+**Ctrl+Shift+F**.
+
+* **Effetto**: nessuno, Cartoon, Schizzo a matita, Inchiostro, Acquerello,
+  Pittura a olio, Pop art/Retino, Retino manga, Cel-shading, Cross-hatching, Noir.
+* **Modalità colore**: a colori, bianco e nero, seppia.
+* **Preset**: Comic classico, Inchiostro, Sin City, Manga B/N, Acquerello, Pop art.
+* **Parametri**: intensità, spessore bordi, numero colori, soglia, contrasto,
+  luminosità, saturazione, retino (LPI e angolo), passo tratteggio, raggio sfocature.
+
+L'anteprima si aggiorna in tempo reale su una versione leggera della foto;
+**all'esportazione** la foto originale viene rielaborata a 300/600 DPI con gli
+stessi parametri scalati: il risultato stampato è identico, solo più definito.
+
+---
+
+## 6. Fumetti (balloon), didascalie e testi
+
+### Fumetti
+1. **💬 Fumetto** (o *Inserisci → Fumetto*): nasce un balloon al centro.
+2. **Doppio click** per scrivere il testo; **Invio** va a capo.
+3. **Tipo** (Proprietà): rettangolare, ovale (dialogo), nuvoletta (pensiero),
+   tratteggiato (sussurro), urlo/esplosione, didascalia narrativa, radio/telefono.
+4. **Coda**: trascina la maniglia (Shift+click sul balloon) oppure usa i cursori
+   *Coda X/Y*, *ampiezza*, *curva*.
+5. Stile: riempimento, bordo, trasparenza, padding, angoli, rotazione, font,
+   dimensione, grassetto/corsivo/MAIUSCOLO.
+
+### Didascalia "piè di pagina" della vignetta
+Nella vignetta, sezione **Didascalia**: attiva, altezza automatica o manuale,
+font, colore del testo e dello sfondo, bordo, allineamento.
+
+### Testo libero (onomatopee)
+**T Testo** (`Ctrl+Shift+T`): scrivi "BOOM!", scegli font (Bangers è perfetto),
+contorno, ombra, curvatura, rotazione, interlinea, MAIUSCOLO.
+
+---
+
+## 7. Titolo e testata
+
+Nel pannello Proprietà della pagina, sezione **Titolo della pagina**:
+attiva, scegli il **banner** stile copertina, font, colore, contorno, ombra,
+larghezza/altezza e rotazione. Il titolo è per pagina: puoi metterlo solo sulla
+prima o diverso su ciascuna.
+
+---
+
+## 8. Pagine, livelli e annulla
+
+* **Pagine** (in basso a sinistra): `+` aggiunge, `⧉` duplica, `−` elimina;
+  trascina le miniature per riordinarle.
+* **Livelli**: sfondo → vignette → foto → effetti → elementi fuori vignetta →
+  fumetti → testo → titolo. Le caselle attivano/disattivano **visibilità** e
+  **blocco**; le frecce spostano il livello della selezione.
+* **Annulla/Ripeti**: `Ctrl+Z` / `Ctrl+Y`, illimitati.
+
+---
+
+## 9. Salvare il progetto
+
+**File → Salva** (`Ctrl+S`) crea un file `.fum`: è un archivio con il progetto
+(JSON) e le copie delle foto usate, quindi riapre esattamente com'era anche se
+le immagini originali vengono spostate. *Salva con nome* (`Ctrl+Shift+S`) per
+una copia.
+
+---
+
+## 10. Esportare per la stampa
+
+**File → Anteprima di stampa** (`Ctrl+P`) apre la finestra con l'anteprima e le opzioni:
+
+| Opzione | Consiglio |
+|---|---|
+| **Risoluzione** | 300 DPI per gli albi stampati; 600 DPI solo se richiesto; 150 DPI per bozze |
+| **Modalità colore** | RGB per la stampa digitale; Scala di grigi per gli albi B/N; CMYK con profilo per la tipografia |
+| **Profilo ICC** | es. FOGRA39 (patinata) — l'app converte in CMYK e mostra l'effetto reale di stampa |
+| **Qualità JPEG** | 90–95 (o "senza perdita" per il B/N) |
+| **Bleed / segni di taglio** | attivi: il PDF è pronto per il rifilo |
+| **Solo la pagina corrente** | per correggere una tavola senza riesportare tutto |
+
+Sotto vedi **peso stimato** e **tempo stimato**. Poi:
+
+* **Esporta PDF…** → albo multipagina con dimensioni esatte in mm, foto alla
+  risoluzione scelta, testi, fumetti e bordi **vettoriali**, font incorporati.
+* **Esporta pagina PNG…** → immagine singola (PNG/JPG/TIFF) con i **DPI scritti nei metadati**.
+
+**Da consegnare alla tipografia:** il PDF (o i TIFF CMYK) e una nota con formato
+chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una prova.
+
+---
+
+## 11. Consigli di stampa
+
+* **Risoluzione**: 300 DPI è lo standard; una vignetta A4 intera richiede
+  2480 × 3508 px. Le foto da telefono (12 MP) bastano per un A4 a 300 DPI.
+* **Bleed**: 3 mm; il contenuto che deve arrivare al bordo (foto, vignette) va
+  oltre il taglio, testi e fumetti stanno nella **safe area**.
+* **Testi**: mai sotto i 6 pt; con i fumetti in bianco e nero usa il retino a 45°.
+* **Colore**: per il B/N esporta in grigi a 600 DPI senza perdita; per il colore
+  chiedi al tipografo il profilo ICC giusto per la carta.
+* **PDF**: contiene vettori e foto; se il tipografo chiede CMYK separato,
+  esporta le pagine in TIFF CMYK.
+
+---
+
+## 12. Scorciatoie
+
+| Tasto | Azione |
+|---|---|
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | nuovo / apri / salva / salva con nome |
+| `Ctrl+Z` / `Ctrl+Y` | annulla / ripeti |
+| `Ctrl+D` / `Del` | duplica / elimina elemento |
+| `Ctrl+A` / `Ctrl+Shift+A` | seleziona tutto / deseleziona |
+| **`R`** | ritaglio e ridimensionamento (lati, vertici poligonali, foto) |
+| **`G`** / `Ctrl+Shift+G` | aggiungi guida / elimina tutte le guide |
+| `Ctrl+B` / `Ctrl+M` / `Ctrl+Shift+U` | guide bleed / safe area / guide personalizzate |
+| `Ctrl+Shift+T` / `Ctrl+Alt+T` | salva layout come template / gestione template |
+| `Ctrl+Shift+F` | pannello Effetti |
+| `Ctrl+0` / `Ctrl+1` / rotella | adatta / 1:1 / zoom |
+| `Ctrl+P` / `Ctrl+E` / `Ctrl+Shift+E` | anteprima di stampa / PDF / pagina |
+
+---
+
+## 13. Problemi frequenti
+
+| Problema | Soluzione |
+|---|---|
+| I font "da fumetto" non compaiono | `python tools/download_fonts.py`, poi riavvia |
+| La foto è sfocata in stampa | è a risoluzione troppo bassa: l'avviso indica i DPI effettivi; usa una foto più grande o una vignetta più piccola |
+| Il PDF pesa troppo | abbassa la qualità JPEG (80–88) o passa a 300 DPI |
+| I colori stampati sono diversi | scegli il profilo ICC giusto per la carta; chiedi una prova al tipografo |
+| Il testo nel PDF non è modificabile | è voluto: i testi sono **contorni vettoriali** per una resa perfetta |
+| L'app non parte su Linux | installa le librerie Qt: `libxcb-cursor0 libxkbcommon0 libegl1` |
+
+---
+
+## 14. Dove sono i miei file
+
+| Cosa | Percorso |
+|---|---|
+| Progetto | dove lo hai salvato, estensione `.fum` (con cartella `.assets` accanto) |
+| Template personalizzati | `~/.config/FumettoStudio/templates.json` (Windows: `%APPDATA%\FumettoStudio`) |
+| Font | `assets/fonts` (accanto all'app o nel bundle) |
+| Profili ICC | `assets/icc` oppure le cartelle di sistema |
+| Esempi e prove | `examples/` (progetto, PNG, PDF generati da `tools/rendering_test.py`) |

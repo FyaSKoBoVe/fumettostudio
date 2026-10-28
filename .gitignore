@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Build / packaging
+build/
+dist/
+*.spec.bak
+
+# Dati locali
+examples/*.assets/
+*.fum.assets/
+
+# Sistema
+.DS_Store
+Thumbs.db

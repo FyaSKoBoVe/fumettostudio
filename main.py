@@ -1,0 +1,94 @@
+"""Punto di ingresso dell'applicazione Fumetto Studio.
+
+Uso::
+
+    python main.py                     # nuovo fumetto
+    python main.py progetto.fum        # apre un progetto
+    python main.py --rendering-test    # test headless (senza schermo)
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def _app_root() -> Path:
+    """Cartella dell'applicazione (funziona anche dentro l'eseguibile PyInstaller).
+
+    * in sviluppo: la cartella che contiene ``main.py``;
+    * nel bundle ``--onefile``: la cartella temporanea ``_MEIPASS``;
+    * nell'eseguibile ``onedir``: la cartella dell'eseguibile.
+    """
+    bundled = getattr(sys, "_MEIPASS", None)
+    if bundled:
+        return Path(bundled)
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+ROOT = _app_root()
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+# La GUI deve poter partire anche su macchine senza accelerazione GPU.
+os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Avvia l'applicazione."""
+    argv = list(sys.argv if argv is None else argv)
+    if "--rendering-test" in argv:
+        from tools.rendering_test import run
+
+        return run()
+
+    from PySide6.QtWidgets import QApplication
+
+    from core.fonts import missing_font_files, register_qt_fonts
+    from models.document import ComicDocument
+    from ui.main_window import MainWindow
+
+    app = QApplication(argv)
+    app.setApplicationName("Fumetto Studio")
+    app.setOrganizationName("FumettoStudio")
+    app.setStyle("Fusion")
+
+    # icona dell'app (assets/icon.png, generata da tools/make_icon.py)
+    icon_path = ROOT / "assets" / "icon.png"
+    if icon_path.exists():
+        from PySide6.QtGui import QIcon
+
+        app.setWindowIcon(QIcon(str(icon_path)))
+
+    # Font dei fumetti presenti in assets/fonts (gli altri usano il ripiego).
+    register_qt_fonts()
+    missing = missing_font_files()
+    if missing:
+        print(
+            f"[font] mancanti in assets/fonts: {', '.join(missing[:6])}"
+            f"{'…' if len(missing) > 6 else ''} — esegui tools/download_fonts.py"
+        )
+
+    doc = None
+    files = [a for a in argv[1:] if not a.startswith("-")]
+    if files:
+        try:
+            from export.project_io import load_project
+
+            doc = load_project(files[0])
+        except Exception as exc:  # pragma: no cover
+            print(f"[progetto] impossibile aprire {files[0]}: {exc}")
+
+    window = MainWindow(doc or ComicDocument())
+    if doc is not None:
+        window.controller.load_page(0)
+        window.pages_panel.refresh()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

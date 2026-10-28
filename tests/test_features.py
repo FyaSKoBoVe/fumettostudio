@@ -1,0 +1,226 @@
+"""Test di funzionalità: template, guide, poligoni, colori ICC, stime."""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import numpy as np
+
+from core.templates import TemplateLibrary, apply_template_to_page, template_from_page
+from models.document import ComicDocument, Page, Panel, PhotoState
+
+
+class TestTemplates(unittest.TestCase):
+    """Template personalizzati: salvataggio, normalizzazione, riuso su formati diversi."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lib = TemplateLibrary(Path(self.tmp.name) / "templates.json")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_predefiniti_presenti(self) -> None:
+        names = [t.name for t in self.lib.all()]
+        self.assertGreaterEqual(len(names), 7)
+        self.assertTrue(any("splash" in n.lower() for n in names))
+
+    def test_salva_e_ricarica(self) -> None:
+        page = Page()
+        apply_template_to_page(page, self.lib.get("builtin_big_small"))
+        tpl = template_from_page(page, "Il mio layout")
+        self.lib.add(tpl)
+        # nuova istanza: deve rileggere da disco
+        again = TemplateLibrary(self.lib.path)
+        self.assertEqual([t.name for t in again.user_templates()], ["Il mio layout"])
+
+    def test_adattamento_a_formato_diverso(self) -> None:
+        page = Page()  # A4
+        apply_template_to_page(page, self.lib.get("builtin_big_small"))
+        a4 = [(p.x, p.y, p.w, p.h) for p in page.panels]
+        tpl = template_from_page(page, "layout")
+        page2 = Page()
+        page2.settings.format_key = "manga_b6"
+        apply_template_to_page(page2, tpl)
+        self.assertEqual(len(page2.panels), len(a4))
+        w2, h2 = page2.settings.size()
+        # le vignette restano dentro il foglio e coprono proporzioni simili
+        for p in page2.panels:
+            self.assertGreaterEqual(p.x, 0)
+            self.assertLessEqual(p.bounds().right, w2 + 0.01)
+            self.assertLessEqual(p.bounds().bottom, h2 + 0.01)
+
+    def test_sovrascrittura_per_nome(self) -> None:
+        page = Page()
+        apply_template_to_page(page, self.lib.get("builtin_2x2"))
+        tpl = template_from_page(page, "Prova")
+        self.lib.add(tpl)
+        with self.assertRaises(ValueError):
+            self.lib.add(template_from_page(page, "Prova"))
+        self.lib.add(template_from_page(page, "Prova"), overwrite=True)
+        self.assertEqual(len([t for t in self.lib.user_templates() if t.name == "Prova"]), 1)
+
+    def test_export_import(self) -> None:
+        page = Page()
+        apply_template_to_page(page, self.lib.get("builtin_strips"))
+        tpl = self.lib.add(template_from_page(page, "Strisce mie"))
+        out = Path(self.tmp.name) / "t.fumtpl"
+        self.lib.export_file(tpl.id, str(out))
+        other = TemplateLibrary(Path(self.tmp.name) / "other.json")
+        imported = other.import_file(str(out))
+        self.assertEqual(len(imported), 1)
+        self.assertEqual(imported[0].name, "Strisce mie")
+        self.assertEqual(len(imported[0].panels), len(tpl.panels))
+
+
+class TestGuides(unittest.TestCase):
+    """Guide personalizzate: aggiunta, spostamento, rimozione."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _scene(self):
+        from ui.scene import PageScene
+
+        doc = ComicDocument()
+        scene = PageScene(None)
+        scene.set_page(doc, doc.pages[0])
+        return scene
+
+    def test_guide(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.add_guide("v", 100)
+        scene.add_guide("o", 150)
+        self.assertEqual(scene.guides_x, [100.0])
+        self.assertEqual(scene.guides_y, [150.0])
+        # vicinanza (tolleranza ~1.2 mm)
+        self.assertEqual(scene.guide_at(QPointF(100.5, 40)), ("v", 0))
+        self.assertEqual(scene.guide_at(QPointF(40, 149.2)), ("o", 0))
+        self.assertIsNone(scene.guide_at(QPointF(50, 50)))
+        scene.move_guide("v", 0, 120)
+        self.assertEqual(scene.guides_x, [120.0])
+        scene.remove_guide("v", 0)
+        self.assertEqual(scene.guides_x, [])
+        scene.clear_guides()
+        self.assertEqual(scene.guides_y, [])
+
+    def test_guide_fuori_pagina_vincolate(self) -> None:
+        scene = self._scene()
+        scene.add_guide("v", 9999)
+        self.assertLessEqual(scene.guides_x[0], scene.page.settings.size()[0])
+
+
+class TestPolygon(unittest.TestCase):
+    """Vignette poligonali: vertici modificabili con undo."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_vertice_mobile_e_undo(self) -> None:
+        from ui.main_window import MainWindow
+
+        w = MainWindow()
+        c = w.controller
+        p = Panel(x=20, y=20, w=100, h=80)
+        c.add_element(p)
+        c.select(p)
+        c.polygon_from_rect(p)
+        self.assertEqual(p.shape, "polygon")
+        self.assertEqual(len(p.polygon), 4)
+        item = c.scene.item_for(p)
+        self.assertEqual(len(item._vertex_handles()), 4)
+        # spostamento del vertice con comando annullabile (come il trascinamento)
+        before = list(p.polygon)
+        c.begin_crop(p)
+        item._move_vertex(1, __import__("PySide6.QtCore", fromlist=["QPointF"]).QPointF(98, -2))
+        self.assertNotEqual(p.polygon[1], (120.0, 20.0))
+        c.commit_crop(p)
+        c.undo.undo()
+        self.assertEqual(len(p.polygon), 4)
+        self.assertEqual(p.polygon[1], before[1])
+
+    def test_aggiungi_rimuovi_vertice(self) -> None:
+        from ui.main_window import MainWindow
+
+        w = MainWindow()
+        c = w.controller
+        p = Panel(x=10, y=10, w=50, h=50)
+        c.add_element(p)
+        c.select(p)
+        c.polygon_from_rect(p)
+        c.add_vertex(p, 35, 70)
+        self.assertEqual(len(p.polygon), 5)
+        c.remove_vertex(p, 2)
+        self.assertEqual(len(p.polygon), 4)
+
+
+class TestColorAndEstimates(unittest.TestCase):
+    """Conversioni colore con profili ICC e stime di esportazione."""
+
+    def test_profili_disponibili(self) -> None:
+        from core import color
+
+        profiles = color.discover_profiles()
+        self.assertTrue(profiles, "nessun profilo ICC trovato sul sistema")
+        kinds = {p.kind for p in profiles}
+        self.assertTrue(kinds & {"rgb", "cmyk", "gray"})
+
+    def test_round_trip_cmyk(self) -> None:
+        from core import color
+
+        if not color.profiles_by_kind("cmyk"):
+            self.skipTest("nessun profilo CMYK disponibile")
+        arr = np.full((4, 4, 3), (200, 60, 60), dtype=np.uint8)
+        cmyk = color.convert_rgb(arr, "cmyk")
+        self.assertEqual(cmyk.shape[2], 4)
+        back = color.cmyk_to_rgb(cmyk)
+        # la conversione CMYK→RGB resta vicina al colore di partenza
+        # tolleranza ampia: la stampa su carta patinata riduce i colori vivi
+        for i, (got, want) in enumerate(zip(back[0, 0], (200, 60, 60))):
+            self.assertLess(abs(int(got) - want), 70, f"canale {i}: {got} vs {want}")
+
+    def test_naive_fallback(self) -> None:
+        from core import color
+
+        arr = np.full((2, 2, 3), (0, 0, 0), dtype=np.uint8)
+        cmyk = color.rgb_to_cmyk_naive(arr)
+        self.assertEqual(cmyk[0, 0].tolist(), [0, 0, 0, 255])
+
+    def test_stime_crescono_con_dpi(self) -> None:
+        from export.pdf_export import PdfOptions, estimate_pdf_size, estimate_time_seconds
+
+        doc = ComicDocument()
+        panel = Panel(
+            x=10,
+            y=10,
+            w=100,
+            h=100,
+            photo=PhotoState(path=str(ROOT / "examples" / "foto_prova.jpg"), src_w=1800, src_h=2400),
+        )
+        doc.pages[0].panels.append(panel)
+        size300 = estimate_pdf_size(doc, PdfOptions(dpi=300), [0])
+        size600 = estimate_pdf_size(doc, PdfOptions(dpi=600), [0])
+        self.assertGreater(size600, size300 * 2)
+        t300 = estimate_time_seconds(doc, PdfOptions(dpi=300), [0])
+        t600 = estimate_time_seconds(doc, PdfOptions(dpi=600), [0])
+        self.assertGreater(t600, t300)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,533 @@
+"""Pannello proprietà a destra: pagina, elemento selezionato, effetto foto.
+
+Ogni modifica passa dal controller (``set_property`` / ``update_effect``) e quindi
+finisce nello stack di undo, tranne l'effetto che usa il merge per non
+riempire la cronologia durante il trascinamento degli slider.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.fonts import registry
+from core.page_formats import PAGE_FORMATS
+from models.document import (
+    BALLOON_KINDS,
+    BORDER_STYLES,
+    FIT_MODES,
+    ORIENTATIONS,
+    PAPER_KINDS,
+    Balloon,
+    PageSettings,
+    Panel,
+    TextBox,
+    TitleStyle,
+)
+from ui.widgets import ColorButton, FontPreviewCombo, SliderRow
+
+
+class PropertiesPanel(QScrollArea):
+    """Pannello a schede che mostra le proprietà di pagina o dell'elemento."""
+
+    def __init__(self, controller, parent=None) -> None:
+        super().__init__(parent)
+        self.controller = controller
+        self._element = None
+        self._panel = None
+        self._building = False
+        self.setWidgetResizable(True)
+        self.root = QWidget()
+        self.layout = QVBoxLayout(self.root)
+        self.layout.setContentsMargins(8, 8, 8, 8)
+        self.layout.setSpacing(6)
+        self.header = QLabel("Nessuna selezione")
+        f = self.header.font()
+        f.setBold(True)
+        f.setPointSize(f.pointSize() + 1)
+        self.header.setFont(f)
+        self.layout.addWidget(self.header)
+        self.body = QVBoxLayout()
+        self.body.setSpacing(6)
+        self.layout.addLayout(self.body)
+        self.layout.addStretch(1)
+        self.setWidget(self.root)
+        self.controller.selection_changed.connect(self.show_element)
+        self.controller.page_changed.connect(lambda _i: self.show_element(self.controller.selection))
+        self.controller.document_changed.connect(self._on_document_changed)
+        self.show_element(None)
+
+    # ------------------------------------------------------------------
+    def _clear(self) -> None:
+        while self.body.count():
+            item = self.body.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+            elif item.layout() is not None:
+                self._clear_layout(item.layout())
+
+    @staticmethod
+    def _clear_layout(layout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+            elif item.layout() is not None:
+                PropertiesPanel._clear_layout(item.layout())
+
+    def show_element(self, element) -> None:
+        """Ricostruisce il pannello per l'elemento selezionato."""
+        self._element = element
+        self._building = True
+        self._clear()
+        try:
+            if element is None:
+                self.header.setText(f"Pagina {self.controller.page_index + 1}")
+                self._build_page()
+            elif isinstance(element, Panel):
+                self.header.setText("Vignetta")
+                self._build_panel(element)
+            elif isinstance(element, Balloon):
+                self.header.setText("Fumetto")
+                self._build_balloon(element)
+            elif isinstance(element, TextBox):
+                self.header.setText("Testo")
+                self._build_textbox(element)
+            elif isinstance(element, TitleStyle):
+                self.header.setText("Titolo")
+                self._build_title(element)
+            else:
+                self.header.setText("Elemento")
+        finally:
+            self._building = False
+
+    # ------------------------------------------------------------------ utils
+    def _add(self, widget: QWidget) -> None:
+        self.body.addWidget(widget)
+
+    def _row(self, label: str, *widgets: QWidget) -> QWidget:
+        box = QWidget()
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lab = QLabel(label)
+        lab.setMinimumWidth(78)
+        lay.addWidget(lab)
+        for w in widgets:
+            lay.addWidget(w, 1)
+        return box
+
+    def _group(self, title: str) -> QVBoxLayout:
+        box = QGroupBox(title)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(8, 14, 8, 8)
+        lay.setSpacing(4)
+        self._add(box)
+        return lay
+
+    def _slider(
+        self,
+        parent_layout,
+        label: str,
+        obj,
+        attr: str,
+        lo: float,
+        hi: float,
+        step: float = 1.0,
+        decimals: int = 0,
+        suffix: str = "",
+        text: str = "Modifica valore",
+    ) -> SliderRow:
+        row = SliderRow(label, lo, hi, float(getattr(obj, attr)), step, decimals, suffix)
+        row.value_changed.connect(lambda v: self._change(obj, attr, v, text, merge=True))
+        row.value_committed.connect(lambda v: self._commit())
+        parent_layout.addWidget(row)
+        return row
+
+    def _change(self, obj, attr: str, value, text: str = "Modifica", merge: bool = False) -> None:
+        if self._building:
+            return
+        if getattr(obj, attr, None) == value:
+            return
+        self.controller.set_property(obj, attr, value, text=text, merge=merge)
+        # If we modified a PhotoState (photo in a panel), refresh the preview
+        # The current selected element is stored in controller.selection.
+        # When obj is a PhotoState and the selection is a Panel, request a preview update.
+        try:
+            from models.document import Panel, PhotoState
+        except Exception:
+            Panel = None
+            PhotoState = None
+        if isinstance(obj, PhotoState) and isinstance(self.controller.selection, Panel):
+            # Invalidate the photo preview for the affected panel
+            self.controller.preview.invalidate(self.controller.selection)
+            # Ensure the scene redraws the updated image
+            self.controller.refresh_photos()
+
+
+    def _commit(self) -> None:
+        """Fine trascinamento di un cursore: chiude il merge nello stack."""
+
+    def _combo(
+        self, parent_layout, label: str, items: dict[str, str], obj, attr: str, text: str = "Modifica"
+    ) -> QComboBox:
+        combo = QComboBox()
+        for key, lab in items.items():
+            combo.addItem(lab, key)
+        current = getattr(obj, attr, None)
+        idx = combo.findData(current)
+        if idx >= 0:
+            combo.setCurrentIndex(idx)
+        combo.currentIndexChanged.connect(lambda i: self._change(obj, attr, combo.itemData(i), text))
+        parent_layout.addWidget(self._row(label, combo))
+        return combo
+
+    def _check(self, parent_layout, label: str, obj, attr: str, text: str = "Attiva/disattiva") -> QCheckBox:
+        box = QCheckBox(label)
+        box.setChecked(bool(getattr(obj, attr, False)))
+        box.toggled.connect(lambda v: self._change(obj, attr, bool(v), text))
+        parent_layout.addWidget(box)
+        return box
+
+    def _color(self, parent_layout, label: str, obj, attr: str) -> ColorButton:
+        btn = ColorButton(str(getattr(obj, attr, "#000000")))
+        btn.color_changed.connect(lambda c, live: self._change(obj, attr, c, "Cambia colore"))
+        parent_layout.addWidget(self._row(label, btn))
+        return btn
+
+    def _font_combo(self, parent_layout, obj) -> FontPreviewCombo:
+        combo = FontPreviewCombo(registry())
+        idx = combo.findText(getattr(obj, "font_family", ""))
+        if idx >= 0:
+            combo.setCurrentIndex(idx)
+        combo.currentIndexChanged.connect(
+            lambda _i: self._change(obj, "font_family", combo.current_family(), "Cambia font")
+        )
+        parent_layout.addWidget(self._row("Font", combo))
+        return combo
+
+    # ------------------------------------------------------------------ pagina
+    def _build_page(self) -> None:
+        page = self.controller.page
+        s: PageSettings = page.settings
+
+        lay = self._group("Formato pagina")
+        combo = QComboBox()
+        for key, fmt in PAGE_FORMATS.items():
+            combo.addItem(fmt.label, key)
+        idx = combo.findData(s.format_key)
+        combo.setCurrentIndex(max(0, idx))
+        combo.currentIndexChanged.connect(
+            lambda i: self._change_settings("format_key", combo.itemData(i), "Cambia formato")
+        )
+        lay.addWidget(self._row("Formato", combo))
+        orient = QComboBox()
+        for key, lab in ORIENTATIONS.items():
+            orient.addItem(lab, key)
+        orient.setCurrentIndex(max(0, orient.findData(s.orientation)))
+        orient.currentIndexChanged.connect(
+            lambda i: self._change_settings("orientation", orient.itemData(i), "Cambia orientamento")
+        )
+        lay.addWidget(self._row("Orientamento", orient))
+        for attr, label in (("custom_w_mm", "Largh. mm"), ("custom_h_mm", "Alt. mm")):
+            spin = QSpinBox()
+            spin.setRange(20, 2000)
+            spin.setValue(int(getattr(s, attr)))
+            spin.valueChanged.connect(lambda v, a=attr: self._change_settings(a, float(v), "Cambia formato"))
+            lay.addWidget(self._row(label, spin))
+
+        lay = self._group("Guide e stampa (mm)")
+        for attr, label in (
+            ("margin_mm", "Margine"),
+            ("safe_mm", "Safe area"),
+            ("bleed_mm", "Bleed"),
+            ("gutter_mm", "Gutter"),
+        ):
+            spin = QSpinBox()
+            spin.setRange(0, 60)
+            spin.setValue(int(round(getattr(s, attr))))
+            spin.setSuffix(" mm")
+            spin.valueChanged.connect(
+                lambda v, a=attr: self._change_settings(a, float(v), "Cambia parametri di stampa")
+            )
+            lay.addWidget(self._row(label, spin))
+
+        lay = self._group("Sfondo")
+        paper = QComboBox()
+        for key, lab in PAPER_KINDS.items():
+            paper.addItem(lab, key)
+        paper.setCurrentIndex(max(0, paper.findData(s.paper)))
+        paper.currentIndexChanged.connect(lambda i: self._change_settings("paper", paper.itemData(i), "Cambia sfondo"))
+        lay.addWidget(self._row("Carta", paper))
+        if s.paper == "color":
+            btn = ColorButton(s.paper_color)
+            btn.color_changed.connect(lambda c, live: self._change_settings("paper_color", c, "Cambia colore sfondo"))
+            lay.addWidget(self._row("Colore", btn))
+
+        lay = self._group("Guide a schermo")
+        scene = self.controller.scene
+        for label, attr in (
+            ("Bleed", "show_bleed"),
+            ("Safe area", "show_safe"),
+            ("Margini", "show_margins"),
+            ("Griglia", "show_grid"),
+            ("Snap", "snap_enabled"),
+        ):
+            box = QCheckBox(label)
+            box.setChecked(bool(getattr(scene, attr)))
+            box.toggled.connect(lambda v, a=attr: self._toggle_scene(a, v))
+            lay.addWidget(box)
+
+        lay = self._group("Titolo della pagina")
+        title = page.title
+        self._check(lay, "Titolo visibile", title, "enabled")
+        self._check(lay, "Banner stile copertina", title, "banner")
+        box = QWidget()
+        bl = QHBoxLayout(box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        b1 = QPushButton("Titolo del fumetto su questa pagina")
+        b1.clicked.connect(lambda: self._change(title, "text", self.controller.doc.title.upper(), "Titolo pagina"))
+        bl.addWidget(b1)
+        lay.addWidget(box)
+
+    def _change_settings(self, attr: str, value, text: str) -> None:
+        """Modifica PaginaSettings con undo (snapshot dedicato)."""
+        if self._building:
+            return
+        page = self.controller.page
+        import copy
+
+        old = copy.deepcopy(page.settings.to_dict())
+        setattr(page.settings, attr, value)
+        new = copy.deepcopy(page.settings.to_dict())
+        if old != new:
+            self.controller.undo_push_settings(text, old, new)
+
+    def _toggle_scene(self, attr: str, value: bool) -> None:
+        if self._building:
+            return
+        setattr(self.controller.scene, attr, value)
+        if self.controller.view is not None:
+            self.controller.view.viewport().update()
+        self.controller.scene.update()
+
+    # ------------------------------------------------------------------ vignetta
+    def _build_panel(self, panel: Panel) -> None:
+        self._panel = panel
+        self._fill_panel_body(panel)
+
+    def _fill_panel_body(self, panel: Panel) -> None:
+        lay = self._group("Geometria (mm)")
+        for attr, label in (("x", "X"), ("y", "Y"), ("w", "Larghezza"), ("h", "Altezza")):
+            row = SliderRow(label, -50, 500, float(getattr(panel, attr)), 0.5, 1, " mm")
+            row.value_changed.connect(lambda v, a=attr: self._change(panel, a, v, "Sposta/ridimensiona", merge=True))
+            lay.addWidget(row)
+        if panel.shape == "polygon":
+            info = QLabel(f"Vignetta poligonale: {len(panel.polygon)} vertici (modalità R per spostarli)")
+            info.setWordWrap(True)
+            lay.addWidget(info)
+            btn = QPushButton("Riporta a rettangolo")
+            btn.clicked.connect(lambda: self._change(panel, "shape", "rect", "Forma vignetta"))
+            lay.addWidget(btn)
+        else:
+            btn_poly = QPushButton("Rendi poligonale (vertici trascinabili)")
+            btn_poly.clicked.connect(lambda: self.controller.polygon_from_rect(panel))
+            lay.addWidget(btn_poly)
+            row = SliderRow("Inclinazione alto", -30, 30, panel.skew_top_mm, 0.5, 1, " mm")
+            row.value_changed.connect(lambda v: self._change(panel, "skew_top_mm", v, "Inclina vignetta", merge=True))
+            lay.addWidget(row)
+            row = SliderRow("Inclinazione basso", -30, 30, panel.skew_bottom_mm, 0.5, 1, " mm")
+            row.value_changed.connect(
+                lambda v: self._change(panel, "skew_bottom_mm", v, "Inclina vignetta", merge=True)
+            )
+            lay.addWidget(row)
+
+        lay = self._group("Bordo")
+        self._slider(lay, "Spessore", panel, "border_pt", 0, 20, 0.1, 1, " pt")
+        self._combo(lay, "Stile", BORDER_STYLES, panel, "border_style")
+        self._color(lay, "Colore", panel, "border_color")
+        self._slider(lay, "Angoli", panel, "corner_radius_mm", 0, 20, 0.5, 1, " mm")
+
+        lay = self._group("Didascalia")
+        cap = panel.caption
+        self._check(lay, "Mostra didascalia", cap, "enabled")
+        self._check(lay, "Altezza automatica", cap, "auto_height")
+        if not cap.auto_height:
+            self._slider(lay, "Altezza", cap, "height_mm", 4, 60, 0.5, 1, " mm")
+        self._slider(lay, "Corpo", cap, "font_size_pt", 4, 24, 0.5, 1, " pt")
+        self._font_combo(lay, cap)
+        self._color(lay, "Testo", cap, "color")
+        self._color(lay, "Sfondo", cap, "bg_color")
+        self._combo(
+            lay,
+            "Allineam.",
+            {"left": "Sinistra", "center": "Centro", "right": "Destra", "justify": "Giustificato"},
+            cap,
+            "align",
+        )
+        self._check(lay, "Grassetto", cap, "bold")
+        self._check(lay, "Corsivo", cap, "italic")
+        row = QWidget()
+        rl = QHBoxLayout(row)
+        rl.setContentsMargins(0, 0, 0, 0)
+        b = QPushButton("Modifica testo…")
+        b.clicked.connect(lambda: self.controller.edit_text(panel))
+        rl.addWidget(b)
+        lay.addWidget(row)
+
+        lay = self._group("Foto")
+        if panel.photo is None:
+            b = QPushButton("Scegli foto…")
+            b.clicked.connect(lambda: self.controller.choose_photo_for(panel))
+            lay.addWidget(b)
+        else:
+            self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
+            self._slider(lay, "Zoom", panel.photo, "zoom", 0.2, 4.0, 0.05, 2, "×", "Zoom foto")
+            self._slider(lay, "Offset X", panel.photo, "offset_x_mm", -200, 200, 0.5, 1, " mm", "Sposta foto")
+            self._slider(lay, "Offset Y", panel.photo, "offset_y_mm", -200, 200, 0.5, 1, " mm", "Sposta foto")
+            self._slider(lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto")
+            self._check(lay, "Specchia", panel.photo, "flip_h", "Specchia foto")
+            b = QPushButton("✂  Ritaglia / ridimensiona")
+            b.setToolTip("Maniglie sui bordi della vignetta e trascinamento della foto (Invio per uscire)")
+            b.clicked.connect(self._toggle_crop)
+            lay.addWidget(b)
+            b2 = QPushButton("Ripristina posizione foto")
+            b2.clicked.connect(lambda: self.controller.reset_photo(panel))
+            lay.addWidget(b2)
+            b = QPushButton("Rimuovi foto")
+            b.clicked.connect(lambda: self.controller.remove_photo(panel))
+            lay.addWidget(b)
+            self._build_effect(panel)
+
+    def _build_effect(self, panel: Panel) -> None:
+        """Rimanda al pannello Effetti dedicato (anteprima live e preset)."""
+        lay = self._group("Effetto disegno")
+        info = QLabel("Effetti, modalità colore e preset sono nel pannello «Effetti».")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        b = QPushButton("Apri pannello Effetti")
+        b.clicked.connect(self._open_effects)
+        lay.addWidget(b)
+
+    def _toggle_crop(self) -> None:
+        self.controller.toggle_crop_mode()
+
+    def _open_effects(self) -> None:
+        win = self.window()
+        if hasattr(win, "effects_dock"):
+            dock = win.effects_dock()
+            if dock is not None:
+                dock.raise_()
+                win.effects.show_element(self.controller.selection)
+
+    # ------------------------------------------------------------------ fumetto
+    def _build_balloon(self, b: Balloon) -> None:
+        lay = self._group("Fumetto")
+        kind = QComboBox()
+        for key, lab in BALLOON_KINDS.items():
+            kind.addItem(lab, key)
+        kind.setCurrentIndex(max(0, kind.findData(b.kind)))
+        kind.currentIndexChanged.connect(lambda i: self._change_balloon_kind(b, kind.itemData(i)))
+        lay.addWidget(self._row("Tipo", kind))
+        self._plain_text_button(lay, b)
+        self._slider(lay, "Posizione X", b, "x", -50, 500, 0.5, 1, " mm", "Sposta fumetto")
+        self._slider(lay, "Posizione Y", b, "y", -50, 500, 0.5, 1, " mm", "Sposta fumetto")
+        self._slider(lay, "Larghezza", b, "w", 5, 300, 1, 1, " mm", "Ridimensiona")
+        self._slider(lay, "Altezza", b, "h", 5, 300, 1, 1, " mm", "Ridimensiona")
+        self._slider(lay, "Coda X", b, "tail_x", -50, 500, 0.5, 1, " mm", "Sposta coda")
+        self._slider(lay, "Coda Y", b, "tail_y", -50, 500, 0.5, 1, " mm", "Sposta coda")
+        self._slider(lay, "Coda ampiezza", b, "tail_base_mm", 0, 30, 0.5, 1, " mm", "Forma coda")
+        self._slider(lay, "Coda curva", b, "tail_curve", -1, 1, 0.05, 2, "", "Curva coda")
+        self._slider(lay, "Padding", b, "padding_mm", 0, 15, 0.5, 1, " mm")
+        self._slider(lay, "Angoli", b, "corner_radius_mm", 0, 30, 0.5, 1, " mm")
+
+        lay = self._group("Stile")
+        self._color(lay, "Riempimento", b, "fill")
+        self._color(lay, "Bordo", b, "border_color")
+        self._slider(lay, "Spessore bordo", b, "border_pt", 0, 12, 0.1, 1, " pt")
+        self._slider(lay, "Trasparenza", b, "opacity", 0.1, 1, 0.05, 2)
+        self._check(lay, "Adatta al contenitore", b, "auto_size")
+        self._slider(lay, "Rotazione", b, "rotation_deg", -45, 45, 1, 0, "°")
+
+        lay = self._group("Testo")
+        self._font_combo(lay, b)
+        self._slider(lay, "Corpo", b, "font_size_pt", 5, 40, 0.5, 1, " pt")
+        self._color(lay, "Colore", b, "text_color")
+        self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, b, "align")
+        self._check(lay, "Grassetto", b, "bold")
+        self._check(lay, "Corsivo", b, "italic")
+        self._check(lay, "MAIUSCOLO", b, "uppercase")
+
+    def _change_balloon_kind(self, balloon: Balloon, kind: str) -> None:
+        """Cambia il tipo di fumetto e adatta la coda (evento unico, annullabile)."""
+        if self._building or kind == balloon.kind:
+            return
+        self.controller.set_balloon_kind(balloon, kind)
+
+    def _plain_text_button(self, lay, element) -> None:
+        b = QPushButton("Modifica testo…")
+        b.clicked.connect(lambda: self.controller.edit_text(element))
+        lay.addWidget(b)
+
+    # ------------------------------------------------------------------ testo
+    def _build_textbox(self, t: TextBox) -> None:
+        lay = self._group("Testo libero")
+        self._plain_text_button(lay, t)
+        self._font_combo(lay, t)
+        self._slider(lay, "Corpo", t, "font_size_pt", 5, 120, 0.5, 1, " pt")
+        self._slider(lay, "Larghezza", t, "w", 5, 400, 1, 1, " mm")
+        self._slider(lay, "Altezza", t, "h", 5, 300, 1, 1, " mm")
+        self._color(lay, "Colore", t, "color")
+        self._check(lay, "Grassetto", t, "bold")
+        self._check(lay, "Corsivo", t, "italic")
+        self._check(lay, "MAIUSCOLO", t, "uppercase")
+        self._slider(lay, "Contorno", t, "outline_pt", 0, 12, 0.1, 1, " pt")
+        self._color(lay, "Colore contorno", t, "outline_color")
+        self._check(lay, "Ombra", t, "shadow")
+        self._color(lay, "Colore ombra", t, "shadow_color")
+        self._slider(lay, "Offset ombra", t, "shadow_offset_mm", 0, 10, 0.2, 1, " mm")
+        self._slider(lay, "Curvatura", t, "curvature", -1, 1, 0.05, 2)
+        self._slider(lay, "Rotazione", t, "rotation_deg", -180, 180, 1, 0, "°")
+        self._slider(lay, "Interlinea", t, "line_spacing", 0.8, 2.0, 0.05, 2)
+        self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")
+
+    # ------------------------------------------------------------------ titolo
+    def _on_document_changed(self):
+        """Refresh properties panel when the document changes (e.g., after undo/redo)."""
+        if self._element is not None:
+            self.show_element(self._element)
+
+def _build_title(self, t: TitleStyle) -> None:
+        lay = self._group("Titolo")
+        b = QPushButton("Modifica titolo…")
+        b.clicked.connect(lambda: self.controller.edit_text(t))
+        lay.addWidget(b)
+        self._check(lay, "Visibile", t, "enabled")
+        self._check(lay, "Banner", t, "banner")
+        if t.banner:
+            self._color(lay, "Colore banner", t, "banner_color")
+            self._slider(lay, "Bordo banner", t, "banner_border_pt", 0, 12, 0.1, 1, " pt")
+        self._color(lay, "Colore bordo banner", t, "banner_border_color")
+        self._slider(lay, "Posizione X", t, "x", -200, 200, 0.5, 1, " mm")
+        self._slider(lay, "Posizione Y", t, "y", -200, 200, 0.5, 1, " mm")
+        self._font_combo(lay, t)
+        self._slider(lay, "Corpo", t, "font_size_pt", 8, 160, 1, 0, " pt")
+        self._color(lay, "Colore", t, "color")
+        self._slider(lay, "Contorno", t, "outline_pt", 0, 12, 0.1, 1, " pt")
+        self._color(lay, "Colore contorno", t, "outline_color")
+        self._check(lay, "Ombra", t, "shadow")
+        self._slider(lay, "Larghezza", t, "w", 20, 400, 1, 0, " mm")
+        self._slider(lay, "Altezza", t, "h", 5, 120, 1, 0, " mm")
+        self._slider(lay, "Rotazione", t, "rotation_deg", -45, 45, 1, 0, "°")
+        self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")

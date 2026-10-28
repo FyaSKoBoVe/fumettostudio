@@ -1,0 +1,161 @@
+"""Widget di supporto: campi colore, cursori numerici, selettore di font con anteprima."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (
+    QColorDialog,
+    QComboBox,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class ColorButton(QPushButton):
+    """Pulsante che mostra un colore e apre il selettore colori."""
+
+    color_changed = Signal(str, bool)  # colore esadecimale, "live" (anteprima)
+
+    def __init__(self, color: str = "#000000", parent=None) -> None:
+        super().__init__(parent)
+        self._color = color
+        self.setFixedHeight(26)
+        self.setCursor(Qt.PointingHandCursor)
+        self.clicked.connect(self._pick)
+        self._paint_style()
+
+    def _paint_style(self) -> None:
+        c = QColor(self._color)
+        text = "#ffffff" if c.lightness() < 128 else "#000000"
+        self.setStyleSheet(
+            f"QPushButton {{ background: {self._color}; color: {text}; border: 1px solid #888; "
+            f"border-radius: 3px; font-family: monospace; }}"
+        )
+        self.setText(self._color.upper())
+
+    def color(self) -> str:
+        return self._color
+
+    def set_color(self, value: str, emit: bool = False) -> None:
+        if QColor(value).isValid():
+            self._color = value
+            self._paint_style()
+            if emit:
+                self.color_changed.emit(value, False)
+
+    def _pick(self) -> None:
+        dlg = QColorDialog(QColor(self._color), self)
+        dlg.setOption(QColorDialog.ShowAlphaChannel, False)
+        if dlg.exec():
+            self.set_color(dlg.currentColor().name(), emit=True)
+
+
+class SliderRow(QWidget):
+    """Cursore orizzontale con etichetta e valore numerico."""
+
+    value_changed = Signal(float)
+    value_committed = Signal(float)
+
+    def __init__(
+        self,
+        label: str,
+        minimum: float,
+        maximum: float,
+        value: float,
+        step: float = 1.0,
+        decimals: int = 0,
+        suffix: str = "",
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._scale = 10**decimals
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(1)
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        self.label = QLabel(label)
+        self.spin = QDoubleSpinBox()
+        self.spin.setDecimals(decimals)
+        self.spin.setRange(minimum, maximum)
+        self.spin.setSingleStep(step)
+        self.spin.setSuffix(suffix)
+        self.spin.setValue(value)
+        self.spin.setFixedWidth(96)
+        head.addWidget(self.label)
+        head.addStretch(1)
+        head.addWidget(self.spin)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(int(minimum * self._scale), int(maximum * self._scale))
+        self.slider.setValue(int(value * self._scale))
+        lay.addLayout(head)
+        lay.addWidget(self.slider)
+        self.slider.valueChanged.connect(self._on_slider)
+        self.spin.valueChanged.connect(self._on_spin)
+        self.slider.sliderReleased.connect(lambda: self.value_committed.emit(self.value()))
+
+    def value(self) -> float:
+        return self.spin.value()
+
+    def set_value(self, value: float, block: bool = True) -> None:
+        for w in (self.slider, self.spin):
+            w.blockSignals(block)
+        self.spin.setValue(value)
+        self.slider.setValue(int(value * self._scale))
+        for w in (self.slider, self.spin):
+            w.blockSignals(False)
+
+    def _on_slider(self, raw: int) -> None:
+        v = raw / self._scale
+        self.spin.blockSignals(True)
+        self.spin.setValue(v)
+        self.spin.blockSignals(False)
+        self.value_changed.emit(v)
+
+    def _on_spin(self, v: float) -> None:
+        self.slider.blockSignals(True)
+        self.slider.setValue(int(v * self._scale))
+        self.slider.blockSignals(False)
+        self.value_changed.emit(v)
+
+
+class FontPreviewCombo(QComboBox):
+    """Elenco dei font di fumetto con anteprima (nome scritto nel font stesso)."""
+
+    def __init__(self, registry, parent=None) -> None:
+        super().__init__(parent)
+        self.registry = registry
+        for family in registry.families():
+            self.addItem(family)
+            idx = self.count() - 1
+            disp = registry.display_family(family)
+            self.setItemData(idx, QFont(disp, 11), Qt.FontRole)
+            self.setItemData(idx, disp, Qt.ToolTipRole)
+        self.setMaxVisibleItems(14)
+
+    def current_family(self) -> str:
+        return self.currentText()
+
+
+def section_label(text: str) -> QLabel:
+    """Etichetta di sezione in grassetto con margine superiore."""
+    lab = QLabel(text)
+    font = lab.font()
+    font.setBold(True)
+    lab.setFont(font)
+    lab.setStyleSheet("margin-top: 6px; color: #4a4a4a;")
+    return lab
+
+
+def separator() -> QWidget:
+    """Riga divisoria sottile."""
+    line = QWidget()
+    line.setFixedHeight(1)
+    line.setStyleSheet("background: #c8c8c8; margin: 4px 0;")
+    return line

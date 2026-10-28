@@ -1,0 +1,948 @@
+"""Pittura vettoriale degli elementi (vignette, nuvole, testo) via QPainter.
+
+Lo stesso modulo serve a tre scenari:
+
+1. anteprima nell'editor (``QGraphicsItem.paint`` a DPI di schermo),
+2. tile rasterizzate per l'esportazione PNG,
+3. **render vettoriale nei PDF**: in quel caso la scala è
+   ``1 mm = 72/25.4 pt`` e i font sono quelli Qt caricati, il testo viene poi
+   emesso in output come ``QPainterPath`` (contorni) così non serve incorporare
+   il TTF ma il testo resta vettoriale e perfettamente identico all'anteprima.
+
+Convenzione: il painter arriva **già trasformato in millimetri** (1 unità = 1 mm),
+con origine nell'angolo in alto a sinistra della pagina.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Sequence
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QTextLayout,
+    QTextOption,
+)
+
+from core.geometry import (
+    Point,
+    RectMM,
+    polygon_centroid,
+    smooth_closed_polygon,
+    star_polygon,
+)
+from core.units import pt_to_mm
+from models.document import Balloon, CaptionStyle, Panel, TextBox, TitleStyle
+
+MM = 1.0  # i painter sono in millimetri: costante per leggibilità
+
+_UNITS_PER_MM: float = 1.0
+"""Quante unità del painter corrispondono a 1 mm (1.0 = painter in mm)."""
+
+PX_PER_PT: float = 25.4 / 72.0 * 10.0
+"""Pixel per punto tipografico nelle metriche dei layout Qt (1 pt = 3,5277 px)."""
+
+
+def _detect_ui_dpi() -> float:
+    """DPI logico dell'applicazione (pixel per pollice dei font Qt)."""
+    try:
+        from PySide6.QtGui import QGuiApplication
+
+        app = QGuiApplication.instance()
+        if app is not None:
+            screen = app.primaryScreen()
+            if screen is not None:
+                dpi = float(screen.logicalDotsPerInchX())
+                if dpi > 1.0:
+                    return dpi
+    except Exception:  # pragma: no cover - ambienti senza schermo
+        pass
+    return 96.0
+
+
+# NB: dopo la creazione di QApplication chiamare ``refresh_ui_dpi()`` per
+# aggiornare il valore (Windows con scaling 125/150%, ecc.).
+
+
+# ---------------------------------------------------------------------------
+# Helper di colore
+# ---------------------------------------------------------------------------
+
+
+def qcolor(css: str, alpha: float = 1.0) -> QColor:
+    """QColor da stringa CSS, con opacità applicata."""
+    col = QColor(css)
+    if not col.isValid():
+        col = QColor("#000000")
+    col.setAlphaF(max(0.0, min(1.0, alpha)))
+    return col
+
+
+def _pen(color: str, width_mm: float, opacity: float = 1.0, style: Qt.PenStyle = Qt.SolidLine) -> QPen:
+    pen = QPen(qcolor(color, opacity))
+    pen.setWidthF(max(0.01, width_mm))
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    pen.setStyle(style)
+    return pen
+
+
+def _pen_color(color: QColor, width: float) -> QPen:
+    """Penna piena del colore e dello spessore dati (giunzioni arrotondate)."""
+    pen = QPen(color)
+    pen.setWidthF(max(0.01, width))
+    pen.setJoinStyle(Qt.RoundJoin)
+    pen.setCapStyle(Qt.RoundCap)
+    return pen
+
+
+def _border_width_mm(panel: Panel) -> float:
+    return max(0.01, pt_to_mm(panel.border_pt))
+
+
+# ---------------------------------------------------------------------------
+# Percorsi delle forme
+# ---------------------------------------------------------------------------
+
+
+def rounded_polygon_path(points: Sequence[Point], radius_mm: float) -> QPainterPath:
+    """Poligono con angoli arrotondati di raggio ``radius_mm`` (mm)."""
+    path = QPainterPath()
+    n = len(points)
+    if n < 3:
+        return path
+    if radius_mm <= 0.05:
+        path.moveTo(*points[0])
+        for p in points[1:]:
+            path.lineTo(*p)
+        path.closeSubpath()
+        return path
+    for i in range(n):
+        prev_p = points[(i - 1) % n]
+        cur = points[i]
+        nxt = points[(i + 1) % n]
+        v1 = (prev_p[0] - cur[0], prev_p[1] - cur[1])
+        v2 = (nxt[0] - cur[0], nxt[1] - cur[1])
+        l1 = math.hypot(*v1) or 1e-6
+        l2 = math.hypot(*v2) or 1e-6
+        r = min(radius_mm, l1 / 2.0, l2 / 2.0)
+        a = (cur[0] + v1[0] / l1 * r, cur[1] + v1[1] / l1 * r)
+        b = (cur[0] + v2[0] / l2 * r, cur[1] + v2[1] / l2 * r)
+        if i == 0:
+            path.moveTo(*a)
+        else:
+            path.lineTo(*a)
+        path.quadTo(cur[0], cur[1], b[0], b[1])
+    path.closeSubpath()
+    return path
+
+
+def panel_path(panel: Panel, inset_mm: float = 0.0) -> QPainterPath:
+    """Percorso della vignetta (bordo), eventualmente ridotto di ``inset_mm``."""
+    pts = panel.outline()
+    if inset_mm > 0 and len(pts) >= 3:
+        cx, cy = polygon_centroid(pts)
+        new_pts: list[Point] = []
+        for x, y in pts:
+            dx, dy = cx - x, cy - y
+            d = math.hypot(dx, dy) or 1.0
+            new_pts.append((x + dx / d * inset_mm, y + dy / d * inset_mm))
+        pts = new_pts
+    return rounded_polygon_path(pts, panel.corner_radius_mm)
+
+
+def rough_pen_path(pts: Sequence[Point], seed: int, jitter_mm: float, steps_per_mm: float = 2.0) -> QPainterPath:
+    """Percorso "a mano libera": polilinea con micro-irregolarità deterministica."""
+    rnd = random.Random(seed)
+    path = QPainterPath()
+    n = len(pts)
+    if n < 2:
+        return path
+    first = True
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        length = math.hypot(x2 - x1, y2 - y1)
+        steps = max(2, int(length * steps_per_mm))
+        for s in range(steps):
+            t = s / steps
+            x = x1 + (x2 - x1) * t
+            y = y1 + (y2 - y1) * t
+            if not (first and s == 0):
+                x += rnd.uniform(-jitter_mm, jitter_mm)
+                y += rnd.uniform(-jitter_mm, jitter_mm)
+            if first and s == 0:
+                path.moveTo(x, y)
+                first = False
+            else:
+                path.lineTo(x, y)
+    path.closeSubpath()
+    return path
+
+
+def balloon_path(baloon: Balloon, include_tail: bool = True) -> QPainterPath:
+    """Percorso completo del fumetto (forma + coda)."""
+    r = baloon.bounds()
+    cx, cy = r.center
+    base = QPainterPath()
+
+    if baloon.kind in ("rect", "caption"):
+        base = rounded_polygon_path(
+            [(r.x, r.y), (r.right, r.y), (r.right, r.bottom), (r.x, r.bottom)],
+            baloon.corner_radius_mm if baloon.kind == "rect" else 0.0,
+        )
+    elif baloon.kind == "oval" or baloon.kind == "dashed":
+        base.addEllipse(r.x, r.y, r.w, r.h)
+    elif baloon.kind == "cloud":
+        pts = _cloud_outline(r)
+        base = rounded_polygon_path(pts, 0.0)
+    elif baloon.kind == "burst":
+        pts = star_polygon(
+            [(r.x, r.y), (r.right, r.y), (r.right, r.bottom), (r.x, r.bottom)],
+            spikes=max(10, int(2 * math.pi * max(r.w, r.h) / 6.0)),
+            depth_mm=min(r.w, r.h) * 0.16,
+        )
+        base = rounded_polygon_path(pts, 0.0)
+    elif baloon.kind == "radio":
+        pts = _zigzag_outline(r, teeth=max(6, int(r.w / 5.0)))
+        base = rounded_polygon_path(pts, 0.0)
+    else:
+        base.addRoundedRect(r.x, r.y, r.w, r.h, baloon.corner_radius_mm, baloon.corner_radius_mm)
+
+    if not include_tail or baloon.kind in ("caption", "burst"):
+        return base
+
+    tail = QPainterPath()
+    tx, ty = baloon.tail_x, baloon.tail_y
+    if baloon.kind == "cloud":
+        # Bollicine di pensiero: 3 cerchi decrescenti verso la coda.
+        dx, dy = tx - cx, ty - cy
+        for i, frac in enumerate((0.45, 0.7, 0.9)):
+            bx = cx + dx * frac
+            by = cy + dy * frac
+            rad = max(0.8, min(r.w, r.h) * (0.09 - i * 0.022))
+            tail.addEllipse(bx - rad, by - rad, 2 * rad, 2 * rad)
+        combined = QPainterPath()
+        combined = base.united(tail)
+        return combined
+    if baloon.kind == "dashed":
+        # Sussurro: coda "a serpente" con tre anelli tratteggiati.
+        dx, dy = tx - cx, ty - cy
+        for frac, rad in ((0.35, 0.22), (0.62, 0.15), (0.85, 0.09)):
+            rr = max(0.6, min(r.w, r.h) * rad * 0.5)
+            tail.addEllipse(cx + dx * frac - rr, cy + dy * frac - rr, 2 * rr, 2 * rr)
+        return base.united(tail)
+
+    # Coda triangolare (eventualmente zig-zag per radio).
+    if baloon.kind == "oval":
+        edge = _nearest_point_on_ellipse(r, (cx, cy), (tx, ty))
+    else:
+        edge = _nearest_point_on_rect(r, (cx, cy), (tx, ty))
+    bx, by = edge
+    half = max(1.0, baloon.tail_base_mm / 2.0)
+    vx, vy = bx - cx, by - cy
+    vl = math.hypot(vx, vy) or 1.0
+    nx, ny = -vy / vl, vx / vl
+    curve = max(-1.0, min(1.0, baloon.tail_curve)) * 0.5
+    # Punto di controllo per la curvatura della coda.
+    mx = (bx + tx) / 2.0 + nx * curve * vl * 0.35
+    my = (by + ty) / 2.0 + ny * curve * vl * 0.35
+    tail.moveTo(bx, by)
+    # Draw base width of tail using straight lines
+    tail.lineTo(bx + nx * half, by + ny * half)
+    tail.quadTo(mx, my, tx, ty)
+    tail.lineTo(bx - nx * half, by - ny * half)
+    tail.closeSubpath()
+    return base.united(tail)
+
+
+def _nearest_point_on_rect(r: RectMM, center: Point, target: Point) -> Point:
+    """Punto del bordo del rettangolo lungo la direzione ``center → target``."""
+    cx, cy = center
+    dx, dy = target[0] - cx, target[1] - cy
+    if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+        return (cx, cy)
+    hw, hh = r.w / 2.0, r.h / 2.0
+    scale = min(hw / abs(dx) if abs(dx) > 1e-9 else math.inf, hh / abs(dy) if abs(dy) > 1e-9 else math.inf)
+    return (cx + dx * scale, cy + dy * scale)
+def _nearest_point_on_ellipse(r: RectMM, center: Point, target: Point) -> Point:
+    """Punto del bordo dell'ellisse lungo la direzione ``center → target``."""
+    cx, cy = center
+    dx, dy = target[0] - cx, target[1] - cy
+    if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+        return (cx, cy)
+    # angle from center to target
+    theta = math.atan2(dy, dx)
+    return (cx + (r.w / 2.0) * math.cos(theta), cy + (r.h / 2.0) * math.sin(theta))
+
+def _cloud_outline(r: RectMM) -> list[Point]:
+    """Profilo di nuvoletta: ellisse ondulata con ampiezza proporzionale."""
+    pts: list[Point] = []
+    n = 28
+    cx, cy = r.center
+    amp = min(r.w, r.h) * 0.07
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        ripple = 1.0 + (0.08 if i % 2 == 0 else -0.04)
+        x = cx + math.cos(a) * (r.w / 2.0 + amp * ripple)
+        y = cy + math.sin(a) * (r.h / 2.0 + amp * ripple)
+        pts.append((x, y))
+    return pts
+
+
+def _zigzag_outline(r: RectMM, teeth: int = 10) -> list[Point]:
+    """Profilo a zig-zag (radio/telefono) attorno al rettangolo."""
+    pts: list[Point] = []
+    amp = min(r.w, r.h) * 0.06
+    corners = [(r.x, r.y), (r.right, r.y), (r.right, r.bottom), (r.x, r.bottom)]
+    for i in range(4):
+        x1, y1 = corners[i]
+        x2, y2 = corners[(i + 1) % 4]
+        steps = max(2, teeth // 4 * 2)
+        length = math.hypot(x2 - x1, y2 - y1) or 1.0
+        nx, ny = -(y2 - y1) / length, (x2 - x1) / length
+        for s in range(steps):
+            t = s / steps
+            off = amp if s % 2 == 0 else -amp
+            pts.append((x1 + (x2 - x1) * t + nx * off, y1 + (y2 - y1) * t + ny * off))
+    return pts
+
+
+def wobbly_ellipse_path(r: RectMM, amplitude_mm: float, seed: int = 7) -> QPainterPath:
+    """Ellisse irregolare (fumetto "disegnato a mano")."""
+    pts = _cloud_outline(r)
+    rnd = random.Random(seed)
+    jittered = [
+        (x + rnd.uniform(-amplitude_mm, amplitude_mm), y + rnd.uniform(-amplitude_mm, amplitude_mm)) for x, y in pts
+    ]
+    return rounded_polygon_path(smooth_closed_polygon(jittered, 4), 0.0)
+
+
+# ---------------------------------------------------------------------------
+# Testo
+# ---------------------------------------------------------------------------
+
+
+def make_font(family: str, size_pt: float, bold: bool = False, italic: bool = False, uppercase: bool = False) -> QFont:
+    """QFont per il painter in millimetri: ``size_pt`` punti tipografici reali.
+
+    Il painter dei contenuti è in mm (1 unità = 1 mm), quindi 1 pt = 25.4/72 mm:
+    ``setPixelSize`` con valore arrotondato al decimo mantiene i font leggibili
+    anche a 300/600 DPI, dove il fattore di scala è grande.
+    """
+    # ``setPixelSize`` sostituisce il corpo in punti: per conservare il corpo in
+    # punti (usato dal fattore di scala) si tiene una copia e si imposta UNA sola
+    # delle due proprietà. Qui servono i pixel per i glifi, quindi il corpo in pt
+    # è ricavabile come ``pixelSize / PX_PER_PT``.
+    font = QFont(family)
+    # Un solo corpo per volta: ``setPixelSize`` annulla il corpo in punti.
+    # Il pixelSize è alta risoluzione (28 px per punto) => metriche stabili.
+    font.setPixelSize(max(1, int(round(PX_PER_PT * float(size_pt)))))
+    font.setBold(bold)
+    font.setItalic(italic)
+    font.setCapitalization(QFont.AllUppercase if uppercase else QFont.MixedCase)
+    font.setHintingPreference(QFont.PreferNoHinting)
+    font.setKerning(True)
+    return font
+
+
+def font_px(font: QFont) -> float:
+    """Corpo del font in punti tipografici."""
+    return font.pixelSize() / float(PX_PER_PT)
+
+
+def layout_to_units(font: QFont) -> float:
+    """Fattore metriche-Qt (pixel) → unità del painter (mm).
+
+    Le metriche di testo di Qt sono in pixel (1 pt = 3,5277 px); nel painter dei
+    contenuti 1 unità = 1 mm e 1 pt = 25.4/72 mm. Quindi
+    ``k = 25.4/72 / 3.5277 ≈ 0.1``: un testo da 10 pt occupa circa 3.5 mm di
+    altezza e la larghezza in pixel ``L`` diventa ``L · k`` mm.
+    """
+    return (25.4 / 72.0) / PX_PER_PT
+
+
+def _qt_align(align: str) -> Qt.AlignmentFlag:
+    return {
+        "left": Qt.AlignLeft,
+        "center": Qt.AlignHCenter,
+        "right": Qt.AlignRight,
+        "justify": Qt.AlignJustify,
+    }.get(align, Qt.AlignLeft)
+
+
+def layout_text(
+    text: str,
+    font: QFont,
+    width_mm: float,
+    align: str = "left",
+    line_spacing: float = 1.1,
+) -> QTextLayout:
+    """Compone il testo su una larghezza in millimetri.
+
+    Le metriche restituite da Qt sono in design-pixel: la conversione in mm è
+    ``layout_to_units(font)`` (vedi ``draw_layout`` e ``block_size_mm``).
+    """
+    layout = QTextLayout(text if text else "", font)
+    opt = QTextOption(_qt_align(align))
+    opt.setUseDesignMetrics(True)  # metriche in design-pixel (stabili a ogni DPI)
+    opt.setWrapMode(QTextOption.WordWrap)
+    layout.setTextOption(opt)
+    px_per_pt = 25.4 / 72.0 * 10.0  # pixel ↔ punti tipografici nel layout Qt
+    width_px = max(1.0, width_mm * px_per_pt)
+    fm = QFontMetricsF(font)
+    layout.beginLayout()
+    y = 0.0
+    while True:
+        line = layout.createLine()
+        if not line.isValid():
+            break
+        line.setLineWidth(width_px)
+        line.setLeadingIncluded(True)
+        line.setPosition(QPointF(0.0, y))
+        y += line.height() + (line_spacing - 1.0) * fm.height()
+    layout.endLayout()
+    return layout
+
+
+def draw_layout(
+    painter: QPainter,
+    layout: QTextLayout,
+    text: str,
+    origin: QPointF,
+    color: QColor,
+    outline_mm: float = 0.0,
+    outline_color: QColor | None = None,
+) -> None:
+    """Disegna un ``QTextLayout`` riga per riga e in modo **vettoriale**.
+
+    Ogni riga del layout viene resa come un unico ``QPainterPath`` (contorni dei
+    glifi) scalato con la trasformazione del painter: il testo è quindi nitido a
+    schermo e nel PDF (300/600 DPI) e identico in anteprima ed esportazione.
+
+    Args:
+        painter: painter attivo (unità = millimetri del contenuto).
+        layout: layout già composto (``layout_text``), metriche in design-pixel.
+        text: testo originale (usato per ritagliare le righe del layout).
+        origin: angolo in alto a sinistra del blocco, in mm.
+        color: colore di riempimento del testo.
+        outline_mm: spessore del contorno in mm (0 = nessun contorno).
+        outline_color: colore del contorno.
+    """
+    font = layout.font()
+    k = layout_to_units(font)
+
+    if k <= 0:
+        return
+    fm = QFontMetricsF(font)
+    painter.save()
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(color)
+    for li in range(layout.lineCount()):
+        line = layout.lineAt(li)
+        sub = text[line.textStart() : line.textStart() + line.textLength()]
+        if not sub.strip():
+            continue
+        line_path = QPainterPath()
+        line_path.addText(0.0, 0.0, font, sub)
+        off_x = origin.x() + line.position().x() * k
+        # Allineamento orizzontale dentro la colonna (la riga può essere più corta).
+        width_units = layout.textOption().alignment()
+        text_w = line.naturalTextWidth() * k
+        col_w = max(line.width(), line.naturalTextWidth()) * k
+        if width_units & Qt.AlignHCenter:
+            off_x = origin.x() + (col_w - text_w) / 2.0
+        elif width_units & Qt.AlignRight:
+            off_x = origin.x() + col_w - text_w
+        y_base = origin.y() + line.position().y() * k + fm.ascent() * k
+        painter.save()
+        painter.translate(off_x, y_base)
+        painter.scale(k, k)
+        if outline_mm > 0 and outline_color is not None:
+            painter.setPen(_pen_color(outline_color, outline_mm * 2.0 / k))
+            painter.setBrush(color)
+            painter.drawPath(line_path)
+            painter.setPen(Qt.NoPen)
+        else:
+            painter.drawPath(line_path)
+        painter.restore()
+    painter.restore()
+
+
+def set_units_per_mm(units: float) -> None:
+    """Imposta quante unità del painter corrispondono a 1 mm (default 1.0 = mm)."""
+    global _UNITS_PER_MM
+    _UNITS_PER_MM = max(1e-6, float(units))
+
+
+def text_height_mm(text: str, font: QFont, width_mm: float, line_spacing: float = 1.1) -> float:
+    """Altezza occupata dal testo composto nella larghezza ``width_mm``."""
+    if not text.strip():
+        return 0.0
+    layout = layout_text(text, font, width_mm, "left", line_spacing)
+    k = layout_to_units(font)
+    fm = QFontMetricsF(font)
+    n = layout.lineCount()
+    # Il boundingRect di QTextLayout include solo le righe effettive (la riga
+    # vuota finale non è una riga di testo): usiamo n · altezza riga.
+    return (n * fm.height() + max(0.0, (line_spacing - 1.0) * fm.height()) * max(0, n - 1)) * k
+
+
+def block_size_mm(text: str, font: QFont, width_mm: float, line_spacing: float = 1.1) -> tuple[float, float]:
+    """Dimensioni ``(larghezza, altezza)`` occupate dal testo in millimetri."""
+    layout = layout_text(text, font, width_mm, line_spacing=line_spacing)
+    k = layout_to_units(font)
+    w = max([layout.lineAt(i).naturalTextWidth() for i in range(layout.lineCount())] + [0.0]) * k
+    return (w, text_height_mm(text, font, width_mm, line_spacing))
+
+
+def draw_text_block(
+    painter: QPainter,
+    text: str,
+    font: QFont,
+    rect: RectMM,
+    color: str,
+    align: str = "left",
+    valign: str = "top",
+    line_spacing: float = 1.1,
+    outline_mm: float = 0.0,
+    outline_color: str = "#ffffff",
+    opacity: float = 1.0,
+    shadow: bool = False,
+    shadow_color: str = "#000000",
+    shadow_offset_mm: float = 0.6,
+) -> None:
+    """Disegna un blocco di testo con eventuale contorno e ombra.
+
+    Il testo è composto con ``QTextLayout`` e disegnato glifo per glifo come
+    ``QPainterPath``: così è **sempre vettoriale**, identico a schermo e nel PDF.
+    """
+    if not text or not text.strip():
+        return
+    layout = layout_text(text, font, rect.w, align, line_spacing)
+    total_h = text_height_mm(text, font, rect.w, line_spacing)
+    if valign == "middle":
+        dy = rect.y + max(0.0, (rect.h - total_h) / 2.0)
+    elif valign == "bottom":
+        dy = rect.y + max(0.0, rect.h - total_h)
+    else:
+        dy = rect.y
+
+    fill = qcolor(color, opacity)
+    if shadow:
+        draw_layout(
+            painter,
+            layout,
+            text,
+            QPointF(rect.x + shadow_offset_mm, dy + shadow_offset_mm),
+            qcolor(shadow_color, 0.85 * opacity),
+        )
+    draw_layout(
+        painter,
+        layout,
+        text,
+        QPointF(rect.x, dy),
+        fill,
+        outline_mm=outline_mm,
+        outline_color=qcolor(outline_color, opacity),
+    )
+
+
+def text_path(
+    text: str,
+    font: QFont,
+    width_mm: float,
+    align: str = "left",
+    line_spacing: float = 1.1,
+) -> QPainterPath:
+    """Percorso dei contorni del testo (per misure, effetti e PDF vettoriale)."""
+    path = QPainterPath()
+    if not text:
+        return path
+    layout = layout_text(text, font, width_mm, align, line_spacing)
+    fm = QFontMetricsF(font)
+    for i in range(layout.lineCount()):
+        line = layout.lineAt(i)
+        sub = text[line.textStart() : line.textStart() + line.textLength()]
+        if not sub:
+            continue
+        line_path = QPainterPath()
+        line_path.addText(0.0, 0.0, font, sub)
+        offset_x = 0.0
+        if align == "center":
+            offset_x = (width_mm - fm.horizontalAdvance(sub)) / 2.0
+        elif align == "right":
+            offset_x = width_mm - fm.horizontalAdvance(sub)
+        offset_y = line.position().y() + line.ascent()
+        path.addPath(line_path.translated(offset_x, offset_y))
+    return path
+
+
+def fitted_font_size(
+    text: str,
+    family: str,
+    base_size_pt: float,
+    box_w_mm: float,
+    box_h_mm: float,
+    bold: bool = False,
+    italic: bool = False,
+    line_spacing: float = 1.08,
+    min_size_pt: float = 4.0,
+) -> float:
+    """Riduce la dimensione del font finché il testo entra nel box (auto-fit)."""
+    size = base_size_pt
+    while size > min_size_pt:
+        font = make_font(family, size, bold, italic)
+        h = text_height_mm(text, font, box_w_mm, line_spacing)
+        longest = 0.0
+        k = layout_to_units(font)
+        for line in text.split("\n"):
+            longest = max(longest, QFontMetricsF(font).horizontalAdvance(line) * k)
+        if h <= box_h_mm and longest <= box_w_mm * 1.02:
+            return size
+        size -= max(0.5, size * 0.06)
+    return min_size_pt
+
+
+# ---------------------------------------------------------------------------
+# Disegno dei singoli elementi
+# ---------------------------------------------------------------------------
+
+
+def draw_page_background(painter: QPainter, rect: RectMM, paper: str, color: str) -> None:
+    """Sfondo pagina: bianco, tinta unita o carta ingiallita con texture."""
+    painter.save()
+    if paper == "aged":
+        grad = QLinearGradient(rect.x, rect.y, rect.right, rect.bottom)
+        grad.setColorAt(0.0, QColor("#f6ecd2"))
+        grad.setColorAt(0.45, QColor("#f0e2c0"))
+        grad.setColorAt(1.0, QColor("#e6d3a9"))
+        painter.fillRect(QRectF(rect.x, rect.y, rect.w, rect.h), QBrush(grad))
+        # Fibre e macchie: deterministiche per essere identiche in export.
+        rnd = random.Random(1234)
+        painter.setPen(Qt.NoPen)
+        for _ in range(220):
+            x = rect.x + rnd.random() * rect.w
+            y = rect.y + rnd.random() * rect.h
+            r = rnd.uniform(0.15, 1.1)
+            painter.setBrush(QColor(150, 120, 70, rnd.randint(6, 18)))
+            painter.drawEllipse(QPointF(x, y), r, r)
+        for _ in range(60):
+            x1 = rect.x + rnd.random() * rect.w
+            y1 = rect.y + rnd.random() * rect.h
+            painter.setPen(QPen(QColor(120, 100, 60, rnd.randint(8, 20)), rnd.uniform(0.05, 0.18)))
+            painter.drawLine(QPointF(x1, y1), QPointF(x1 + rnd.uniform(-6, 6), y1 + rnd.uniform(-6, 6)))
+    else:
+        col = color if paper == "color" else "#ffffff"
+        painter.fillRect(QRectF(rect.x, rect.y, rect.w, rect.h), qcolor(col))
+    painter.restore()
+
+
+def draw_panel_border(painter: QPainter, panel: Panel, opacity: float = 1.0) -> None:
+    """Disegna il bordo della vignetta (netto o a mano libera)."""
+    width = _border_width_mm(panel)
+    if width <= 0.001:
+        return
+    painter.save()
+    painter.setBrush(Qt.NoBrush)
+    if panel.border_style == "rough":
+        seed = abs(hash(panel.id)) % 100000
+        pts = panel.outline()
+        outer = rough_pen_path(pts, seed, jitter_mm=max(0.08, width * 0.45))
+        pen = _pen(panel.border_color, width * 1.15, opacity)
+        painter.setPen(pen)
+        painter.drawPath(outer)
+        inner = rough_pen_path(pts, seed + 1, jitter_mm=max(0.06, width * 0.35))
+        painter.setPen(_pen(panel.border_color, width * 0.6, opacity * 0.9))
+        painter.drawPath(inner)
+    else:
+        painter.setPen(_pen(panel.border_color, width, opacity))
+        painter.drawPath(panel_path(panel))
+    painter.restore()
+
+
+def draw_caption(painter: QPainter, panel: Panel) -> None:
+    """Disegna la didascalia "piè di pagina" dentro la striscia bianca."""
+    cap: CaptionStyle = panel.caption
+    h = panel.caption_height_mm()
+    if h <= 0:
+        return
+    r = panel.bounds()
+    strip = RectMM(r.x, r.bottom - h, r.w, h)
+    painter.save()
+    # Il bordo della vignetta è centrato sul contorno: la striscia copre il lato inferiore.
+    painter.setPen(_pen(cap.border_color, pt_to_mm(cap.border_pt)))
+    painter.setBrush(qcolor(cap.bg_color))
+    painter.drawRect(QRectF(strip.x, strip.y, strip.w, strip.h))
+    font = make_font(cap.font_family, cap.font_size_pt, cap.bold, cap.italic, cap.uppercase)
+    inner = RectMM(
+        strip.x,
+        strip.y + cap.padding_mm * 0.6,
+        strip.w,
+        max(1.0, strip.h - cap.padding_mm * 1.2),
+    )
+    draw_text_block(
+        painter,
+        cap.text,
+        font,
+        inner,
+        cap.color,
+        align=cap.align,
+        valign="middle",
+        line_spacing=1.18,
+    )
+    painter.restore()
+
+
+def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None = None) -> None:
+    """Disegna un fumetto con testo auto-adattato."""
+    if not baloon.visible:
+        return
+    painter.save()
+    if abs(baloon.rotation_deg) > 0.01:
+        c = baloon.bounds().center
+        painter.translate(c[0], c[1])
+        painter.rotate(baloon.rotation_deg)
+        painter.translate(-c[0], -c[1])
+    path = balloon_path(baloon)
+    painter.setBrush(qcolor(baloon.fill, baloon.opacity))
+    if baloon.kind == "dashed" or baloon.kind == "radio":
+        pen = _pen(baloon.border_color, pt_to_mm(baloon.border_pt), baloon.opacity, Qt.DashLine)
+    else:
+        pen = _pen(baloon.border_color, pt_to_mm(baloon.border_pt), baloon.opacity)
+    painter.setPen(pen)
+    painter.drawPath(path)
+
+    pad = baloon.padding_mm
+    inner = RectMM(baloon.x + pad, baloon.y + pad, max(1.0, baloon.w - 2 * pad), max(1.0, baloon.h - 2 * pad))
+    size = fitted_font_size(
+        baloon.text,
+        baloon.font_family,
+        baloon.font_size_pt,
+        inner.w,
+        inner.h,
+        baloon.bold,
+        baloon.italic,
+        min_size_pt=max(4.0, baloon.font_size_pt * 0.35),
+    )
+    font = make_font(baloon.font_family, size, baloon.bold, baloon.italic, baloon.uppercase)
+    draw_text_block(
+        painter,
+        baloon.text,
+        font,
+        inner,
+        baloon.text_color,
+        align=baloon.align,
+        valign="middle",
+        line_spacing=1.12,
+        opacity=baloon.opacity,
+    )
+    painter.restore()
+
+
+def draw_textbox(painter: QPainter, box: TextBox) -> None:
+    """Disegna una casella di testo libera, con rotazione e curvatura."""
+    if not box.visible or not box.text.strip():
+        return
+    painter.save()
+    c = box.bounds().center
+    if abs(box.rotation_deg) > 0.01:
+        painter.translate(c[0], c[1])
+        painter.rotate(box.rotation_deg)
+        painter.translate(-c[0], -c[1])
+    font = make_font(box.font_family, box.font_size_pt, box.bold, box.italic, box.uppercase)
+    if abs(box.curvature) > 0.02:
+        _draw_curved_text(painter, box, font)
+    else:
+        draw_text_block(
+            painter,
+            box.text,
+            font,
+            box.bounds(),
+            box.color,
+            align=box.align,
+            valign="middle",
+            line_spacing=box.line_spacing,
+            outline_mm=pt_to_mm(box.outline_pt),
+            outline_color=box.outline_color,
+            opacity=box.opacity,
+            shadow=box.shadow,
+            shadow_color=box.shadow_color,
+            shadow_offset_mm=box.shadow_offset_mm,
+        )
+    painter.restore()
+
+
+def _draw_curved_text(painter: QPainter, box: TextBox, font: QFont) -> None:
+    """Testo disposto lungo un arco (curvatura -1 = concava, +1 = convessa)."""
+    fm = QFontMetricsF(font)
+    text = box.text if not box.uppercase else box.text.upper()
+    widths = [fm.horizontalAdvance(ch) for ch in text]
+    total = sum(widths) or 1.0
+    r = box.bounds()
+    radius = max(r.w, r.h) / max(0.08, abs(box.curvature))
+    cx, cy = r.center
+    # Arco: angolo coperto dal testo
+    angle_total = total / radius if radius else 0.0
+    start = -angle_total / 2.0 if box.align == "center" else -angle_total
+    base_y = cy + (radius if box.curvature > 0 else -radius)
+    painter.setPen(Qt.NoPen)
+    acc = 0.0
+    for ch, wch in zip(text, widths, strict=False):
+        ang = start + (acc + wch / 2.0) / radius
+        px = cx + math.sin(ang) * radius
+        py = base_y - math.cos(ang) * radius if box.curvature > 0 else base_y + math.cos(ang) * radius
+        painter.save()
+        painter.translate(px, py)
+        painter.rotate(math.degrees(ang) * (1 if box.curvature > 0 else -1))
+        path = QPainterPath()
+        path.addText(-wch / 2.0, font_px(font) * 0.78, font, ch)
+        if box.shadow:
+            painter.fillPath(
+                path.translated(box.shadow_offset_mm, box.shadow_offset_mm), qcolor(box.shadow_color, 0.85)
+            )
+        if box.outline_pt > 0:
+            painter.setPen(_pen(box.outline_color, pt_to_mm(box.outline_pt) * 2))
+            painter.setBrush(qcolor(box.color, box.opacity))
+            painter.drawPath(path)
+        else:
+            painter.fillPath(path, qcolor(box.color, box.opacity))
+        painter.restore()
+        acc += wch
+
+
+def draw_title(painter: QPainter, title: TitleStyle) -> None:
+    """Disegna il titolo/testata, eventualmente su banner."""
+    if not title.visible or not title.text.strip():
+        return
+    painter.save()
+    r = title.bounds()
+    c = r.center
+    if abs(title.rotation_deg) > 0.01:
+        painter.translate(c[0], c[1])
+        painter.rotate(title.rotation_deg)
+        painter.translate(-c[0], -c[1])
+    if title.banner:
+        painter.setBrush(qcolor(title.banner_color, title.opacity))
+        painter.setPen(_pen(title.banner_border_color, pt_to_mm(title.banner_border_pt), title.opacity))
+        painter.drawRect(QRectF(r.x, r.y, r.w, r.h))
+    font = make_font(title.font_family, title.font_size_pt, title.bold, title.italic, title.uppercase)
+    size = fitted_font_size(
+        title.text, title.font_family, title.font_size_pt, r.w * 0.96, r.h * 0.9, title.bold, title.italic, 1.0
+    )
+    font = make_font(title.font_family, size, title.bold, title.italic, title.uppercase)
+    draw_text_block(
+        painter,
+        title.text,
+        font,
+        RectMM(r.x + r.w * 0.02, r.y, r.w * 0.96, r.h),
+        title.color,
+        align=title.align,
+        valign="middle",
+        line_spacing=1.0,
+        outline_mm=pt_to_mm(title.outline_pt),
+        outline_color=title.outline_color,
+        opacity=title.opacity,
+        shadow=title.shadow,
+        shadow_color=title.shadow_color,
+        shadow_offset_mm=title.shadow_offset_mm,
+    )
+    painter.restore()
+
+
+def draw_photo_pixmap(painter: QPainter, pixmap: QPixmap, panel: Panel) -> None:
+    """Disegna la foto (già pronta) dentro la vignetta, con ritaglio al poligono.
+
+    La foto è posizionata secondo il ``PhotoState``: offset e zoom sono in mm
+    (riferiti al centro della vignetta), quindi identici a ogni risoluzione.
+    """
+    if panel.photo is None or pixmap.isNull():
+        return
+    r = panel.bounds()
+    painter.save()
+    clip = panel_path(panel, inset_mm=0.0)
+    painter.setClipPath(clip)
+    pw, ph = pixmap.width(), pixmap.height()
+    base_w, base_h = _fit_size(pw, ph, r.w, r.h, panel.photo.fit)
+    scale = max(0.01, panel.photo.zoom)
+    draw_w, draw_h = base_w * scale, base_h * scale
+    cx = r.center[0] + panel.photo.offset_x_mm
+    cy = r.center[1] + panel.photo.offset_y_mm
+    target = QRectF(cx - draw_w / 2.0, cy - draw_h / 2.0, draw_w, draw_h)
+    if abs(panel.photo.rotation_deg) > 0.01:
+        painter.translate(cx, cy)
+        painter.rotate(panel.photo.rotation_deg)
+        painter.translate(-cx, -cy)
+    if panel.photo.flip_h:
+        painter.translate(cx, 0)
+        painter.scale(-1, 1)
+        painter.translate(-cx, 0)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.drawPixmap(target, pixmap, QRectF(0, 0, pw, ph))
+    painter.restore()
+
+
+def draw_photo_image(painter: QPainter, image, panel: Panel) -> None:
+    """Come ``draw_photo_pixmap`` ma accetta una ``QImage`` (export senza GPU).
+
+    ``QImage`` è il formato giusto per il rendering fuori schermo: nessuna
+    conversione in QPixmap e nessun uso di memoria grafica.
+    """
+    if panel.photo is None or image is None or image.isNull():
+        return
+    r = panel.bounds()
+    painter.save()
+    painter.setClipPath(panel_path(panel))
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.drawImage(QRectF(r.x, r.y, r.w, r.h), image, QRectF(0, 0, image.width(), image.height()))
+    painter.restore()
+
+
+def _fit_size(src_w: float, src_h: float, box_w: float, box_h: float, fit: str) -> tuple[float, float]:
+    """Dimensioni di disegno della foto nel box, secondo la modalità di adattamento."""
+    if src_w <= 0 or src_h <= 0:
+        return (box_w, box_h)
+    if fit == "stretch":
+        return (box_w, box_h)
+    sx = box_w / src_w
+    sy = box_h / src_h
+    s = max(sx, sy) if fit == "cover" else min(sx, sy)
+    return (src_w * s, src_h * s)
+
+
+# ---------------------------------------------------------------------------
+# Segni di taglio e abbondanza
+# ---------------------------------------------------------------------------
+
+
+def draw_crop_marks(painter: QPainter, settings, offset_x: float = 0.0, offset_y: float = 0.0) -> None:
+    """Segni di taglio (crop marks) negli angoli del formato rifilato."""
+    w, h = settings.size()
+    m = settings.margin_mm
+    bleed = settings.bleed_mm
+    len_mm = max(2.0, m * 0.55)
+    gap = max(0.5, bleed * 0.35)
+    painter.save()
+    painter.setPen(QPen(QColor(0, 0, 0), 0.25))
+    corners = [
+        (0.0, 0.0, 1, 1),
+        (w, 0.0, -1, 1),
+        (0.0, h, 1, -1),
+        (w, h, -1, -1),
+    ]
+    for cx, cy, dx, dy in corners:
+        x = cx + offset_x
+        y = cy + offset_y
+        painter.drawLine(QPointF(x + dx * gap, y), QPointF(x + dx * (gap + len_mm), y))
+        painter.drawLine(QPointF(x, y + dy * gap), QPointF(x, y + dy * (gap + len_mm)))
+    painter.restore()

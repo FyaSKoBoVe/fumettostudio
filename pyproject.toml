@@ -1,0 +1,111 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fumetto-studio"
+version = "1.0.0"
+description = "Crea fumetti dalle fotografie, pronti per la stampa (300/600 DPI, PDF con bleed e segni di taglio)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Proprietary" }
+authors = [{ name = "Fumetto Studio" }]
+keywords = ["fumetto", "comic", "stampa", "print", "pyside6", "opencv", "pdf"]
+classifiers = [
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics",
+]
+dependencies = [
+    "pyside6>=6.5,<7",
+    "opencv-python>=4.8",
+    "numpy>=1.24",
+    "Pillow>=10.0",
+    "reportlab>=4.0",
+    "pypdf>=4.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4", "ruff>=0.5", "mypy>=1.8", "pyinstaller>=6.0"]
+# su server senza display si installa opencv-python-headless al posto di opencv-python
+headless = ["opencv-python-headless>=4.8"]
+
+[project.gui-scripts]
+fumetto-studio = "main:main"
+
+[tool.setuptools]
+py-modules = ["main"]
+packages = ["core", "effects", "export", "models", "ui"]
+
+[tool.setuptools.package-data]
+core = ["../assets/fonts/*", "../assets/icc/*"]
+
+# ---------------------------------------------------------------------------
+# Ruff: linter + formatter
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = [".venv", "build", "dist", "examples", "docs"]
+
+[tool.ruff.lint]
+# set di regole ragionevole per un'applicazione desktop
+select = [
+    "E", "W",      # pycodestyle
+    "F",           # pyflakes (import e nomi non usati)
+    "I",           # isort
+    "UP",          # pyupgrade (sintassi moderna)
+    "B",           # bugbear
+    "SIM",         # semplificazioni
+    "RUF",         # regole ruff
+]
+ignore = [
+    "E501",        # lunghezza riga: gestita dal formatter
+    "B008",        # chiamate come default negli argomenti (idioma Qt)
+    "RUF001", "RUF002", "RUF003",  # caratteri unicode ambigui: il testo è italiano
+    "RUF012",      # mutabili di classe: usato per le costanti Qt
+
+    "SIM108",      # if/else compatti: preferiamo esplicitare
+    "RUF046",      # int(round(...)): esplicito per chiarezza di unità
+    "RUF059",      # variabili di unpacking non usate nei tool/demo
+    "SIM102",      # if annidati: più leggibili con il contesto del livello
+    "SIM103",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "SIM117", "E402", "B905"]
+"tools/*" = ["E402", "RUF059"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ---------------------------------------------------------------------------
+# Mypy: type-checking progressivo
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.10"
+# Il type-checking è applicato al nucleo puro (dove i tipi contano davvero).
+# I moduli Qt/PySide e i wrapper NumPy/OpenCV hanno stub incompleti: lì il
+# controllo completo produce centinaia di falsi positivi e non è affidabile.
+files = ["core", "models", "export/project_io.py", "effects/__init__.py"]
+exclude = ["core/render.py", "tests/", "tools/"]
+ignore_missing_imports = true
+warn_unused_ignores = false
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["cv2", "cv2.*", "reportlab", "reportlab.*", "pypdf", "pypdf.*", "PIL", "PIL.*", "numpy", "numpy.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------------------
+# PyInstaller (packaging)
+# ---------------------------------------------------------------------------
+[tool.pyinstaller]
+# vedi tools/build_exe.py per la build dell'eseguibile

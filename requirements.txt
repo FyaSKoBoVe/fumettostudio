@@ -1,0 +1,27 @@
+"""Dipendenze dell'applicazione (Python 3.10+).
+
+Installazione::
+
+    python -m venv .venv
+    .venv\\Scripts\\activate          (Windows)
+    source .venv/bin/activate        (macOS / Linux)
+    pip install -r requirements.txt
+    python main.py
+"""
+
+# Interfaccia grafica (canvas QGraphicsScene/QGraphicsView)
+PySide6>=6.5,<7
+
+# Elaborazione immagini degli effetti "disegno"
+opencv-python>=4.8        # (su server senza display: opencv-python-headless)
+numpy>=1.24
+Pillow>=10.0
+
+# Export PDF multipagina (testo e forme vettoriali, font TTF incorporati)
+reportlab>=4.0
+
+# Unione dei livelli vettoriali nel PDF (foto + contorni/testi)
+pypdf>=4.0
+
+# Test (solo sviluppo)
+pytest>=7.4
