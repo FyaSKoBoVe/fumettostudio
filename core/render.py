@@ -30,6 +30,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTransform,
     QTextLayout,
     QTextOption,
 )
@@ -190,10 +191,9 @@ def rough_pen_path(pts: Sequence[Point], seed: int, jitter_mm: float, steps_per_
     return path
 
 
-def balloon_path(baloon: Balloon, include_tail: bool = True) -> QPainterPath:
-    """Percorso completo del fumetto (forma + coda)."""
+def balloon_outline_path(baloon: Balloon) -> QPainterPath:
+    """Percorso del contorno del corpo del fumetto, senza coda."""
     r = baloon.bounds()
-    cx, cy = r.center
     base = QPainterPath()
 
     if baloon.kind in ("rect", "caption"):
@@ -218,50 +218,108 @@ def balloon_path(baloon: Balloon, include_tail: bool = True) -> QPainterPath:
         base = rounded_polygon_path(pts, 0.0)
     else:
         base.addRoundedRect(r.x, r.y, r.w, r.h, baloon.corner_radius_mm, baloon.corner_radius_mm)
+    return base
 
+
+def tail_attachment_point(baloon: Balloon) -> Point:
+    """Punto del contorno a cui si collega la coda."""
+    if baloon.tail_base_t is not None:
+        point = balloon_outline_path(baloon).pointAtPercent(min(1.0, max(0.0, baloon.tail_base_t)))
+        return (point.x(), point.y())
+    r = baloon.bounds()
+    center = r.center
+    target = (baloon.tail_x, baloon.tail_y)
+    if baloon.kind == "oval":
+        return _nearest_point_on_ellipse(r, center, target)
+    if baloon.kind in ("cloud", "dashed"):
+        path = balloon_outline_path(baloon)
+        parameter = _nearest_path_parameter(path, target)
+        point = path.pointAtPercent(parameter)
+        return (point.x(), point.y())
+    return _nearest_point_on_rect(r, center, target)
+
+
+def tail_attachment_parameter(baloon: Balloon, target: Point) -> float:
+    """Parametro normalizzato del punto del contorno più vicino a ``target``."""
+    return _nearest_path_parameter(balloon_outline_path(baloon), target)
+
+
+def _nearest_path_parameter(path: QPainterPath, target: Point) -> float:
+    """Trova il punto più vicino sul contorno con campionamento e raffinamento."""
+    tx, ty = target
+    samples = 512
+    best_t = 0.0
+    best_distance = math.inf
+    for i in range(samples + 1):
+        t = i / samples
+        point = path.pointAtPercent(t)
+        distance = (point.x() - tx) ** 2 + (point.y() - ty) ** 2
+        if distance < best_distance:
+            best_t, best_distance = t, distance
+
+    step = 1.0 / samples
+    for _ in range(8):
+        step /= 2.0
+        for t in (best_t - step, best_t + step):
+            t = min(1.0, max(0.0, t))
+            point = path.pointAtPercent(t)
+            distance = (point.x() - tx) ** 2 + (point.y() - ty) ** 2
+            if distance < best_distance:
+                best_t, best_distance = t, distance
+    return best_t
+
+
+def balloon_path(baloon: Balloon, include_tail: bool = True) -> QPainterPath:
+    """Percorso completo del fumetto (forma + coda)."""
+    base = balloon_outline_path(baloon)
     if not include_tail or baloon.kind in ("caption", "burst"):
         return base
 
+    bx, by = tail_attachment_point(baloon)
     tail = QPainterPath()
     tx, ty = baloon.tail_x, baloon.tail_y
+    control = tail_control_point(baloon)
     if baloon.kind == "cloud":
-        # Bollicine di pensiero: 3 cerchi decrescenti verso la coda.
-        dx, dy = tx - cx, ty - cy
-        for i, frac in enumerate((0.45, 0.7, 0.9)):
-            bx = cx + dx * frac
-            by = cy + dy * frac
-            rad = max(0.8, min(r.w, r.h) * (0.09 - i * 0.022))
-            tail.addEllipse(bx - rad, by - rad, 2 * rad, 2 * rad)
-        combined = QPainterPath()
-        combined = base.united(tail)
-        return combined
+        # Mantieni le bolle staccate dal corpo e vicine al punto di attacco.
+        count = min(20, max(1, int(baloon.tail_dots)))
+        first_radius = max(0.8, min(baloon.w, baloon.h) * 0.09)
+        dx, dy = tx - bx, ty - by
+        length = math.hypot(dx, dy)
+        start = min(0.9, (first_radius + 0.8) / length) if length > 1e-9 else 0.0
+        for i in range(count):
+            frac = start if count == 1 else start + (0.9 - start) * i / (count - 1)
+            x, y = _quadratic_point((bx, by), control, (tx, ty), frac)
+            size = 0.09 if count == 1 else 0.09 - 0.044 * i / (count - 1)
+            rad = max(0.8, min(baloon.w, baloon.h) * size)
+            tail.addEllipse(x - rad, y - rad, 2 * rad, 2 * rad)
+        return base.united(tail)
     if baloon.kind == "dashed":
-        # Sussurro: coda "a serpente" con tre anelli tratteggiati.
-        dx, dy = tx - cx, ty - cy
-        for frac, rad in ((0.35, 0.22), (0.62, 0.15), (0.85, 0.09)):
-            rr = max(0.6, min(r.w, r.h) * rad * 0.5)
-            tail.addEllipse(cx + dx * frac - rr, cy + dy * frac - rr, 2 * rr, 2 * rr)
+        # Anelli del sussurro staccati dal corpo, lungo la coda curva.
+        dx, dy = tx - bx, ty - by
+        count = min(20, max(1, int(baloon.tail_dots)))
+        first_radius = max(0.6, min(baloon.w, baloon.h) * 0.22 * 0.5)
+        length = math.hypot(dx, dy)
+        start = min(0.9, (first_radius + 0.8) / length) if length > 1e-9 else 0.0
+        for i in range(count):
+            frac = start if count == 1 else start + (0.85 - start) * i / (count - 1)
+            size = 0.28 if count == 1 else 0.22 - 0.13 * i / (count - 1)
+            radius = max(0.6, min(baloon.w, baloon.h) * size * 0.5)
+            x, y = _quadratic_point((bx, by), control, (tx, ty), frac)
+            tail.addEllipse(x - radius, y - radius, 2 * radius, 2 * radius)
         return base.united(tail)
 
-    # Coda triangolare (eventualmente zig-zag per radio).
-    if baloon.kind == "oval":
-        edge = _nearest_point_on_ellipse(r, (cx, cy), (tx, ty))
-    else:
-        edge = _nearest_point_on_rect(r, (cx, cy), (tx, ty))
-    bx, by = edge
+    # Coda triangolare con curvatura su entrambi i lati (stessa direzione).
     half = max(1.0, baloon.tail_base_mm / 2.0)
+    cx, cy = baloon.bounds().center
     vx, vy = bx - cx, by - cy
     vl = math.hypot(vx, vy) or 1.0
     nx, ny = -vy / vl, vx / vl
-    curve = max(-1.0, min(1.0, baloon.tail_curve)) * 0.5
-    # Punto di controllo per la curvatura della coda.
-    mx = (bx + tx) / 2.0 + nx * curve * vl * 0.35
-    my = (by + ty) / 2.0 + ny * curve * vl * 0.35
-    tail.moveTo(bx, by)
-    # Draw base width of tail using straight lines
-    tail.lineTo(bx + nx * half, by + ny * half)
-    tail.quadTo(mx, my, tx, ty)
-    tail.lineTo(bx - nx * half, by - ny * half)
+    mx_right, my_right = control
+    mx_left, my_left = mx_right, my_right
+    # Disegna la coda con due curve bezier
+    tail.moveTo(bx + nx * half, by + ny * half)
+    tail.quadTo(mx_right, my_right, tx, ty)
+    tail.quadTo(mx_left, my_left, bx - nx * half, by - ny * half)
     tail.closeSubpath()
     return base.united(tail)
 
@@ -275,6 +333,39 @@ def _nearest_point_on_rect(r: RectMM, center: Point, target: Point) -> Point:
     hw, hh = r.w / 2.0, r.h / 2.0
     scale = min(hw / abs(dx) if abs(dx) > 1e-9 else math.inf, hh / abs(dy) if abs(dy) > 1e-9 else math.inf)
     return (cx + dx * scale, cy + dy * scale)
+
+
+def tail_control_point(baloon: Balloon) -> tuple[float, float]:
+    """Punto di controllo della coda in base alla posizione e allo scostamento laterale."""
+    bx, by = tail_attachment_point(baloon)
+    tx, ty = baloon.tail_x, baloon.tail_y
+    dx, dy = tx - bx, ty - by
+    length = math.hypot(dx, dy)
+    if length <= 1e-9:
+        return (bx, by)
+    nx, ny = -dy / length, dx / length
+    t = min(1.0, max(0.0, baloon.tail_curve_t))
+    lateral = baloon.tail_curve * length * 0.175
+    return (bx + dx * t + nx * lateral, by + dy * t + ny * lateral)
+
+
+
+def tail_centerline_point(baloon: Balloon, t: float) -> Point:
+    """Punto sulla curva quadratica centrale della coda."""
+    bx, by = tail_attachment_point(baloon)
+    tx, ty = baloon.tail_x, baloon.tail_y
+    cx, cy = tail_control_point(baloon)
+    return _quadratic_point((bx, by), (cx, cy), (tx, ty), t)
+
+
+def _quadratic_point(start: Point, control: Point, end: Point, t: float) -> Point:
+    """Valuta una curva di Bézier quadratica."""
+    t = min(1.0, max(0.0, t))
+    inv = 1.0 - t
+    return (
+        inv * inv * start[0] + 2.0 * inv * t * control[0] + t * t * end[0],
+        inv * inv * start[1] + 2.0 * inv * t * control[1] + t * t * end[1],
+    )
 def _nearest_point_on_ellipse(r: RectMM, center: Point, target: Point) -> Point:
     """Punto del bordo dell'ellisse lungo la direzione ``center → target``."""
     cx, cy = center
@@ -398,8 +489,7 @@ def layout_text(
     opt.setUseDesignMetrics(True)  # metriche in design-pixel (stabili a ogni DPI)
     opt.setWrapMode(QTextOption.WordWrap)
     layout.setTextOption(opt)
-    px_per_pt = 25.4 / 72.0 * 10.0  # pixel ↔ punti tipografici nel layout Qt
-    width_px = max(1.0, width_mm * px_per_pt)
+    width_px = max(1.0, width_mm * 10.0)  # 10x scale per metriche ad alta risoluzione
     fm = QFontMetricsF(font)
     layout.beginLayout()
     y = 0.0
@@ -671,6 +761,21 @@ def draw_panel_border(painter: QPainter, panel: Panel, opacity: float = 1.0) -> 
     painter.restore()
 
 
+def caption_text_rect(panel: Panel) -> RectMM:
+    """Riquadro interno del testo, con padding costante rispetto al bordo."""
+    cap: CaptionStyle = panel.caption
+    h = panel.caption_height_mm()
+    bounds = panel.bounds()
+    pad_x = min(max(0.0, cap.padding_mm), max(0.0, (bounds.w - 1.0) / 2.0))
+    pad_y = min(max(0.0, cap.padding_mm), max(0.0, (h - 1.0) / 2.0))
+    return RectMM(
+        bounds.x + pad_x,
+        bounds.bottom - h + pad_y,
+        max(1.0, bounds.w - 2.0 * pad_x),
+        max(1.0, h - 2.0 * pad_y),
+    )
+
+
 def draw_caption(painter: QPainter, panel: Panel) -> None:
     """Disegna la didascalia "piè di pagina" dentro la striscia bianca."""
     cap: CaptionStyle = panel.caption
@@ -685,17 +790,11 @@ def draw_caption(painter: QPainter, panel: Panel) -> None:
     painter.setBrush(qcolor(cap.bg_color))
     painter.drawRect(QRectF(strip.x, strip.y, strip.w, strip.h))
     font = make_font(cap.font_family, cap.font_size_pt, cap.bold, cap.italic, cap.uppercase)
-    inner = RectMM(
-        strip.x,
-        strip.y + cap.padding_mm * 0.6,
-        strip.w,
-        max(1.0, strip.h - cap.padding_mm * 1.2),
-    )
     draw_text_block(
         painter,
         cap.text,
         font,
-        inner,
+        caption_text_rect(panel),
         cap.color,
         align=cap.align,
         valign="middle",
@@ -750,75 +849,167 @@ def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None 
     painter.restore()
 
 
+def _textbox_lines(text: str) -> list[str]:
+    """Divide il testo conservando anche le righe vuote finali."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _textbox_straight_paths(box: TextBox, font: QFont) -> tuple[QPainterPath, QPainterPath]:
+    """Crea i tracciati delle righe di testo diritto e della relativa ombra."""
+    text_path = QPainterPath()
+    shadow_path = QPainterPath()
+    rect = box.bounds()
+    k = layout_to_units(font)
+    fm = QFontMetricsF(font)
+    line_height = fm.height() * k
+    lines = _textbox_lines(box.text)
+    layouts = [layout_text(line, font, rect.w, box.align, box.line_spacing) for line in lines]
+    heights = [
+        max(line_height, text_height_mm(line, font, rect.w, box.line_spacing))
+        for line in lines
+    ]
+    paragraph_gap = max(0.0, (box.line_spacing - 1.0) * line_height)
+    total_height = sum(heights) + paragraph_gap * max(0, len(heights) - 1)
+    y = rect.y + max(0.0, (rect.h - total_height) / 2.0)
+
+    for line_text, layout, height in zip(lines, layouts, heights, strict=True):
+        for index in range(layout.lineCount()):
+            line = layout.lineAt(index)
+            sub = line_text[line.textStart() : line.textStart() + line.textLength()]
+            if not sub.strip():
+                continue
+            glyphs = QPainterPath()
+            glyphs.addText(0.0, 0.0, font, sub)
+            text_width = line.naturalTextWidth() * k
+            column_width = max(line.width(), line.naturalTextWidth()) * k
+            if box.align == "center":
+                x = rect.x + (column_width - text_width) / 2.0
+            elif box.align == "right":
+                x = rect.x + column_width - text_width
+            else:
+                x = rect.x + line.position().x() * k
+            transform = QTransform()
+            transform.translate(x, y + line.position().y() * k + fm.ascent() * k)
+            transform.scale(k, k)
+            mapped_glyphs = transform.map(glyphs)
+            text_path.addPath(mapped_glyphs)
+            if box.shadow:
+                shadow_path.addPath(
+                    mapped_glyphs.translated(box.shadow_offset_mm, box.shadow_offset_mm)
+                )
+        y += height + paragraph_gap
+    return text_path, shadow_path
+
+
+def _textbox_curved_paths(box: TextBox, font: QFont) -> tuple[QPainterPath, QPainterPath]:
+    """Crea i tracciati delle righe curve e delle relative ombre."""
+    text_path = QPainterPath()
+    shadow_path = QPainterPath()
+    fm = QFontMetricsF(font)
+    k = layout_to_units(font)
+    lines = _textbox_lines(box.text if not box.uppercase else box.text.upper())
+    rect = box.bounds()
+    radius = max(rect.w, rect.h) / max(0.08, abs(box.curvature))
+    cx, center_y = rect.center
+
+    for line_index, line_text in enumerate(lines):
+        widths_px = [fm.horizontalAdvance(ch) for ch in line_text]
+        widths_mm = [width * k for width in widths_px]
+        total = sum(widths_mm) or 1.0
+        angle_total = total / radius if radius else 0.0
+        start = -angle_total / 2.0 if box.align == "center" else -angle_total
+        cy = center_y + (line_index - (len(lines) - 1) / 2.0) * fm.height() * k
+        base_y = cy + (radius if box.curvature > 0 else -radius)
+        acc = 0.0
+        for char, char_width_px, char_width_mm in zip(line_text, widths_px, widths_mm, strict=True):
+            angle = start + (acc + char_width_mm / 2.0) / radius
+            px = cx + math.sin(angle) * radius
+            py = (
+                base_y - math.cos(angle) * radius
+                if box.curvature > 0
+                else base_y + math.cos(angle) * radius
+            )
+            glyph = QPainterPath()
+            glyph.addText(-char_width_px / 2.0, fm.ascent(), font, char)
+            transform = QTransform()
+            transform.translate(px, py)
+            transform.rotate(math.degrees(angle) * (1 if box.curvature > 0 else -1))
+            transform.scale(k, k)
+            text_path.addPath(transform.map(glyph))
+            if box.shadow:
+                shadow_path.addPath(
+                    transform.map(glyph.translated(box.shadow_offset_mm, box.shadow_offset_mm))
+                )
+            acc += char_width_mm
+    return text_path, shadow_path
+
+
+def _textbox_visual_bounds(
+    text_path: QPainterPath, shadow_path: QPainterPath, box: TextBox
+) -> QRectF:
+    bounds = text_path.boundingRect()
+    if box.shadow:
+        bounds = bounds.united(shadow_path.boundingRect())
+    if box.outline_pt > 0:
+        outline = pt_to_mm(box.outline_pt)
+        bounds.adjust(-outline, -outline, outline, outline)
+    return bounds
+
+
+def _rotate_textbox_paths(
+    text_path: QPainterPath, shadow_path: QPainterPath, box: TextBox
+) -> tuple[QPainterPath, QPainterPath]:
+    if abs(box.rotation_deg) <= 0.01:
+        return text_path, shadow_path
+    bounds = _textbox_visual_bounds(text_path, shadow_path, box)
+    cx, cy = bounds.center().x(), bounds.center().y()
+    rotation = QTransform()
+    rotation.translate(cx, cy)
+    rotation.rotate(box.rotation_deg)
+    rotation.translate(-cx, -cy)
+    return rotation.map(text_path), rotation.map(shadow_path)
+
+
 def draw_textbox(painter: QPainter, box: TextBox) -> None:
     """Disegna una casella di testo libera, con rotazione e curvatura."""
     if not box.visible or not box.text.strip():
         return
     painter.save()
-    c = box.bounds().center
-    if abs(box.rotation_deg) > 0.01:
-        painter.translate(c[0], c[1])
-        painter.rotate(box.rotation_deg)
-        painter.translate(-c[0], -c[1])
     font = make_font(box.font_family, box.font_size_pt, box.bold, box.italic, box.uppercase)
     if abs(box.curvature) > 0.02:
-        _draw_curved_text(painter, box, font)
+        text_path, shadow_path = _textbox_curved_paths(box, font)
     else:
-        draw_text_block(
-            painter,
-            box.text,
-            font,
-            box.bounds(),
-            box.color,
-            align=box.align,
-            valign="middle",
-            line_spacing=box.line_spacing,
-            outline_mm=pt_to_mm(box.outline_pt),
-            outline_color=box.outline_color,
-            opacity=box.opacity,
-            shadow=box.shadow,
-            shadow_color=box.shadow_color,
-            shadow_offset_mm=box.shadow_offset_mm,
-        )
+        text_path, shadow_path = _textbox_straight_paths(box, font)
+    text_path, shadow_path = _rotate_textbox_paths(text_path, shadow_path, box)
+
+    if box.shadow:
+        painter.fillPath(shadow_path, qcolor(box.shadow_color, 0.85 * box.opacity))
+    if box.outline_pt > 0:
+        painter.setPen(_pen(box.outline_color, pt_to_mm(box.outline_pt) * 2.0, box.opacity))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(text_path)
+        painter.fillPath(text_path, qcolor(box.color, box.opacity))
+    else:
+        painter.setPen(Qt.NoPen)
+        painter.fillPath(text_path, qcolor(box.color, box.opacity))
     painter.restore()
 
 
-def _draw_curved_text(painter: QPainter, box: TextBox, font: QFont) -> None:
-    """Testo disposto lungo un arco (curvatura -1 = concava, +1 = convessa)."""
-    fm = QFontMetricsF(font)
-    text = box.text if not box.uppercase else box.text.upper()
-    widths = [fm.horizontalAdvance(ch) for ch in text]
-    total = sum(widths) or 1.0
-    r = box.bounds()
-    radius = max(r.w, r.h) / max(0.08, abs(box.curvature))
-    cx, cy = r.center
-    # Arco: angolo coperto dal testo
-    angle_total = total / radius if radius else 0.0
-    start = -angle_total / 2.0 if box.align == "center" else -angle_total
-    base_y = cy + (radius if box.curvature > 0 else -radius)
-    painter.setPen(Qt.NoPen)
-    acc = 0.0
-    for ch, wch in zip(text, widths, strict=False):
-        ang = start + (acc + wch / 2.0) / radius
-        px = cx + math.sin(ang) * radius
-        py = base_y - math.cos(ang) * radius if box.curvature > 0 else base_y + math.cos(ang) * radius
-        painter.save()
-        painter.translate(px, py)
-        painter.rotate(math.degrees(ang) * (1 if box.curvature > 0 else -1))
-        path = QPainterPath()
-        path.addText(-wch / 2.0, font_px(font) * 0.78, font, ch)
-        if box.shadow:
-            painter.fillPath(
-                path.translated(box.shadow_offset_mm, box.shadow_offset_mm), qcolor(box.shadow_color, 0.85)
-            )
-        if box.outline_pt > 0:
-            painter.setPen(_pen(box.outline_color, pt_to_mm(box.outline_pt) * 2))
-            painter.setBrush(qcolor(box.color, box.opacity))
-            painter.drawPath(path)
-        else:
-            painter.fillPath(path, qcolor(box.color, box.opacity))
-        painter.restore()
-        acc += wch
+def textbox_text_bounds(box: TextBox) -> RectMM:
+    """Limiti effettivi del testo libero, inclusi rotazione, contorno e ombra."""
+    path = QPainterPath()
+    shadow_path = QPainterPath()
+    if not box.text.strip():
+        return RectMM(box.x, box.y, box.w, box.h)
+
+    font = make_font(box.font_family, box.font_size_pt, box.bold, box.italic, box.uppercase)
+    if abs(box.curvature) > 0.02:
+        path, shadow_path = _textbox_curved_paths(box, font)
+    else:
+        path, shadow_path = _textbox_straight_paths(box, font)
+    path, shadow_path = _rotate_textbox_paths(path, shadow_path, box)
+    bounds = _textbox_visual_bounds(path, shadow_path, box)
+    return RectMM(bounds.x(), bounds.y(), bounds.width(), bounds.height())
 
 
 def draw_title(painter: QPainter, title: TitleStyle) -> None:

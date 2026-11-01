@@ -7,6 +7,7 @@ riempire la cronologia durante il trascinamento degli slider.
 
 from __future__ import annotations
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -29,6 +30,7 @@ from models.document import (
     ORIENTATIONS,
     PAPER_KINDS,
     Balloon,
+    Page,
     PageSettings,
     Panel,
     TextBox,
@@ -46,6 +48,7 @@ class PropertiesPanel(QScrollArea):
         self._element = None
         self._panel = None
         self._building = False
+        self._show_generation = 0
         self.setWidgetResizable(True)
         self.root = QWidget()
         self.layout = QVBoxLayout(self.root)
@@ -87,13 +90,16 @@ class PropertiesPanel(QScrollArea):
             elif item.layout() is not None:
                 PropertiesPanel._clear_layout(item.layout())
 
-    def show_element(self, element) -> None:
+    def show_element(self, element, preserve_scroll: bool = False) -> None:
         """Ricostruisce il pannello per l'elemento selezionato."""
+        scroll_value = self.verticalScrollBar().value() if preserve_scroll else 0
+        self._show_generation += 1
+        generation = self._show_generation
         self._element = element
         self._building = True
         self._clear()
         try:
-            if element is None:
+            if element is None or isinstance(element, Page):
                 self.header.setText(f"Pagina {self.controller.page_index + 1}")
                 self._build_page()
             elif isinstance(element, Panel):
@@ -109,9 +115,27 @@ class PropertiesPanel(QScrollArea):
                 self.header.setText("Titolo")
                 self._build_title(element)
             else:
-                self.header.setText("Elemento")
+                # Debug: mostra il tipo dell'elemento non riconosciuto
+                type_name = type(element).__name__ if element is not None else "None"
+                self.header.setText(f"Elemento ({type_name})")
         finally:
             self._building = False
+        self.body.addStretch(1)
+        # Forza l'aggiornamento immediato del widget
+        self.root.update()
+        self.root.repaint()
+        if preserve_scroll:
+            QTimer.singleShot(
+                0,
+                lambda: self._restore_scroll_position(generation, scroll_value),
+            )
+        else:
+            self.ensureVisible(0, 0)
+
+    def _restore_scroll_position(self, generation: int, value: int) -> None:
+        """Ripristina lo scroll dopo il layout, se nel frattempo non è cambiata selezione."""
+        if generation == self._show_generation:
+            self.verticalScrollBar().setValue(value)
 
     # ------------------------------------------------------------------ utils
     def _add(self, widget: QWidget) -> None:
@@ -156,26 +180,16 @@ class PropertiesPanel(QScrollArea):
         return row
 
     def _change(self, obj, attr: str, value, text: str = "Modifica", merge: bool = False) -> None:
-        if self._building:
-            return
         if getattr(obj, attr, None) == value:
             return
-        self.controller.set_property(obj, attr, value, text=text, merge=merge)
-        # If we modified a PhotoState (photo in a panel), refresh the preview
-        # The current selected element is stored in controller.selection.
-        # When obj is a PhotoState and the selection is a Panel, request a preview update.
+        # Durante il merge, non ricostruire il pannello
+        if merge:
+            self._building = True
         try:
-            from models.document import Panel, PhotoState
-        except Exception:
-            Panel = None
-            PhotoState = None
-        if isinstance(obj, PhotoState) and isinstance(self.controller.selection, Panel):
-            # Invalidate the photo preview for the affected panel
-            self.controller.preview.invalidate(self.controller.selection)
-            # Ensure the scene redraws the updated image
-            self.controller.refresh_photos()
-
-
+            self.controller.set_property(obj, attr, value, text=text, merge=merge)
+        finally:
+            if merge:
+                self._building = False
     def _commit(self) -> None:
         """Fine trascinamento di un cursore: chiude il merge nello stack."""
 
@@ -338,7 +352,7 @@ class PropertiesPanel(QScrollArea):
             info.setWordWrap(True)
             lay.addWidget(info)
             btn = QPushButton("Riporta a rettangolo")
-            btn.clicked.connect(lambda: self._change(panel, "shape", "rect", "Forma vignetta"))
+            btn.clicked.connect(lambda: self.controller.panel_to_rect(panel))
             lay.addWidget(btn)
         else:
             btn_poly = QPushButton("Rendi poligonale (vertici trascinabili)")
@@ -394,8 +408,8 @@ class PropertiesPanel(QScrollArea):
         else:
             self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
             self._slider(lay, "Zoom", panel.photo, "zoom", 0.2, 4.0, 0.05, 2, "×", "Zoom foto")
-            self._slider(lay, "Offset X", panel.photo, "offset_x_mm", -200, 200, 0.5, 1, " mm", "Sposta foto")
-            self._slider(lay, "Offset Y", panel.photo, "offset_y_mm", -200, 200, 0.5, 1, " mm", "Sposta foto")
+            self._slider(lay, "Offset X", panel.photo, "offset_x_mm", -500, 500, 0.5, 1, " mm", "Sposta foto")
+            self._slider(lay, "Offset Y", panel.photo, "offset_y_mm", -500, 500, 0.5, 1, " mm", "Sposta foto")
             self._slider(lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto")
             self._check(lay, "Specchia", panel.photo, "flip_h", "Specchia foto")
             b = QPushButton("✂  Ritaglia / ridimensiona")
@@ -440,6 +454,18 @@ class PropertiesPanel(QScrollArea):
         kind.setCurrentIndex(max(0, kind.findData(b.kind)))
         kind.currentIndexChanged.connect(lambda i: self._change_balloon_kind(b, kind.itemData(i)))
         lay.addWidget(self._row("Tipo", kind))
+        tail_dots = QSpinBox()
+        tail_dots.setObjectName("balloonTailDots")
+        tail_dots.setRange(1, 20)
+        tail_dots.setValue(b.tail_dots)
+        tail_dots.setToolTip("Numero di pallini della coda")
+        tail_dots.valueChanged.connect(lambda value: self._change(b, "tail_dots", value, "Modifica coda"))
+        tail_dots_row = self._row("Pallini coda", tail_dots)
+        tail_dots_row.setVisible(b.kind in ("cloud", "dashed"))
+        kind.currentIndexChanged.connect(
+            lambda index: tail_dots_row.setVisible(kind.itemData(index) in ("cloud", "dashed"))
+        )
+        lay.addWidget(tail_dots_row)
         self._plain_text_button(lay, b)
         self._slider(lay, "Posizione X", b, "x", -50, 500, 0.5, 1, " mm", "Sposta fumetto")
         self._slider(lay, "Posizione Y", b, "y", -50, 500, 0.5, 1, " mm", "Sposta fumetto")
@@ -494,10 +520,12 @@ class PropertiesPanel(QScrollArea):
         self._check(lay, "MAIUSCOLO", t, "uppercase")
         self._slider(lay, "Contorno", t, "outline_pt", 0, 12, 0.1, 1, " pt")
         self._color(lay, "Colore contorno", t, "outline_color")
-        self._check(lay, "Ombra", t, "shadow")
+        shadow_check = self._check(lay, "Ombra", t, "shadow")
         self._color(lay, "Colore ombra", t, "shadow_color")
-        self._slider(lay, "Offset ombra", t, "shadow_offset_mm", 0, 10, 0.2, 1, " mm")
-        self._slider(lay, "Curvatura", t, "curvature", -1, 1, 0.05, 2)
+        shadow_offset = self._slider(lay, "Offset ombra", t, "shadow_offset_mm", 0, 10, 0.2, 1, " mm")
+        shadow_offset.setEnabled(t.shadow)
+        shadow_check.toggled.connect(shadow_offset.setEnabled)
+        self._slider(lay, "Curvatura", t, "curvature", -2, 2, 0.05, 2)
         self._slider(lay, "Rotazione", t, "rotation_deg", -180, 180, 1, 0, "°")
         self._slider(lay, "Interlinea", t, "line_spacing", 0.8, 2.0, 0.05, 2)
         self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")
@@ -505,10 +533,10 @@ class PropertiesPanel(QScrollArea):
     # ------------------------------------------------------------------ titolo
     def _on_document_changed(self):
         """Refresh properties panel when the document changes (e.g., after undo/redo)."""
-        if self._element is not None:
-            self.show_element(self._element)
+        if self._element is not None and not self._building:
+            self.show_element(self._element, preserve_scroll=True)
 
-def _build_title(self, t: TitleStyle) -> None:
+    def _build_title(self, t: TitleStyle) -> None:
         lay = self._group("Titolo")
         b = QPushButton("Modifica titolo…")
         b.clicked.connect(lambda: self.controller.edit_text(t))

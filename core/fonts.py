@@ -106,6 +106,13 @@ BUILTIN_FONTS: list[FontSpec] = [
         source="https://www.blambot.com/ (Anime Ace 2.0, uso non commerciale gratuito)",
         fallback_family="Comic Sans MS",
     ),
+    FontSpec(
+        "Bubble Sans",
+        {"regular": "BubbleSans-Regular.otf"},
+        license="Font fornito dall'utente - verificare i termini d'uso",
+        source="File locale fornito dall'utente",
+        fallback_family="DejaVu Sans",
+    ),
     # Fallback generici sempre presenti sui sistemi con Qt.
     FontSpec("DejaVu Sans", {"regular": "DejaVuSans.ttf", "bold": "DejaVuSans-Bold.ttf"}, license="Free"),
     FontSpec("DejaVu Serif", {"regular": "DejaVuSerif.ttf", "bold": "DejaVuSerif-Bold.ttf"}, license="Free"),

@@ -231,7 +231,7 @@ class CaptionStyle:
 
     text: str = ""
     enabled: bool = True
-    font_family: str = "Comic Neue"
+    font_family: str = "Bubble Sans"
     font_size_pt: float = 8.0
     color: str = "#111111"
     bg_color: str = "#ffffff"
@@ -399,14 +399,17 @@ class Balloon:
     tail_x: float = 60.0
     tail_y: float = 70.0
     tail_curve: float = 0.0  # -1..1 (curvatura della coda)
+    tail_curve_t: float = 0.5  # posizione normalizzata della maniglia lungo la coda
     tail_base_mm: float = 6.0  # ampiezza base della coda
+    tail_base_t: float | None = None  # posizione normalizzata dell'attacco sul contorno
+    tail_dots: int = 3  # pallini della coda per nuvolette e fumetti tratteggiati
     corner_radius_mm: float = 3.0
     fill: str = "#ffffff"
     border_color: str = "#111111"
     border_pt: float = 1.8
     opacity: float = 1.0
     padding_mm: float = 3.0
-    font_family: str = "Comic Neue"
+    font_family: str = "Bubble Sans"
     font_size_pt: float = 11.0
     text_color: str = "#111111"
     bold: bool = False
@@ -467,7 +470,7 @@ class TextBox:
     shadow_offset_mm: float = 0.8
     align: str = "center"
     line_spacing: float = 1.05
-    curvature: float = 0.0  # -1..1, testo su arco
+    curvature: float = 0.0  # -2..2, testo su arco
     rotation_deg: float = 0.0
     uppercase: bool = True
     opacity: float = 1.0

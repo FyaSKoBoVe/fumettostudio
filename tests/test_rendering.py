@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 from PIL import Image
 
-from models.document import ComicDocument, EffectParams, Page, Panel, PhotoState
+from models.document import Balloon, ComicDocument, EffectParams, Page, Panel, PhotoState
 
 
 def _photo_with_quadrants(path: Path) -> Path:
@@ -53,7 +53,9 @@ class TestRendering(unittest.TestCase):
         from export.image_export import RenderOptions, export_page_image
 
         out = Path(self.tmp.name) / "quad.png"
-        export_page_image(self._doc().pages[0], str(out), RenderOptions(dpi=72, include_bleed=False, crop_marks=False))
+        page = self._doc().pages[0]
+        page.title.enabled = False
+        export_page_image(page, str(out), RenderOptions(dpi=72, include_bleed=False, crop_marks=False))
         im = Image.open(out)
         s = 72 / 25.4
         # cover su un riquadro 170×120 mm (più largo della foto 4:3): la foto
@@ -87,10 +89,284 @@ class TestRendering(unittest.TestCase):
             self.assertEqual(out.shape, arr.shape, f"forma cambiata per {eid}")
             self.assertEqual(out.dtype, np.uint8)
 
+    def test_padding_didascalia_invariato_quando_vignetta_si_ridimensiona(self) -> None:
+        from core.render import caption_text_rect, draw_caption
+        from models.document import CaptionStyle
+        from unittest.mock import patch
+        from PySide6.QtGui import QImage, QPainter
+
+        panel = Panel(x=12, y=18, w=90, h=60, caption=CaptionStyle(text="Test", padding_mm=2.0))
+        image = QImage(1, 1, QImage.Format_ARGB32)
+        painter = QPainter(image)
+        try:
+            for width, height in ((90, 60), (45, 35)):
+                panel.w, panel.h = width, height
+                with patch("core.render.draw_text_block") as draw_text:
+                    draw_caption(painter, panel)
+                text_rect = draw_text.call_args.args[3]
+                expected = caption_text_rect(panel)
+                self.assertEqual(text_rect, expected)
+                self.assertAlmostEqual(text_rect.x - panel.bounds().x, 2.0)
+                self.assertAlmostEqual(panel.bounds().right - text_rect.right, 2.0)
+                self.assertAlmostEqual(
+                    text_rect.y - (panel.bounds().bottom - panel.caption_height_mm()),
+                    min(2.0, (panel.caption_height_mm() - 1.0) / 2.0),
+                )
+        finally:
+            painter.end()
+
+    def test_bubble_sans_compare_nella_scelta_font(self) -> None:
+        from core.fonts import register_qt_fonts, registry
+        from ui.widgets import FontPreviewCombo
+
+        registered = register_qt_fonts()
+        combo = FontPreviewCombo(registry())
+        self.assertIn("Bubble Sans", registered)
+        self.assertGreaterEqual(combo.findText("Bubble Sans"), 0)
+
+    def test_modalita_adatta_foto_cover_contain_stretch(self) -> None:
+        from ui.photo_pipeline import render_photo
+
+        image = np.zeros((20, 40, 3), dtype=np.uint8)
+        image[:] = (220, 30, 10)
+        panel = Panel(w=40, h=40)
+        outputs = {
+            fit: render_photo(image, PhotoState(fit=fit), panel, 40, 40, 110)
+            for fit in ("cover", "contain", "stretch")
+        }
+
+        for output in outputs.values():
+            self.assertEqual(output.shape, (40, 40, 3))
+        np.testing.assert_array_equal(outputs["cover"][0, 0], (220, 30, 10))
+        np.testing.assert_array_equal(outputs["contain"][0, 0], (255, 255, 255))
+        np.testing.assert_array_equal(outputs["contain"][20, 20], (220, 30, 10))
+        np.testing.assert_array_equal(outputs["stretch"][0, 0], (220, 30, 10))
+        self.assertFalse(np.array_equal(outputs["cover"], outputs["contain"]))
+        self.assertFalse(np.array_equal(outputs["contain"], outputs["stretch"]))
+
+    def test_menu_adatta_foto_modifica_proprieta_e_undo(self) -> None:
+        from PySide6.QtWidgets import QComboBox
+        from ui.widgets import SliderRow
+
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+
+        controller = EditorController()
+        panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
+        controller.page.panels.append(panel)
+        properties = PropertiesPanel(controller)
+        properties.show_element(panel)
+        fit_combo = next(combo for combo in properties.findChildren(QComboBox) if combo.findData("cover") >= 0)
+
+        fit_combo.setCurrentIndex(fit_combo.findData("contain"))
+        self.assertEqual(panel.photo.fit, "contain")
+        controller.undo.undo()
+        self.assertEqual(panel.photo.fit, "cover")
+
+    def test_offset_foto_arriva_a_piu_meno_500_mm_su_entrambi_gli_assi(self) -> None:
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+        from ui.widgets import SliderRow
+
+        controller = EditorController()
+        panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
+        controller.page.panels.append(panel)
+        properties = PropertiesPanel(controller)
+        properties.show_element(panel)
+        offset_rows = {
+            row.label.text(): row
+            for row in properties.findChildren(SliderRow)
+            if row.label.text() in ("Offset X", "Offset Y")
+        }
+
+        self.assertEqual(set(offset_rows), {"Offset X", "Offset Y"})
+        for axis, row in offset_rows.items():
+            with self.subTest(axis=axis):
+                self.assertEqual(row.spin.minimum(), -500)
+                self.assertEqual(row.spin.maximum(), 500)
+                attr = f"offset_{axis[-1].lower()}_mm"
+                row.spin.setValue(500)
+                self.assertEqual(getattr(panel.photo, attr), 500)
+                self.assertEqual(row.slider.value(), 5000)
+                row.spin.setValue(-500)
+                self.assertEqual(getattr(panel.photo, attr), -500)
+                self.assertEqual(row.slider.value(), -5000)
+
+    def test_offset_ombra_testo_libero_richiede_ombra_attiva(self) -> None:
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QImage, QPainter
+        from PySide6.QtWidgets import QCheckBox
+        from models.document import TextBox
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+        from ui.widgets import SliderRow
+
+        controller = EditorController()
+        box = TextBox(
+            x=20,
+            y=20,
+            w=100,
+            h=40,
+            text="OMBRA",
+            font_size_pt=18,
+            shadow=False,
+            shadow_color="#ff0000",
+            outline_pt=0,
+        )
+        controller.add_element(box)
+        properties = PropertiesPanel(controller)
+        properties.show_element(box)
+
+        offset_row = next(row for row in properties.findChildren(SliderRow) if row.label.text() == "Offset ombra")
+        self.assertFalse(offset_row.isEnabled())
+        shadow_check = next(check for check in properties.findChildren(QCheckBox) if check.text() == "Ombra")
+        shadow_check.setChecked(True)
+
+        offset_row = next(row for row in properties.findChildren(SliderRow) if row.label.text() == "Offset ombra")
+        self.assertTrue(offset_row.isEnabled())
+        offset_row.spin.setValue(8.0)
+        self.assertEqual(box.shadow_offset_mm, 8.0)
+
+        image = QImage(450, 270, QImage.Format_ARGB32)
+        image.fill(Qt.white)
+        painter = QPainter(image)
+        controller.scene.render(painter, QRectF(0, 0, 450, 270), QRectF(0, 0, 150, 90))
+        painter.end()
+        red_pixels = sum(
+            1
+            for y in range(image.height())
+            for x in range(image.width())
+            if image.pixelColor(x, y).red() > 180
+            and image.pixelColor(x, y).green() < 100
+            and image.pixelColor(x, y).blue() < 100
+        )
+        self.assertGreater(red_pixels, 0)
+
+    def test_preview_cache_distinta_per_contenuto_immagine(self) -> None:
+        from ui.workers import EffectJob
+
+        params = EffectParams(effect_id="none")
+        first = np.zeros((24, 32, 3), dtype=np.uint8)
+        first[:] = (255, 0, 0)
+        second = np.zeros_like(first)
+        second[:] = (0, 0, 255)
+        results = []
+
+        for key, image in (("preview-red", first), ("preview-blue", second)):
+            job = EffectJob(key, image, params)
+            job.signals.finished.connect(lambda _key, result: results.append(result))
+            job.run()
+
+        self.assertEqual(len(results), 2)
+        np.testing.assert_array_equal(results[0], first)
+        np.testing.assert_array_equal(results[1], second)
+
+    def test_numero_pallini_tail_cloud_e_dashed(self) -> None:
+        from core.render import balloon_path
+
+        for kind in ("cloud", "dashed"):
+            with self.subTest(kind=kind):
+                balloon = Balloon(kind=kind, tail_dots=3)
+                three_dots = balloon_path(balloon)
+                balloon.tail_dots = 7
+                seven_dots = balloon_path(balloon)
+                self.assertNotEqual(three_dots.elementCount(), seven_dots.elementCount())
+
+    def test_preview_key_changes_with_photo_zoom_and_offset(self) -> None:
+        from ui.canvas import PhotoPreviewManager
+
+        class Scene:
+            def __init__(self) -> None:
+                self.page = type("PreviewPage", (), {"panels": []})()
+                self.pixmaps = []
+
+            def item_for(self, _panel):
+                return None
+
+            def update_panel_photo(self, _panel, pixmap) -> None:
+                self.pixmaps.append(pixmap)
+
+        class Runner:
+            def __init__(self) -> None:
+                self.keys: list[str] = []
+                self.images: list[np.ndarray] = []
+
+            def submit(self, key, image, _params) -> None:
+                self.keys.append(key)
+                self.images.append(image.copy())
+
+        panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
+        scene = Scene()
+        scene.page.panels.append(panel)
+        runner = Runner()
+        preview = PhotoPreviewManager(None, scene, runner)
+
+        preview.request(panel, immediate=True)
+        self.assertEqual(len(scene.pixmaps), 1)
+        panel.photo.zoom = 1.5
+        preview.request(panel, immediate=True)
+        self.assertEqual(len(scene.pixmaps), 2)
+        panel.photo.offset_x_mm = 8.0
+        preview.request(panel, immediate=True)
+        self.assertEqual(len(scene.pixmaps), 3)
+
+        self.assertEqual(len(set(runner.keys)), 3)
+        self.assertFalse(np.array_equal(runner.images[0], runner.images[1]))
+        self.assertFalse(np.array_equal(runner.images[1], runner.images[2]))
+
+    def test_controller_photo_property_preview_immediata_e_undo(self) -> None:
+        from ui.controller import EditorController
+
+        class Preview:
+            def __init__(self) -> None:
+                self.updates: list[tuple[Panel, bool]] = []
+
+            def invalidate(self, panel, immediate=False) -> None:
+                self.updates.append((panel, immediate))
+
+        controller = EditorController()
+        panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
+        controller.page.panels.append(panel)
+        preview = Preview()
+        controller.preview = preview
+
+        controller.set_property(panel.photo, "zoom", 1.75, "Zoom foto", merge=True)
+        self.assertEqual(panel.photo.zoom, 1.75)
+        self.assertEqual(preview.updates, [(panel, True)])
+        controller.undo.undo()
+        self.assertEqual(panel.photo.zoom, 1.0)
+        self.assertEqual(preview.updates[-1], (panel, True))
+
+    def test_caricamento_foto_seleziona_vignetta_e_prepara_pannelli(self) -> None:
+        from PySide6.QtWidgets import QDockWidget
+
+        from ui.main_window import MainWindow
+
+        doc = ComicDocument()
+        panel = Panel(x=20, y=20, w=100, h=100)
+        doc.pages[0].panels.append(panel)
+        window = MainWindow(doc)
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        window.show()
+        self.app.processEvents()
+
+        small_photo = Path(self.tmp.name) / "small.png"
+        Image.new("RGB", (40, 40), (120, 80, 40)).save(small_photo)
+        window.controller.set_panel_photo(panel, str(small_photo))
+        self.app.processEvents()
+
+        self.assertIs(window.controller.selection, panel)
+        self.assertIs(window.properties._element, panel)
+        self.assertIs(window.effects.panel, panel)
+        dock_props = window.findChild(QDockWidget, "dock_props")
+        self.assertIsNotNone(dock_props)
+        self.assertTrue(dock_props.isVisible())
+
     def test_progetto_roundtrip(self) -> None:
         from export.project_io import load_project, save_project
 
         doc = self._doc()
+        doc.pages[0].balloons.append(Balloon(kind="cloud", tail_base_t=0.37, tail_dots=6))
         doc.pages.append(Page(name="Pagina 2"))
         path = Path(self.tmp.name) / "progetto.fum"
         save_project(doc, str(path))
@@ -100,19 +376,25 @@ class TestRendering(unittest.TestCase):
         photo = again.pages[0].panels[0].photo
         self.assertIsNotNone(photo)
         self.assertTrue(Path(photo.path).exists(), "foto non ritrovata dopo la riapertura")
+        balloon = again.pages[0].balloons[0]
+        self.assertAlmostEqual(balloon.tail_base_t, 0.37)
+        self.assertEqual(balloon.tail_dots, 6)
 
     def test_pdf_pagina_e_dimensioni(self) -> None:
         from export.pdf_export import PdfOptions, export_pdf
+        from models.document import CaptionStyle
 
         try:
             from pypdf import PdfReader
         except ImportError:  # pragma: no cover
             self.skipTest("pypdf non installato")
         doc = self._doc()
+        doc.pages[0].panels[0].caption = CaptionStyle(text="Margine test", padding_mm=2.0)
         path = Path(self.tmp.name) / "albo.pdf"
         export_pdf(doc, str(path), PdfOptions(dpi=150, pages=[0]))
         reader = PdfReader(str(path))
         self.assertEqual(len(reader.pages), 1)
+        self.assertIn("Margine test", reader.pages[0].extract_text())
         box = reader.pages[0].mediabox
         mm = (float(box.width) / 72 * 25.4, float(box.height) / 72 * 25.4)
         # A4 + bleed 3 mm per lato + margine 10 mm per i segni di taglio

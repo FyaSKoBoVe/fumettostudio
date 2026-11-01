@@ -37,7 +37,7 @@ class EffectJob(QRunnable):
         try:
             from effects.engine import apply_effect
 
-            result = apply_effect(self.image, self.params)
+            result = apply_effect(self.image, self.params, image_id=self.key)
             self.signals.finished.emit(self.key, result)
         except Exception as exc:  # pragma: no cover - difensivo
             traceback.print_exc()

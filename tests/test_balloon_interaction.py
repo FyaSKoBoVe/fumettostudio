@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QTransform
 
 from models.document import Balloon
 
@@ -83,6 +84,41 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertAlmostEqual(self.balloon.x, 30.0, places=1)
         self.assertAlmostEqual(self.balloon.w, 60.0, places=1)
 
+    def test_ridimensionamento_ruotato_segue_il_mouse_e_fissa_lato_opposto(self) -> None:
+        self.balloon.rotation_deg = 35.0
+        self.item.sync_from_model()
+        handle_center = self.item._handle_rects()["e"].center()
+        center = QPointF(self.balloon.w / 2, self.balloon.h / 2)
+        rotation = QTransform()
+        rotation.rotate(self.balloon.rotation_deg)
+        press = QPointF(self.balloon.x, self.balloon.y) + center + rotation.map(handle_center - center)
+        fixed_local_anchor = QPointF(0, self.balloon.h / 2)
+        fixed_anchor = QPointF(self.balloon.x, self.balloon.y) + center + rotation.map(fixed_local_anchor - center)
+        delta = QPointF(12, 8)
+        local_press = press - QPointF(self.balloon.x, self.balloon.y)
+        self.item.mousePressEvent(_FakeMouse(local_press, press))
+        self.assertEqual(self.item._resize_handle, "e")
+        self.item.mouseMoveEvent(_FakeMouse(local_press + delta, press + delta))
+        self.item.mouseReleaseEvent(_FakeMouse(local_press + delta, press + delta))
+
+        self.assertAlmostEqual(self.balloon.w, 50 + rotation.inverted()[0].map(delta).x(), places=5)
+        new_anchor = QPointF(self.balloon.w / 2, self.balloon.h / 2)
+        new_world_anchor = QPointF(self.balloon.x, self.balloon.y) + new_anchor + rotation.map(
+            fixed_local_anchor - new_anchor
+        )
+        self.assertAlmostEqual(new_world_anchor.x(), fixed_anchor.x(), places=5)
+        self.assertAlmostEqual(new_world_anchor.y(), fixed_anchor.y(), places=5)
+
+    def test_inserimento_fumetto_mostra_maniglie_senza_dialogo(self) -> None:
+        self.w.controller.edit_text = lambda _element: self.fail("L'inserimento non deve aprire un dialogo modale")
+        self.w.add_balloon()
+
+        selected = self.c.selection
+        self.assertIsInstance(selected, Balloon)
+        item = self.c.scene.item_for(selected)
+        self.assertTrue(item.isSelected())
+        self.assertEqual(len(item._handle_rects()), 8)
+
     def test_coda_trascinabile_con_undo(self) -> None:
         center = self.item.tail_handle_center()
         scene = QPointF(self.balloon.tail_x, self.balloon.tail_y)
@@ -95,10 +131,459 @@ class TestBalloonInteraction(unittest.TestCase):
         self.c.undo.undo()
         self.assertAlmostEqual(self.balloon.tail_x, 65.0, places=1)
 
+    def test_maniglia_curva_controlla_posizione_e_curvatura_per_tutti_i_tail(self) -> None:
+        import core.render as R
+
+        for kind in ("oval", "rect", "cloud", "dashed", "radio"):
+            with self.subTest(kind=kind):
+                self.balloon.kind = kind
+                self.balloon.tail_base_t = None
+                self.balloon.tail_curve = 0.0
+                self.balloon.tail_curve_t = 0.5
+                self.item.sync_from_model()
+                attach = R.tail_attachment_point(self.balloon)
+                end = QPointF(self.balloon.tail_x, self.balloon.tail_y)
+                dx, dy = end.x() - attach[0], end.y() - attach[1]
+                length = (dx * dx + dy * dy) ** 0.5
+                normal_x, normal_y = -dy / length, dx / length
+                target = QPointF(
+                    attach[0] + dx * 0.72 + normal_x * length * 0.2,
+                    attach[1] + dy * 0.72 + normal_y * length * 0.2,
+                )
+                handle = self.item.curve_handle_center()
+                local_target = QPointF(target.x() - self.balloon.x, target.y() - self.balloon.y)
+
+                self.item.mousePressEvent(_FakeMouse(handle, self.item.mapToScene(handle)))
+                self.assertTrue(self.item._curve_drag)
+                self.item.mouseMoveEvent(_FakeMouse(local_target, target))
+                self.item.mouseReleaseEvent(_FakeMouse(local_target, target))
+
+                control = R.tail_control_point(self.balloon)
+                self.assertAlmostEqual(self.balloon.tail_curve_t, 0.72, delta=0.01)
+                self.assertAlmostEqual(control[0], target.x(), delta=0.01)
+                self.assertAlmostEqual(control[1], target.y(), delta=0.01)
+                self.c.undo.undo()
+                self.assertAlmostEqual(self.balloon.tail_curve_t, 0.5)
+                self.assertAlmostEqual(self.balloon.tail_curve, 0.0)
+
+    def test_pallino_iniziale_vicino_ma_staccato_dal_balloon(self) -> None:
+        import core.render as R
+
+        for kind in ("cloud", "dashed"):
+            with self.subTest(kind=kind):
+                self.balloon.kind = kind
+                self.balloon.tail_base_t = None
+                self.balloon.tail_curve = 0.0
+                attach = R.tail_attachment_point(self.balloon)
+                radius = max(0.8, min(self.balloon.w, self.balloon.h) * (0.09 if kind == "cloud" else 0.11))
+                first = R.tail_centerline_point(
+                    self.balloon,
+                    min(0.9, (radius + 0.8) / ((self.balloon.tail_x - attach[0]) ** 2 + (self.balloon.tail_y - attach[1]) ** 2) ** 0.5),
+                )
+                path = R.balloon_path(self.balloon)
+                self.assertFalse(R.balloon_outline_path(self.balloon).contains(QPointF(*first)))
+                self.assertTrue(path.contains(QPointF(*first)))
+
+    def test_contorno_nuvoletta_indipendente_dai_parametri_della_coda(self) -> None:
+        import core.render as R
+
+        self.balloon.kind = "cloud"
+        initial = R.balloon_outline_path(self.balloon)
+        self.balloon.tail_dots = 12
+        self.balloon.tail_curve = 1.4
+        self.balloon.tail_curve_t = 0.8
+        self.balloon.tail_base_t = 0.35
+        self.assertEqual(R.balloon_outline_path(self.balloon), initial)
+
+    def test_attacco_coda_trascinabile_sul_contorno_con_undo(self) -> None:
+        import core.render as R
+
+        outline = R.balloon_outline_path(self.balloon)
+        target = outline.pointAtPercent(0.25)
+        handle = self.item.tail_base_handle_center()
+        local_target = QPointF(target.x() - self.balloon.x, target.y() - self.balloon.y)
+
+        self.item.mousePressEvent(_FakeMouse(handle, self.item.mapToScene(handle)))
+        self.assertTrue(self.item._tail_base_drag)
+        self.item.mouseMoveEvent(_FakeMouse(local_target, target))
+        self.item.mouseReleaseEvent(_FakeMouse(local_target, target))
+
+        self.assertIsNotNone(self.balloon.tail_base_t)
+        attached = R.tail_attachment_point(self.balloon)
+        self.assertAlmostEqual(attached[0], target.x(), delta=0.1)
+        self.assertAlmostEqual(attached[1], target.y(), delta=0.1)
+        self.c.undo.undo()
+        self.assertIsNone(self.balloon.tail_base_t)
+
+    def test_numero_pallini_modificabile_dalle_proprieta(self) -> None:
+        from PySide6.QtWidgets import QSpinBox
+
+        self.balloon.kind = "cloud"
+        self.w.properties.show_element(self.balloon)
+        spin = self.w.properties.findChild(QSpinBox, "balloonTailDots")
+
+        self.assertIsNotNone(spin)
+        self.assertFalse(spin.isHidden())
+        spin.setValue(8)
+        self.assertEqual(self.balloon.tail_dots, 8)
+
     def test_fumetto_bloccato_non_si_ridimensiona(self) -> None:
         self.balloon.locked = True
         self.item.sync_from_model()
         self.assertIsNone(self.item._handle_at(self.item._handle_rects()["se"].center()))
+
+    def test_menu_contestuale_blocca_posizione_senza_modifica_testo(self) -> None:
+        from PySide6.QtWidgets import QGraphicsItem, QMenu
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, self.item)
+        actions = {action.text(): action for action in menu.actions()}
+
+        self.assertNotIn("Modifica testo…", actions)
+        self.assertIn("Blocca in posizione", actions)
+        actions["Blocca in posizione"].trigger()
+        self.assertTrue(self.balloon.locked)
+        self.assertFalse(self.item.flags() & QGraphicsItem.ItemIsMovable)
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, self.item)
+        unlock = next(action for action in menu.actions() if action.text() == "Sblocca posizione")
+        unlock.trigger()
+        self.assertFalse(self.balloon.locked)
+
+    def test_menu_contestuale_ignora_overlay_guide_e_include_riordino(self) -> None:
+        from PySide6.QtWidgets import QMenu
+
+        position = QPointF(self.balloon.x + self.balloon.w / 2, self.balloon.y + self.balloon.h / 2)
+        self.assertEqual(type(self.c.scene.itemAt(position, QTransform())).__name__, "GuidesItem")
+        self.assertIs(self.w.view._context_item_at(position), self.item)
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, self.w.view._context_item_at(position))
+        actions = {action.text(): action for action in menu.actions()}
+        self.assertIn("Porta in primo piano", actions)
+        self.assertIn("Sposta dietro", actions)
+        self.assertIn("Sposta sul fondo", actions)
+
+        lower = Balloon(x=110, y=40, z=0)
+        self.c.page.balloons.insert(0, lower)
+        self.balloon.z = 0
+        self.c.refresh()
+        actions["Sposta dietro"].trigger()
+        self.assertLess(self.balloon.z, lower.z)
+        self.c.undo.undo()
+        self.assertEqual(self.balloon.z, 0)
+
+    def test_lucchetto_visibile_solo_nel_canvas(self) -> None:
+        import core.render as R
+        from PySide6.QtGui import QImage, QPainter
+        from models.document import Panel, TextBox, TitleStyle
+        from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem
+
+        self.balloon.x = self.balloon.y = 0.0
+        self.balloon.locked = True
+        self.item.sync_from_model()
+        locked_items = (
+            BalloonItem(self.balloon),
+            PanelItem(Panel(x=0, y=0, w=50, h=30, locked=True)),
+            TextBoxItem(TextBox(x=0, y=0, w=50, h=30, locked=True)),
+            TitleItem(TitleStyle(x=0, y=0, w=50, h=30, locked=True)),
+        )
+        for item in locked_items:
+            with self.subTest(item=type(item).__name__):
+                canvas = QImage(60, 40, QImage.Format_ARGB32)
+                canvas.fill(Qt.transparent)
+                painter = QPainter(canvas)
+                item.paint(painter, None)
+                painter.end()
+                self.assertEqual(canvas.pixelColor(40, 8).name(), "#f2c94c")
+
+        exported_locked = QImage(60, 40, QImage.Format_ARGB32)
+        exported_locked.fill(Qt.transparent)
+        painter = QPainter(exported_locked)
+        R.draw_balloon(painter, self.balloon)
+        painter.end()
+
+        self.balloon.locked = False
+        exported_unlocked = QImage(60, 40, QImage.Format_ARGB32)
+        exported_unlocked.fill(Qt.transparent)
+        painter = QPainter(exported_unlocked)
+        R.draw_balloon(painter, self.balloon)
+        painter.end()
+        for y in range(exported_locked.height()):
+            for x in range(exported_locked.width()):
+                self.assertEqual(exported_locked.pixel(x, y), exported_unlocked.pixel(x, y))
+
+    def test_titolo_selezionato_mostra_riquadro_tratteggiato(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from models.document import TitleStyle
+        from ui.items import TitleItem
+
+        title = TitleStyle(x=20, y=20, w=70, h=24, text="Titolo", shadow=False, outline_pt=0)
+        item = TitleItem(title)
+        image = QImage(400, 216, QImage.Format_ARGB32)
+        image.fill(Qt.white)
+        item.setSelected(True)
+        painter = QPainter(image)
+        painter.scale(4, 4)
+        painter.translate(5, 5)
+        item.paint(painter, None)
+        painter.end()
+
+        selection_blue_pixels = sum(
+            1
+            for y in range(image.height())
+            for x in range(image.width())
+            if (color := image.pixelColor(x, y)).blue() > 180
+            and color.red() > 20
+            and color.green() > 80
+            and color.blue() > color.green() * 1.15
+        )
+        self.assertGreater(selection_blue_pixels, 20)
+
+    def test_testo_libero_selezionato_mostra_riquadro_tratteggiato(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from models.document import TextBox
+        from ui.items import TextBoxItem
+
+        box = TextBox(x=20, y=20, w=70, h=24, text="Testo", shadow=False, outline_pt=0)
+        item = TextBoxItem(box)
+        image = QImage(400, 216, QImage.Format_ARGB32)
+        image.fill(Qt.white)
+        item.setSelected(True)
+        painter = QPainter(image)
+        painter.scale(4, 4)
+        painter.translate(5, 5)
+        item.paint(painter, None)
+        painter.end()
+
+        selection_blue_pixels = sum(
+            1
+            for y in range(image.height())
+            for x in range(image.width())
+            if (color := image.pixelColor(x, y)).blue() > 180
+            and color.red() > 20
+            and color.green() > 80
+            and color.blue() > color.green() * 1.15
+        )
+        self.assertGreater(selection_blue_pixels, 20)
+
+    def test_riquadro_testo_libero_segue_font_e_curvatura(self) -> None:
+        from models.document import TextBox
+        from ui.items import TextBoxItem
+        from core.render import textbox_text_bounds
+
+        box = TextBox(
+            x=20,
+            y=20,
+            w=100,
+            h=40,
+            text="TESTO LUNGO",
+            font_size_pt=12,
+            shadow=False,
+            outline_pt=0,
+        )
+        item = TextBoxItem(box)
+        small_bounds = item.boundingRect()
+
+        box.font_size_pt = 40
+        item.sync_from_model()
+        large_bounds = item.boundingRect()
+        self.assertGreater(large_bounds.width(), small_bounds.width())
+        self.assertGreater(large_bounds.height(), small_bounds.height())
+
+        for curvature in (-2.0, 2.0):
+            box.curvature = curvature
+            item.sync_from_model()
+            text_bounds = textbox_text_bounds(box)
+            item_bounds = item.boundingRect()
+            self.assertLessEqual(item_bounds.left(), text_bounds.x - box.x)
+            self.assertLessEqual(item_bounds.top(), text_bounds.y - box.y)
+            self.assertGreaterEqual(item_bounds.right(), text_bounds.x - box.x + text_bounds.w)
+            self.assertGreaterEqual(item_bounds.bottom(), text_bounds.y - box.y + text_bounds.h)
+
+    def test_offset_ombra_testo_libero_aggiorna_anteprima_live(self) -> None:
+        from unittest.mock import patch
+        from models.document import TextBox
+        from ui.items import TextBoxItem
+
+        box = TextBox(text="Ombra", shadow=True)
+        self.c.add_element(box)
+        item = self.c.scene.item_for(box)
+        self.assertIsInstance(item, TextBoxItem)
+
+        with patch.object(item, "sync_from_model", wraps=item.sync_from_model) as sync:
+            self.c.set_property(box, "shadow_offset_mm", 6.0, merge=True)
+
+        sync.assert_called()
+        self.assertEqual(box.shadow_offset_mm, 6.0)
+
+    def test_limiti_testo_libero_contengono_i_glifi_renderizzati(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from core.render import draw_textbox, textbox_text_bounds
+        from models.document import TextBox
+
+        cases = ((0.0, 0.0), (-2.0, 0.0), (2.0, 0.0), (0.0, 35.0), (-2.0, -25.0))
+        for curvature, rotation in cases:
+            box = TextBox(
+                x=20,
+                y=20,
+                w=100,
+                h=40,
+                text="TESTO",
+                font_size_pt=18,
+                curvature=curvature,
+                rotation_deg=rotation,
+                shadow=True,
+                shadow_offset_mm=2.3,
+                outline_pt=1.5,
+            )
+            image = QImage(450, 270, QImage.Format_ARGB32)
+            image.fill(Qt.white)
+            painter = QPainter(image)
+            painter.scale(3, 3)
+            draw_textbox(painter, box)
+            painter.end()
+
+            bounds = textbox_text_bounds(box)
+            painted = [
+                (x, y)
+                for y in range(image.height())
+                for x in range(image.width())
+                if image.pixelColor(x, y).value() < 240
+            ]
+            self.assertTrue(painted)
+            self.assertGreaterEqual(min(x for x, _ in painted), (bounds.x - 1) * 3)
+            self.assertGreaterEqual(min(y for _, y in painted), (bounds.y - 1) * 3)
+            self.assertLessEqual(max(x for x, _ in painted), (bounds.x + bounds.w + 1) * 3)
+            self.assertLessEqual(max(y for _, y in painted), (bounds.y + bounds.h + 1) * 3)
+
+    def test_testo_libero_rispetta_a_capo_sul_canvas(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from core.render import draw_textbox, textbox_text_bounds
+        from models.document import TextBox
+
+        for curvature in (0.0, 0.8):
+            with self.subTest(curvature=curvature):
+                box = TextBox(
+                    x=20,
+                    y=20,
+                    w=120,
+                    h=100,
+                    text="UNO\nDUE",
+                    font_family="DejaVu Sans",
+                    font_size_pt=12,
+                    uppercase=False,
+                    curvature=curvature,
+                    shadow=False,
+                    outline_pt=0,
+                )
+                single_line = TextBox(
+                    **{
+                        **box.to_dict(),
+                        "text": "UNO",
+                    }
+                )
+                bounds = textbox_text_bounds(box)
+                single_bounds = textbox_text_bounds(single_line)
+                self.assertGreater(bounds.h, single_bounds.h + 2.0)
+
+                image = QImage(600, 600, QImage.Format_ARGB32)
+                image.fill(Qt.white)
+                painter = QPainter(image)
+                painter.scale(3, 3)
+                draw_textbox(painter, box)
+                painter.end()
+                painted_y = [
+                    y
+                    for y in range(image.height())
+                    if any(
+                        image.pixelColor(x, y).red() < 200
+                        for x in range(image.width())
+                    )
+                ]
+                self.assertTrue(painted_y)
+                self.assertGreater(max(painted_y) - min(painted_y), 20)
+
+    def test_curvatura_testo_libero_non_altera_corpo_font(self) -> None:
+        from core.render import (
+            _textbox_curved_paths,
+            _textbox_straight_paths,
+            make_font,
+        )
+        from models.document import TextBox
+
+        box = TextBox(
+            x=20,
+            y=20,
+            w=100,
+            h=60,
+            text="H",
+            font_family="DejaVu Sans",
+            font_size_pt=24,
+            uppercase=False,
+            shadow=False,
+            outline_pt=0,
+        )
+        font = make_font(box.font_family, box.font_size_pt, box.bold, box.italic, box.uppercase)
+        straight, _ = _textbox_straight_paths(box, font)
+        straight_bounds = straight.boundingRect()
+
+        for curvature in (-0.8, 0.8):
+            with self.subTest(curvature=curvature):
+                box.curvature = curvature
+                curved, _ = _textbox_curved_paths(box, font)
+                curved_bounds = curved.boundingRect()
+                self.assertAlmostEqual(curved_bounds.width(), straight_bounds.width(), places=5)
+                self.assertAlmostEqual(curved_bounds.height(), straight_bounds.height(), places=5)
+
+    def test_rotazione_testo_libero_pivota_al_centro_del_riquadro_selezione(self) -> None:
+        from PySide6.QtGui import QTransform
+        from core.render import (
+            _rotate_textbox_paths,
+            _textbox_curved_paths,
+            _textbox_visual_bounds,
+            make_font,
+            textbox_text_bounds,
+        )
+        from models.document import TextBox
+        from ui.items import TextBoxItem
+
+        box = TextBox(
+            x=20,
+            y=20,
+            w=110,
+            h=70,
+            text="LARGO\nCORTO",
+            font_family="DejaVu Sans",
+            font_size_pt=18,
+            uppercase=False,
+            curvature=0.7,
+            rotation_deg=32,
+            shadow=True,
+            shadow_offset_mm=3,
+            outline_pt=2,
+        )
+        font = make_font(box.font_family, box.font_size_pt, box.bold, box.italic, box.uppercase)
+        text_path, shadow_path = _textbox_curved_paths(box, font)
+        selection_bounds = _textbox_visual_bounds(text_path, shadow_path, box)
+        center = selection_bounds.center()
+
+        expected_rotation = QTransform()
+        expected_rotation.translate(center.x(), center.y())
+        expected_rotation.rotate(box.rotation_deg)
+        expected_rotation.translate(-center.x(), -center.y())
+        expected_text = expected_rotation.map(text_path)
+        expected_shadow = expected_rotation.map(shadow_path)
+        expected_bounds = _textbox_visual_bounds(expected_text, expected_shadow, box)
+        actual = textbox_text_bounds(box)
+        self.assertAlmostEqual(actual.x, expected_bounds.x(), places=5)
+        self.assertAlmostEqual(actual.y, expected_bounds.y(), places=5)
+        self.assertAlmostEqual(actual.w, expected_bounds.width(), places=5)
+        self.assertAlmostEqual(actual.h, expected_bounds.height(), places=5)
+
+        item = TextBoxItem(box)
+        self.assertTrue(item.transform().isIdentity())
 
     def test_allineamento_maniglie_coordinate_locali(self) -> None:
         # Il centro della maniglia della coda mappato in coordinate di scena deve coincidere con (tail_x, tail_y)
@@ -118,6 +603,7 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertAlmostEqual(self.balloon.tail_y, old_ty + 15.0, places=1)
 
     def test_font_toolbar_e_azioni(self) -> None:
+        self.assertEqual(self.balloon.font_family, "Bubble Sans")
         initial_size = self.balloon.font_size_pt
         self.w.font_increase(2.0)
         self.assertAlmostEqual(self.balloon.font_size_pt, initial_size + 2.0, places=1)
@@ -144,4 +630,3 @@ class TestBalloonInteraction(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-

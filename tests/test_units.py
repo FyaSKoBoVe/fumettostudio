@@ -193,6 +193,21 @@ class TestFonts(unittest.TestCase):
         manifest = download_manifest()
         self.assertTrue(all(name.lower().endswith((".ttf", ".otf")) for name in manifest))
 
+    def test_bubble_sans_disponibile_nel_registro_font(self) -> None:
+        from core.fonts import registry
+
+        reg = registry()
+        self.assertIn("Bubble Sans", reg.families())
+        self.assertEqual(reg.path_for("Bubble Sans").name, "BubbleSans-Regular.otf")
+
+    def test_font_predefinito_per_fumetti_e_didascalie(self) -> None:
+        from models.document import Balloon, CaptionStyle
+
+        self.assertEqual(Balloon().font_family, "Bubble Sans")
+        self.assertEqual(CaptionStyle().font_family, "Bubble Sans")
+        self.assertEqual(Balloon.from_dict({"text": "Test"}).font_family, "Bubble Sans")
+        self.assertEqual(CaptionStyle.from_dict({"text": "Test"}).font_family, "Bubble Sans")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

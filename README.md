@@ -218,7 +218,9 @@ python tools/rendering_test.py # demo headless: crea examples/esempio.fum + PNG 
 ### Limiti noti / prossimi passi
 
 * I fumetti e i titoli sono vettoriali nel PDF come **contorni dei glifi**
-  (fedeltà assoluta); le didascalie usano il **TTF incorporato** (Comic Neue se
-  presente in `assets/fonts`) con ripiego su Helvetica.
+  (fedeltà assoluta); le didascalie incorporano i font TTF supportati (ad es.
+  Comic Neue) e usano Helvetica come ripiego. Bubble Sans è il font predefinito
+  per fumetti e didascalie; il suo OTF con contorni PostScript non è incorporabile
+  da ReportLab e le didascalie PDF usano quindi il ripiego.
 * La conversione CMYK è approssimativa (solo immagini); manca un profilo ICC.
 * Mancano la selezione multipla e le guide personalizzate trascinabili.

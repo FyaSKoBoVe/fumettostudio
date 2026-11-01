@@ -70,10 +70,29 @@ class PhotoCache:
         self._order.clear()
 
     @staticmethod
-    def key(image_key: str, size: tuple[float, float], params: EffectParams) -> str:
+    def key(
+        image_key: str,
+        size: tuple[float, float],
+        params: EffectParams,
+        photo: PhotoState | None = None,
+    ) -> str:
         """Chiave di cache per una specifica combinazione immagine/parametri."""
         dims = (round(float(size[0]), 2), round(float(size[1]), 2))
-        return f"{image_key}|{dims}|{hash(tuple(sorted(params.to_dict().items())))}"
+        photo_transform = ()
+        if photo is not None:
+            photo_transform = (
+                photo.zoom,
+                photo.offset_x_mm,
+                photo.offset_y_mm,
+                photo.rotation_deg,
+                photo.crop,
+                photo.fit,
+                photo.flip_h,
+            )
+        return (
+            f"{image_key}|{dims}|{hash(tuple(sorted(params.to_dict().items())))}"
+            f"|{hash(photo_transform)}"
+        )
 
 
 def preview_target_px(panel: Panel, dpi: int = PREVIEW_DPI) -> int:
@@ -245,16 +264,8 @@ def render_photo(
     px_per_mm = _mm_to_px(1.0, dpi) * (float(target_w) / max(1e-6, _mm_to_px(r.w, dpi)))
     geo = photo_geometry(cw, ch, photo, float(target_w), float(target_h), mm_per_unit=1.0 / max(1e-9, px_per_mm))
     dest_x, dest_y, draw_w, draw_h = geo.dest
-    vis_x0 = int(round((0.0 - dest_x) / draw_w * cw))
-    vis_y0 = int(round((0.0 - dest_y) / draw_h * ch))
-    vis_w = int(round(target_w / draw_w * cw))
-    vis_h = int(round(target_h / draw_h * ch))
-    vis_x0 = max(0, min(cw - 1, vis_x0))
-    vis_y0 = max(0, min(ch - 1, vis_y0))
-    vis_w = max(1, min(cw - vis_x0, vis_w))
-    vis_h = max(1, min(ch - vis_y0, vis_h))
     if abs(photo.rotation_deg) > 0.01:
-        # ruota la foto e mappa il rettangolo di disegno sul nuovo sistema
+        # Ruota prima di applicare il fit, così il rettangolo segue l'ingombro reale.
         theta = math.radians(photo.rotation_deg)
         cos_t, sin_t = math.cos(theta), math.sin(theta)
         rot_w = cw * abs(cos_t) + ch * abs(sin_t)
@@ -262,27 +273,34 @@ def render_photo(
         m = cv2.getRotationMatrix2D((cw / 2.0, ch / 2.0), -photo.rotation_deg, 1.0)
         m[0, 2] += rot_w / 2.0 - cw / 2.0
         m[1, 2] += rot_h / 2.0 - ch / 2.0
-        rotated = cv2.warpAffine(
-            cropped, m, (int(round(rot_w)), int(round(rot_h))), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE
+        cropped = cv2.warpAffine(
+            cropped,
+            m,
+            (max(1, int(round(rot_w))), max(1, int(round(rot_h)))),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REPLICATE,
         )
-        base = rotated
-        vis_x0 = int(round((0.0 - dest_x) / draw_w * rot_w))
-        vis_y0 = int(round((0.0 - dest_y) / draw_h * rot_h))
-        vis_w = int(round(target_w / draw_w * rot_w))
-        vis_h = int(round(target_h / draw_h * rot_h))
-        vis_x0 = max(0, min(base.shape[1] - 1, vis_x0))
-        vis_y0 = max(0, min(base.shape[0] - 1, vis_y0))
-        vis_w = max(1, min(base.shape[1] - vis_x0, vis_w))
-        vis_h = max(1, min(base.shape[0] - vis_y0, vis_h))
-        window = base[vis_y0 : vis_y0 + vis_h, vis_x0 : vis_x0 + vis_w]
-        interp = cv2.INTER_AREA if (window.shape[1] > target_w or window.shape[0] > target_h) else cv2.INTER_CUBIC
-        return np.ascontiguousarray(cv2.resize(window, (target_w, target_h), interpolation=interp))
-    else:
-        # Senza rotazione: si ritaglia la porzione visibile e la si adatta al
-        # riquadro (equivalente esatto del disegno con painter in mm).
-        window = cropped[vis_y0 : vis_y0 + vis_h, vis_x0 : vis_x0 + vis_w]
-    interp = cv2.INTER_AREA if (window.shape[1] > target_w or window.shape[0] > target_h) else cv2.INTER_CUBIC
-    return np.ascontiguousarray(cv2.resize(window, (target_w, target_h), interpolation=interp))
+
+    draw_px_w = max(1, int(round(draw_w)))
+    draw_px_h = max(1, int(round(draw_h)))
+    interp = (
+        cv2.INTER_AREA
+        if cropped.shape[1] > draw_px_w or cropped.shape[0] > draw_px_h
+        else cv2.INTER_CUBIC
+    )
+    drawn = cv2.resize(cropped, (draw_px_w, draw_px_h), interpolation=interp)
+    left, top = int(round(dest_x)), int(round(dest_y))
+    right, bottom = left + draw_px_w, top + draw_px_h
+    dst_x0, dst_y0 = max(0, left), max(0, top)
+    dst_x1, dst_y1 = min(target_w, right), min(target_h, bottom)
+    output = np.full((target_h, target_w, 3), 255, dtype=np.uint8)
+    if dst_x0 < dst_x1 and dst_y0 < dst_y1:
+        src_x0, src_y0 = dst_x0 - left, dst_y0 - top
+        output[dst_y0:dst_y1, dst_x0:dst_x1] = drawn[
+            src_y0 : src_y0 + dst_y1 - dst_y0,
+            src_x0 : src_x0 + dst_x1 - dst_x0,
+        ]
+    return np.ascontiguousarray(output)
 
 
 def photo_window_px(panel: Panel, dpi: int, max_pixels: float = 200e6) -> tuple[int, int]:

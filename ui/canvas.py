@@ -17,8 +17,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QGraphicsView, QMenu
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QGraphicsView, QInputDialog, QMenu
 
 from core import imageio
 from core.geometry import RectMM
@@ -164,6 +164,7 @@ class EditorView(QGraphicsView):
         self._pressing_guide = None
         self._press_pos = QPoint()
         self.guide_mode = False  # "Aggiungi guida" attivo
+        self._last_guide_kind = "v"
         self._pan_start = QPoint()
         self._zoom = 1.0
         self.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
@@ -171,11 +172,11 @@ class EditorView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
         self.setViewportUpdateMode(QGraphicsView.SmartViewportUpdate)
-        self.setBackgroundBrush(QColor("#3a3d42"))
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
         self.setFrameShape(QGraphicsView.NoFrame)
-        self.fit_page()
+        # Ritarda fit_page per garantire che la scena sia caricata
+        QTimer.singleShot(50, self.fit_page)
 
     # ------------------------------------------------------------ zoom/pan
     def zoom_percent(self) -> float:
@@ -243,8 +244,19 @@ class EditorView(QGraphicsView):
             sp = self.mapToScene(event.pos())
             guide = scene.guide_at(sp) if hasattr(scene, "guide_at") else None
             if self.guide_mode and guide is None:
-                # crea una guida nuova nella posizione del clic e la trascina
-                kind = "v" if (event.modifiers() & Qt.AltModifier) is False else "o"
+                kind_label, accepted = QInputDialog.getItem(
+                    self,
+                    "Inserisci guida",
+                    "Orientamento della guida:",
+                    ("Verticale", "Orizzontale"),
+                    0 if self._last_guide_kind == "v" else 1,
+                    False,
+                )
+                if not accepted:
+                    event.accept()
+                    return
+                kind = "v" if kind_label == "Verticale" else "o"
+                self._last_guide_kind = kind
                 scene.add_guide(kind, sp.x() if kind == "v" else sp.y())
                 guide = (kind, len(scene.guides_x) - 1 if kind == "v" else len(scene.guides_y) - 1)
                 self._dragging_guide = guide
@@ -309,10 +321,25 @@ class EditorView(QGraphicsView):
     def contextMenuEvent(self, event) -> None:
         menu = QMenu(self)
         scene = self.scene()
-        item = scene.itemAt(self.mapToScene(event.pos()), self.transform()) if scene else None
+        item = self._context_item_at(self.mapToScene(event.pos())) if scene else None
         if self.controller is not None:
             self.controller.populate_context_menu(menu, item)
         menu.exec(event.globalPos())
+
+    def _context_item_at(self, scene_pos: QPointF):
+        """Trova l'elemento contenuto sotto il cursore, ignorando guide e overlay."""
+        scene = self.scene()
+        if not isinstance(scene, PageScene):
+            return None
+        content_items = tuple(scene.items_by_id.values())
+        candidates = scene.items(scene_pos, Qt.IntersectsItemShape, Qt.DescendingOrder, self.transform())
+        for candidate in candidates:
+            item = candidate
+            while item is not None:
+                if any(item is content_item for content_item in content_items):
+                    return item
+                item = item.parentItem()
+        return None
 
     # ------------------------------------------------------------ drag&drop
     def dragEnterEvent(self, event) -> None:
@@ -379,7 +406,7 @@ class PhotoPreviewManager:
             if isinstance(item, PanelItem):
                 item.set_error(str(exc))
             return
-        key = self.cache.key(src.key, (panel.bounds().w, panel.bounds().h), panel.photo.effect)
+        key = self.cache.key(src.key, (panel.bounds().w, panel.bounds().h), panel.photo.effect, panel.photo)
         self._pending[panel.id] = key
         item = self.scene.item_for(panel)
         if isinstance(item, PanelItem):
@@ -387,6 +414,8 @@ class PhotoPreviewManager:
         win_w, win_h = self._window_px(panel, pp.PREVIEW_DPI)
         composed = pp.render_photo(src.rgb, panel.photo, panel, win_w, win_h, pp.PREVIEW_DPI)
         self._raw[panel.id] = composed
+        if immediate:
+            self.scene.update_panel_photo(panel, array_to_pixmap(composed))
         effect = EffectParams.from_dict(panel.photo.effect.to_dict())
         effect.render_dpi = float(pp.PREVIEW_DPI)
         self.runner.submit(key, composed, effect)
@@ -415,9 +444,9 @@ class PhotoPreviewManager:
             if isinstance(item, PanelItem):
                 item.set_pending(False)
 
-    def invalidate(self, panel: Panel) -> None:
+    def invalidate(self, panel: Panel, immediate: bool = False) -> None:
         """Richiede di nuovo l'anteprima (parametri cambiati)."""
         item = self.scene.item_for(panel)
         if isinstance(item, PanelItem):
             item.set_pending(True)
-        self.request(panel)
+        self.request(panel, immediate=immediate)

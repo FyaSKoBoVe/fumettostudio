@@ -10,6 +10,8 @@ stampa sono identiche per costruzione.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -75,6 +77,57 @@ def _scene_pos(event) -> QPointF:
     return event.pos()
 
 
+def _paint_lock_indicator(
+    painter: QPainter, width: float, height: float, scene, rotation_deg: float = 0.0
+) -> None:
+    """Disegna un piccolo lucchetto UI nell'angolo superiore destro dell'elemento."""
+    zoom = 1.0
+    if scene is not None and scene.views():
+        zoom = max(1e-3, abs(scene.views()[0].transform().m11()))
+    unit = min(1.0 / zoom, width / 12.0, height / 14.0)
+    if unit <= 0:
+        return
+
+    icon_w, icon_h = 11.0 * unit, 13.0 * unit
+    x, y = width - icon_w - unit, unit
+    painter.save()
+    if abs(rotation_deg) > 0.01:
+        center = QPointF(width / 2.0, height / 2.0)
+        painter.translate(center)
+        painter.rotate(rotation_deg)
+        painter.translate(-center)
+
+    pen = QPen(QColor("#263238"), 0.8 * unit)
+    pen.setJoinStyle(Qt.RoundJoin)
+    pen.setCapStyle(Qt.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+    shackle = QPainterPath()
+    shackle.moveTo(x + 2.5 * unit, y + 6.0 * unit)
+    shackle.lineTo(x + 2.5 * unit, y + 4.2 * unit)
+    shackle.cubicTo(
+        x + 2.5 * unit,
+        y + 0.8 * unit,
+        x + 8.5 * unit,
+        y + 0.8 * unit,
+        x + 8.5 * unit,
+        y + 4.2 * unit,
+    )
+    shackle.lineTo(x + 8.5 * unit, y + 6.0 * unit)
+    painter.drawPath(shackle)
+    painter.setBrush(QColor("#f2c94c"))
+    painter.drawRoundedRect(
+        QRectF(x + 1.0 * unit, y + 5.5 * unit, 9.0 * unit, 7.0 * unit),
+        1.2 * unit,
+        1.2 * unit,
+    )
+    painter.setBrush(QColor("#263238"))
+    painter.setPen(Qt.NoPen)
+    painter.drawEllipse(QPointF(x + 5.5 * unit, y + 8.2 * unit), 0.8 * unit, 0.8 * unit)
+    painter.drawRect(QRectF(x + 5.1 * unit, y + 8.7 * unit, 0.8 * unit, 1.7 * unit))
+    painter.restore()
+
+
 # ---------------------------------------------------------------------------
 # Helper di trasformazione (rotazione attorno al centro)
 # ---------------------------------------------------------------------------
@@ -112,6 +165,7 @@ class PanelItem(QGraphicsItem):
         self._photo_key: str | None = None
         self._pending = False  # effetto in elaborazione
         self._error: str | None = None
+        self._snap_dragging = False
         # modalità ritaglio (maniglie sui bordi + trascinamento della foto)
         self.crop_mode = False
         self._crop_drag = None  # ("edge", nome, start_mm) | ("pan", QPointF)
@@ -127,7 +181,8 @@ class PanelItem(QGraphicsItem):
         """Attiva/disattiva le maniglie di ritaglio.
 
         Con una foto si ritagliano immagine e riquadro; senza foto la modalità
-        serve comunque per **ridimensionare le vignette** (anche in gruppo).
+        serve comunque per **ridimensionare la vignetta selezionata**.
+        Una vignetta bloccata non espone maniglie di ridimensionamento.
         """
         self.crop_mode = bool(active)
         self.setFlag(QGraphicsItem.ItemIsMovable, not self.crop_mode and not self.panel.locked)
@@ -152,11 +207,14 @@ class PanelItem(QGraphicsItem):
         """Maniglie dei vertici (solo per vignette poligonali), in coordinate locali."""
         if self.panel.shape != "polygon" or len(self.panel.polygon) < 3:
             return []
-        ox, oy = self._local_origin
+        b = self.panel.bounds()
         size = 1.8
-        return [
-            (i, QRectF(x - ox - size, y - oy - size, 2 * size, 2 * size)) for i, (x, y) in enumerate(self.panel.polygon)
-        ]
+        handles = []
+        for i, (x, y) in enumerate(self.panel.polygon):
+            local_x = x - b.x
+            local_y = y - b.y
+            handles.append((i, QRectF(local_x - size, local_y - size, 2 * size, 2 * size)))
+        return handles
 
     def _vertex_at(self, pos: QPointF) -> int | None:
         """Indice del vertice sotto il cursore (modalità ritaglio)."""
@@ -183,9 +241,9 @@ class PanelItem(QGraphicsItem):
     def sync_from_model(self) -> None:
         """Riallinea posizione, estensione, rotazione, visibilità, blocco e z."""
         p = self.panel
-        # Per le vignette poligonali l'origine locale dell'item è l'angolo del
-        # bounding box: i vertici sono memorizzati in coordinate di pagina.
-        self._local_origin = (p.bounds().x, p.bounds().y) if p.shape == "polygon" else (0.0, 0.0)
+        # Per le vignette poligonali, l'origine locale è sempre (0,0) come le rettangolari
+        # i vertici sono memorizzati in coordinate di scena
+        self._local_origin = (0.0, 0.0)
         self.prepareGeometryChange()
         # posizione dell'item = angolo in alto a sinistra della vignetta; le
         # coordinate locali partono sempre da (0, 0) → ``bounds()`` e la scena
@@ -210,7 +268,7 @@ class PanelItem(QGraphicsItem):
         return QRectF(-pad, -pad, r.w + 2 * pad, r.h + 2 * pad)
 
     def local_outline(self) -> QPolygonF:
-        """Contorno del poligono in coordinate locali (origine = angolo del bounds)."""
+        """Contorno del poligono in coordinate locali."""
         b = self.panel.bounds()
         pts = self.panel.outline()
         return QPolygonF([QPointF(x - b.x, y - b.y) for x, y in pts])
@@ -292,27 +350,34 @@ class PanelItem(QGraphicsItem):
         if p.caption.enabled and p.caption.text.strip():
             R.draw_caption(painter, p)
 
-        # overlay di ritaglio
-        if self.crop_mode:
+        # Le maniglie della vignetta selezionata sono sempre visibili; R aggiunge
+        # l'overlay di ritaglio anche quando la selezione cambia.
+        if self.crop_mode or self.isSelected():
             painter.setPen(QPen(QColor(255, 200, 0, 230), 0.35, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 200, 0))
-            for _name, rect in self._grip_rects():
-                painter.drawRect(rect.translated(b.x, b.y))
-            # vertici trascinabili per le vignette poligonali (oblique/diagonali)
-            painter.setBrush(QColor(255, 60, 60))
-            painter.setPen(QPen(QColor(255, 255, 255), 0.2))
-            for _index, rect in self._vertex_handles():
-                painter.drawEllipse(rect)
-            painter.setBrush(QColor(0, 0, 0, 90))
-            painter.setPen(QPen(QColor(255, 255, 255, 160), 0.2))
-            painter.drawText(
-                QRectF(b.x + 1, b.y + b.h - 6, b.w - 2, 5),
-                Qt.AlignLeft | Qt.AlignVCenter,
-                "Ritaglio: trascina i lati o la foto · Invio per uscire",
-            )
+            if not p.locked:
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(255, 200, 0))
+                for _name, rect in self._grip_rects():
+                    painter.drawRect(rect.translated(b.x, b.y))
+                # vertici trascinabili per le vignette poligonali (oblique/diagonali)
+                painter.setBrush(QColor(255, 60, 60))
+                painter.setPen(QPen(QColor(255, 255, 255), 0.2))
+                for _index, rect in self._vertex_handles():
+                    painter.drawEllipse(rect.translated(b.x, b.y))
+            if self.crop_mode:
+                painter.setBrush(QColor(0, 0, 0, 90))
+                painter.setPen(QPen(QColor(255, 255, 255, 160), 0.2))
+                painter.drawText(
+                    QRectF(b.x + 1, b.y + b.h - 6, b.w - 2, 5),
+                    Qt.AlignLeft | Qt.AlignVCenter,
+                    "Vignetta bloccata: trascina la foto · Invio per uscire"
+                    if p.locked and p.photo is not None
+                    else "Vignetta bloccata · Invio per uscire"
+                    if p.locked
+                    else "Ritaglio: trascina i lati o la foto · Invio per uscire",
+                )
 
         # stato: elaborazione / errore
         if self._pending:
@@ -327,11 +392,27 @@ class PanelItem(QGraphicsItem):
             painter.drawText(
                 QRectF(b.x + 1.6, b.y + 1.6, min(b.w - 2, 40), 6), Qt.AlignVCenter | Qt.AlignLeft, self._error
             )
+        if p.locked:
+            painter.save()
+            painter.translate(b.x, b.y)
+            _paint_lock_indicator(painter, b.w, b.h, self.scene())
+            painter.restore()
         painter.restore()
 
     # -- interazione ----------------------------------------------------
     def hoverMoveEvent(self, event) -> None:
         if self.crop_mode:
+            if self.panel.locked:
+                on_resize_handle = self._vertex_at(event.pos()) is not None or self._edge_at(event.pos()) is not None
+                self.setCursor(
+                    Qt.ForbiddenCursor
+                    if on_resize_handle
+                    else Qt.OpenHandCursor
+                    if self.panel.photo is not None
+                    else Qt.ArrowCursor
+                )
+                super().hoverMoveEvent(event)
+                return
             if self._vertex_at(event.pos()) is not None:
                 self.setCursor(Qt.SizeAllCursor)
                 return
@@ -346,8 +427,41 @@ class PanelItem(QGraphicsItem):
         super().hoverMoveEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self.isSelected() and not self.panel.locked:
+            vertex = self._vertex_at(event.pos())
+            if vertex is not None:
+                self._crop_drag = ("vertex", vertex, _scene_pos(event))
+                if self.controller is not None:
+                    self.controller.begin_crop(self.panel)
+                event.accept()
+                return
+            edge = self._edge_at(event.pos())
+            if edge is not None:
+                b = self.panel.bounds()
+                self._crop_drag = (
+                    "edge",
+                    edge,
+                    _scene_pos(event),
+                    (b.x, b.y, b.w, b.h),
+                    list(self.panel.polygon),
+                )
+                if self.controller is not None:
+                    self.controller.begin_crop(self.panel)
+                event.accept()
+                return
         if self.crop_mode and event.button() == Qt.LeftButton:
             vertex = self._vertex_at(event.pos())
+            edge = self._edge_at(event.pos())
+            if self.panel.locked:
+                if vertex is not None or edge is not None or self.panel.photo is None:
+                    event.accept()
+                    return
+                self._crop_drag = ("pan", _scene_pos(event))
+                if self.controller is not None:
+                    self.controller.begin_photo_pan(self.panel)
+                self.setSelected(True)
+                event.accept()
+                return
             if vertex is not None:
                 self._crop_drag = ("vertex", vertex, _scene_pos(event))
                 if self.controller is not None:
@@ -355,9 +469,15 @@ class PanelItem(QGraphicsItem):
                 self.setSelected(True)
                 event.accept()
                 return
-            edge = self._edge_at(event.pos())
             if edge is not None:
-                self._crop_drag = ("edge", edge, _scene_pos(event))
+                b = self.panel.bounds()
+                self._crop_drag = (
+                    "edge",
+                    edge,
+                    _scene_pos(event),
+                    (b.x, b.y, b.w, b.h),
+                    list(self.panel.polygon),
+                )
                 if self.controller is not None:
                     self.controller.begin_crop(self.panel)
                 self.setSelected(True)
@@ -371,15 +491,22 @@ class PanelItem(QGraphicsItem):
             return
         if self.controller is not None and not self.panel.locked:
             self.controller.begin_drag(self.panel)
+        self._snap_dragging = not self.panel.locked
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        if self.crop_mode and self._crop_drag is not None:
+        if self._crop_drag is not None:
             kind, payload, *_ = self._crop_drag
             if kind == "vertex":
                 self._move_vertex(payload, event.pos())
             elif kind == "edge":
-                self._resize_edge(payload, _scene_pos(event), self._crop_drag[2])
+                self._resize_edge(
+                    payload,
+                    _scene_pos(event),
+                    self._crop_drag[2],
+                    self._crop_drag[3],
+                    self._crop_drag[4],
+                )
             else:
                 start = payload
                 dx = _scene_pos(event).x() - start.x()
@@ -396,7 +523,7 @@ class PanelItem(QGraphicsItem):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
-        if self.crop_mode and self._crop_drag is not None:
+        if self._crop_drag is not None:
             kind = self._crop_drag[0]
             self._crop_drag = None
             self.setCursor(Qt.CrossCursor)
@@ -408,27 +535,21 @@ class PanelItem(QGraphicsItem):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+        self._snap_dragging = False
         if self.controller is not None:
             self.controller.end_drag(self.panel)
-            b = self.panel.bounds()
             self.panel.x, self.panel.y = self.pos().x(), self.pos().y()
-            if self.panel.shape == "polygon":
-                self.panel.polygon = [
-                    (x - b.x + self.pos().x(), y - b.y + self.pos().y()) for x, y in self.panel.polygon
-                ]
+            # Non aggiornare il poligono qui - viene gestito dal controller
             self.update()
 
     def _move_vertex(self, index: int, local_pos: QPointF) -> None:
-        """Sposta un vertice del poligono (posizione **locale** dell'item).
-
-        Per le vignette poligonali l'origine locale è l'angolo del bounding box:
-        il vertice si aggiorna in coordinate di pagina sommando l'origine.
-        """
+        """Sposta un vertice del poligono (posizione **locale** dell'item)."""
         p = self.panel
         if p.shape != "polygon" or not (0 <= index < len(p.polygon)):
             return
-        ox, oy = self._local_origin
-        page_pos = QPointF(local_pos.x() + ox, local_pos.y() + oy)
+        b = p.bounds()
+        # Convertiamo da coordinate locali a coordinate di scena usando bounds()
+        page_pos = QPointF(local_pos.x() + b.x, local_pos.y() + b.y)
         pos = page_pos
         if self.scene() is not None and hasattr(self.scene(), "snap_point"):
             pos = self.scene().snap_point(page_pos, exclude=self)
@@ -444,26 +565,32 @@ class PanelItem(QGraphicsItem):
         if self.controller is not None:
             self.controller.refresh_photo_preview(p, debounce=True)
 
-    def _resize_edge(self, edge: str, scene_pos: QPointF, start: QPointF | None = None) -> None:
+    def _resize_edge(
+        self,
+        edge: str,
+        scene_pos: QPointF,
+        start: QPointF | None = None,
+        initial_bounds: tuple[float, float, float, float] | None = None,
+        initial_polygon: list[tuple[float, float]] | None = None,
+    ) -> None:
         """Ridimensiona la vignetta trascinando un lato (con snap sulla scena).
 
-        Se ci sono più vignette selezionate, il ridimensionamento si applica al
-        **gruppo**: il delta del lato trascinato viene esteso a tutti i riquadri.
+        Il delta è sempre calcolato rispetto alla geometria iniziale del drag:
+        così il lato resta agganciato al puntatore senza accumulare il movimento
+        già applicato negli eventi precedenti.
         """
         p = self.panel
-        b = p.bounds()
+        b = RectMM(*initial_bounds) if initial_bounds is not None else p.bounds()
         pos = scene_pos
-        # snap solo sugli assi "non trascinati": altrimenti il bordo resterebbe
-        # agganciato alla posizione di partenza (delta sempre 0)
+
+        # Per vignette poligonali, usa il movimento dei vertici
+        if p.shape == "polygon":
+            self._resize_polygon_edge(edge, scene_pos, start, initial_bounds, initial_polygon)
+            return
+
+        # Aggancia l'asse del bordo trascinato; l'altro non deve cambiare.
         if self.scene() is not None and hasattr(self.scene(), "snap_point"):
-            pos = self.scene().snap_point(scene_pos, exclude=self, axes=("y" if edge in ("left", "right") else "x",))
-        others: list[PanelItem] = []
-        if self.scene() is not None:
-            others = [
-                it
-                for it in self.scene().selectedItems()
-                if isinstance(it, PanelItem) and it is not self and not it.panel.locked
-            ]
+            pos = self.scene().snap_point(scene_pos, exclude=self, axes=("x" if edge in ("left", "right") else "y",))
         # delta del lato in millimetri rispetto all'inizio del trascinamento:
         # la geometria cambia a ogni movimento, quindi il riferimento è il punto
         # di pressione del mouse, non il bordo corrente.
@@ -478,34 +605,83 @@ class PanelItem(QGraphicsItem):
             delta = pos.y() - start.y()
         else:
             delta = pos.y() - start.y()
-        targets = [self, *others]
-        for item in targets:
-            q = item.panel
-            qb = q.bounds()
-            if edge == "left":
-                new_x = qb.x + delta
-                if qb.right - new_x < 5.0:
-                    continue
-                q.w = qb.right - new_x
-                q.x = new_x
-            elif edge == "right":
-                q.w = max(5.0, qb.w + delta)
-            elif edge == "top":
-                new_y = qb.y + delta
-                if qb.bottom - new_y < 5.0:
-                    continue
-                q.h = qb.bottom - new_y
-                q.y = new_y
-            else:
-                q.h = max(5.0, qb.h + delta)
-            if q.shape == "polygon":
-                q.shape = "rect"
-                q.polygon = []
-            item.sync_from_model()
-            if self.controller is not None:
-                self.controller.refresh_photo_preview(q, debounce=True)
+        q = p
+        if edge == "left":
+            new_x = b.x + delta
+            if b.right - new_x < 5.0:
+                return
+            q.w = b.right - new_x
+            q.x = new_x
+        elif edge == "right":
+            q.w = max(5.0, b.w + delta)
+        elif edge == "top":
+            new_y = b.y + delta
+            if b.bottom - new_y < 5.0:
+                return
+            q.h = b.bottom - new_y
+            q.y = new_y
+        else:
+            q.h = max(5.0, b.h + delta)
+        self.sync_from_model()
+        if self.controller is not None:
+            self.controller.refresh_photo_preview(q, debounce=True)
+
+    def _resize_polygon_edge(
+        self,
+        edge: str,
+        scene_pos: QPointF,
+        start: QPointF | None = None,
+        initial_bounds: tuple[float, float, float, float] | None = None,
+        initial_polygon: list[tuple[float, float]] | None = None,
+    ) -> None:
+        """Ridimensiona una vignetta poligonale spostando i vertici del lato."""
+        p = self.panel
+        if p.shape != "polygon" or len(p.polygon) < 3:
+            return
+
+        pos = scene_pos
+        if self.scene() is not None and hasattr(self.scene(), "snap_point"):
+            pos = self.scene().snap_point(scene_pos, exclude=self, axes=("x" if edge in ("left", "right") else "y",))
+
+        b = RectMM(*initial_bounds) if initial_bounds is not None else p.bounds()
+        if start is None:
+            start = QPointF(
+                b.right if edge == "right" else (b.x if edge == "left" else b.center[0]),
+                b.bottom if edge == "bottom" else (b.y if edge == "top" else b.center[1]),
+            )
+
+        delta_x = pos.x() - start.x()
+        delta_y = pos.y() - start.y()
+
+        # Identifica i vertici da spostare basandosi sulla loro posizione relativa nel poligono
+        points = list(initial_polygon) if initial_polygon is not None else list(p.polygon)
+
+        # Calcola il centro del poligono
+        center_x = sum(px for px, py in points) / len(points)
+        center_y = sum(py for px, py in points) / len(points)
+
+        for i, (px, py) in enumerate(points):
+            if edge == "left" and px < center_x:
+                points[i] = (px + delta_x, py)
+            elif edge == "right" and px > center_x:
+                points[i] = (px + delta_x, py)
+            elif edge == "top" and py < center_y:
+                points[i] = (px, py + delta_y)
+            elif edge == "bottom" and py > center_y:
+                points[i] = (px, py + delta_y)
+
+        p.polygon = points
+        self.prepareGeometryChange()
+        b = p.bounds()
+        self._local_origin = (b.x, b.y)
+        self.setPos(b.x, b.y)
+        self.update()
+        if self.controller is not None:
+            self.controller.refresh_photo_preview(p, debounce=True)
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
+        if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
+            return self.scene().snap_item_position(self, value)
         return super().itemChange(change, value)
 
 
@@ -520,6 +696,7 @@ class BalloonItem(QGraphicsObject):
     Interazione (con il fumetto selezionato o semplicemente in hover):
 
     * trascini il corpo → sposti il fumetto;
+    * trascini la maniglia viola sul contorno → riposizioni l'attacco della coda;
     * trascini la **maniglia rotonda bianca/nera sulla punta della coda** → punti
       il personaggio (la coda segue il cursore);
     * trascini una delle **8 maniglie quadrate** sul bordo → ridimensioni
@@ -529,6 +706,7 @@ class BalloonItem(QGraphicsObject):
 
     HANDLE_MM = 2.0      # lato delle maniglie di ridimensionamento (mm)
     TAIL_MM = 2.6        # raggio della maniglia della coda (mm)
+    CURVE_MM = 2.2       # raggio della maniglia di curvatura (mm)
 
     def __init__(self, balloon: Balloon, controller=None) -> None:
         super().__init__()
@@ -539,9 +717,14 @@ class BalloonItem(QGraphicsObject):
         )
         self.setAcceptHoverEvents(True)
         self._tail_drag = False
+        self._tail_base_drag = False
+        self._curve_drag = False
         self._resize_handle: str | None = None
         self._resize_start = QPointF()
         self._resize_bounds: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+        self._resize_anchor = QPointF()
+        self._resize_rotation = 0.0
+        self._snap_dragging = False
         self.sync_from_model()
 
     # -- modello → scena ------------------------------------------------
@@ -560,11 +743,15 @@ class BalloonItem(QGraphicsObject):
 
     def boundingRect(self) -> QRectF:
         b = self.balloon
-        pad = self.HANDLE_MM + 2.0
-        x0 = min(b.x, b.tail_x) - pad
-        y0 = min(b.y, b.tail_y) - pad
-        x1 = max(b.x + b.w, b.tail_x) + pad
-        y1 = max(b.y + b.h, b.tail_y) + pad
+        path_bounds = R.balloon_outline_path(b).boundingRect()
+        attach_x, attach_y = R.tail_attachment_point(b)
+        curve_x, curve_y = R.tail_control_point(b)
+        dot_radius = min(b.w, b.h) * 0.11 if b.kind in ("cloud", "dashed") else 0.0
+        pad = max(self.HANDLE_MM + 2.0, 9.0, dot_radius + 2.0)
+        x0 = min(path_bounds.left(), attach_x, curve_x, b.tail_x) - pad
+        y0 = min(path_bounds.top(), attach_y, curve_y, b.tail_y) - pad
+        x1 = max(path_bounds.right(), attach_x, curve_x, b.tail_x) + pad
+        y1 = max(path_bounds.bottom(), attach_y, curve_y, b.tail_y) + pad
         return QRectF(x0 - b.x, y0 - b.y, x1 - x0, y1 - y0)
 
     def outline_scene(self) -> QPainterPath:
@@ -579,6 +766,14 @@ class BalloonItem(QGraphicsObject):
         R.draw_balloon(painter, self.balloon)
         painter.restore()
 
+        if self.balloon.locked:
+            _paint_lock_indicator(
+                painter,
+                self.balloon.w,
+                self.balloon.h,
+                self.scene(),
+                self.balloon.rotation_deg,
+            )
         if self.isSelected() and not self.balloon.locked:
             self._paint_handles(painter)
 
@@ -613,6 +808,34 @@ class BalloonItem(QGraphicsObject):
         s = self.TAIL_MM
         return QRectF(c.x() - s, c.y() - s, 2 * s, 2 * s)
 
+    def tail_base_handle_center(self) -> QPointF:
+        """Centro della maniglia di attacco della coda, in coordinate locali."""
+        x, y = R.tail_attachment_point(self.balloon)
+        center = self.balloon.bounds().center
+        dx, dy = x - center[0], y - center[1]
+        length = math.hypot(dx, dy) or 1.0
+        offset = self._screen_mm(8.0)
+        return QPointF(
+            x - self.balloon.x + dx / length * offset,
+            y - self.balloon.y + dy / length * offset,
+        )
+
+    def tail_base_handle_rect(self) -> QRectF:
+        center = self.tail_base_handle_center()
+        size = self.TAIL_MM
+        return QRectF(center.x() - size, center.y() - size, 2 * size, 2 * size)
+
+    def curve_handle_center(self) -> QPointF:
+        """Centro della maniglia di curvatura in coordinate locali."""
+        b = self.balloon
+        mx, my = R.tail_control_point(b)
+        return QPointF(mx - b.x, my - b.y)
+
+    def curve_handle_rect(self) -> QRectF:
+        c = self.curve_handle_center()
+        s = self.CURVE_MM
+        return QRectF(c.x() - s, c.y() - s, 2 * s, 2 * s)
+
     def _screen_mm(self, mm: float) -> float:
         """Converte una misura a schermo (mm) in unità della scena."""
         zoom = 1.0
@@ -633,10 +856,19 @@ class BalloonItem(QGraphicsObject):
             pos = t.map(pos)
         tol = self._screen_mm(self.HANDLE_MM)  # area cliccabile costante a schermo
         if self.balloon.kind not in ("caption", "burst"):
-            if self.tail_handle_rect().contains(pos) or (
-                (pos - self.tail_handle_center()).manhattanLength() <= tol * 1.6
-            ):
-                return "tail"
+            tail_handles = (
+                ("tail_base", self.tail_base_handle_center(), self.tail_base_handle_rect()),
+                ("tail", self.tail_handle_center(), self.tail_handle_rect()),
+                ("curve", self.curve_handle_center(), self.curve_handle_rect()),
+            )
+            best_tail: str | None = None
+            best_tail_distance = float("inf")
+            for name, center, rect in tail_handles:
+                distance = (pos - center).manhattanLength()
+                if (rect.contains(pos) or distance <= tol * 1.6) and distance < best_tail_distance:
+                    best_tail, best_tail_distance = name, distance
+            if best_tail is not None:
+                return best_tail
         # si sceglie la maniglia più vicina: evita ambiguità fra angoli e lati
         best: str | None = None
         best_d = tol * 2.0
@@ -687,7 +919,25 @@ class BalloonItem(QGraphicsObject):
             painter.setPen(pen)
             painter.setBrush(brush)
             painter.drawRect(QRectF(x - half, y - half, 2 * half, 2 * half))
-        # maniglia della coda: cerchio rosso con croce (solo se il tipo prevede la coda)
+        # Maniglia di attacco sul contorno.
+        if b.kind not in ("caption", "burst"):
+            attach_x, attach_y = R.tail_attachment_point(b)
+            attach = QPointF(attach_x - b.x, attach_y - b.y)
+            base = self.tail_base_handle_center()
+            base_r = 5.5 * px_to_mm
+            painter.setPen(QPen(QColor("#7c3aed"), line * 1.4))
+            painter.setBrush(QColor("#f5f0ff"))
+            painter.drawLine(attach, base)
+            painter.drawEllipse(base, base_r, base_r)
+            painter.drawLine(
+                QPointF(base.x() - base_r * 0.6, base.y()),
+                QPointF(base.x() + base_r * 0.6, base.y()),
+            )
+            painter.drawLine(
+                QPointF(base.x(), base.y() - base_r * 0.6),
+                QPointF(base.x(), base.y() + base_r * 0.6),
+            )
+        # Maniglia della punta della coda.
         if b.kind not in ("caption", "burst"):
             c = self.tail_handle_center()
             painter.setPen(QPen(QColor("#d93a2b"), line * 1.4))
@@ -695,6 +945,13 @@ class BalloonItem(QGraphicsObject):
             painter.drawEllipse(c, tail_r, tail_r)
             painter.drawLine(QPointF(c.x() - tail_r * 0.6, c.y()), QPointF(c.x() + tail_r * 0.6, c.y()))
             painter.drawLine(QPointF(c.x(), c.y() - tail_r * 0.6), QPointF(c.x(), c.y() + tail_r * 0.6))
+            # maniglia di curvatura: cerchio verde con punto (solo se il tipo prevede la coda)
+            cc = self.curve_handle_center()
+            curve_r = 5.5 * px_to_mm
+            painter.setPen(QPen(QColor("#2ea043"), line * 1.4))
+            painter.setBrush(QColor("#f0fff4"))
+            painter.drawEllipse(cc, curve_r, curve_r)
+            painter.drawEllipse(cc, curve_r * 0.3, curve_r * 0.3)
         painter.restore()
 
     # -- interazione ----------------------------------------------------
@@ -709,7 +966,9 @@ class BalloonItem(QGraphicsObject):
             "s": Qt.SizeVerCursor,
             "e": Qt.SizeHorCursor,
             "w": Qt.SizeHorCursor,
+            "tail_base": Qt.CrossCursor,
             "tail": Qt.CrossCursor,
+            "curve": Qt.PointingHandCursor,
         }
         self.setCursor(cursors.get(handle, Qt.ArrowCursor) if handle else Qt.OpenHandCursor)
         super().hoverMoveEvent(event)
@@ -717,8 +976,22 @@ class BalloonItem(QGraphicsObject):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton and not self.balloon.locked:
             handle = self._handle_at(event.pos())
+            if handle == "tail_base":
+                self._tail_base_drag = True
+                if self.controller is not None:
+                    self.controller.begin_drag(self.balloon)
+                self.setSelected(True)
+                event.accept()
+                return
             if handle == "tail":
                 self._tail_drag = True
+                if self.controller is not None:
+                    self.controller.begin_drag(self.balloon)
+                self.setSelected(True)
+                event.accept()
+                return
+            if handle == "curve":
+                self._curve_drag = True
                 if self.controller is not None:
                     self.controller.begin_drag(self.balloon)
                 self.setSelected(True)
@@ -729,6 +1002,15 @@ class BalloonItem(QGraphicsObject):
                 self._resize_start = _scene_pos(event)
                 b = self.balloon
                 self._resize_bounds = (b.x, b.y, b.w, b.h)
+                self._resize_rotation = b.rotation_deg
+                _, _, w, h = self._resize_bounds
+                anchor_x = w if "w" in handle else 0.0 if "e" in handle else w / 2.0
+                anchor_y = h if "n" in handle else 0.0 if "s" in handle else h / 2.0
+                center = QPointF(w / 2.0, h / 2.0)
+                rotation = QTransform()
+                rotation.rotate(self._resize_rotation)
+                anchor_offset = center + rotation.map(QPointF(anchor_x, anchor_y) - center)
+                self._resize_anchor = QPointF(b.x, b.y) + anchor_offset
                 if self.controller is not None:
                     self.controller.begin_drag(self.balloon)
                 self.setSelected(True)
@@ -736,9 +1018,24 @@ class BalloonItem(QGraphicsObject):
                 return
         if self.controller is not None and not self.balloon.locked:
             self.controller.begin_drag(self.balloon)
+        self._snap_dragging = not self.balloon.locked
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
+        if self._tail_base_drag:
+            sp = _scene_pos(event)
+            if abs(self.balloon.rotation_deg) > 0.01:
+                c = self.balloon.bounds().center
+                t = QTransform()
+                t.translate(c[0], c[1])
+                t.rotate(-self.balloon.rotation_deg)
+                t.translate(-c[0], -c[1])
+                sp = t.map(sp)
+            self.balloon.tail_base_t = R.tail_attachment_parameter(self.balloon, (sp.x(), sp.y()))
+            self.prepareGeometryChange()
+            self.update()
+            event.accept()
+            return
         if self._tail_drag:
             sp = _scene_pos(event)
             if abs(self.balloon.rotation_deg) > 0.01:
@@ -749,6 +1046,30 @@ class BalloonItem(QGraphicsObject):
                 t.translate(-c[0], -c[1])
                 sp = t.map(sp)
             self.balloon.tail_x, self.balloon.tail_y = sp.x(), sp.y()
+            self.prepareGeometryChange()
+            self.update()
+            event.accept()
+            return
+        if self._curve_drag:
+            sp = _scene_pos(event)
+            if abs(self.balloon.rotation_deg) > 0.01:
+                c = self.balloon.bounds().center
+                t = QTransform()
+                t.translate(c[0], c[1])
+                t.rotate(-self.balloon.rotation_deg)
+                t.translate(-c[0], -c[1])
+                sp = t.map(sp)
+            b = self.balloon
+            bx, by = R.tail_attachment_point(b)
+            tx, ty = b.tail_x, b.tail_y
+            dx, dy = tx - bx, ty - by
+            length = math.hypot(dx, dy)
+            if length > 1e-9:
+                nx, ny = -dy / length, dx / length
+                relative_x, relative_y = sp.x() - bx, sp.y() - by
+                b.tail_curve_t = min(1.0, max(0.0, (relative_x * dx + relative_y * dy) / (length * length)))
+                lateral = relative_x * nx + relative_y * ny
+                b.tail_curve = lateral / (length * 0.175)
             self.prepareGeometryChange()
             self.update()
             event.accept()
@@ -771,28 +1092,37 @@ class BalloonItem(QGraphicsObject):
             self.update()
 
     def _resize(self, scene_pos: QPointF) -> None:
-        """Ridimensiona il fumetto trascinando una maniglia (delta dal punto iniziale)."""
+        """Ridimensiona mantenendo fermo il lato opposto e seguendo il mouse."""
         h = self._resize_handle
         if h is None:
             return
         x0, y0, w0, h0 = self._resize_bounds
-        dx = scene_pos.x() - self._resize_start.x()
-        dy = scene_pos.y() - self._resize_start.y()
+        scene_delta = scene_pos - self._resize_start
+        inverse_rotation = QTransform()
+        inverse_rotation.rotate(-self._resize_rotation)
+        local_delta = inverse_rotation.map(scene_delta)
+        dx, dy = local_delta.x(), local_delta.y()
         min_w, min_h = 8.0, 6.0
-        x, y, w, hh = x0, y0, w0, h0
+        w, hh = w0, h0
         if "w" in h:
-            x = min(x0 + dx, x0 + w0 - min_w)
-            w = w0 - (x - x0)
+            w = max(min_w, w0 - dx)
         if "e" in h:
             w = max(min_w, w0 + dx)
         if "n" in h:
-            y = min(y0 + dy, y0 + h0 - min_h)
-            hh = h0 - (y - y0)
+            hh = max(min_h, h0 - dy)
         if "s" in h:
             hh = max(min_h, h0 + dy)
         b = self.balloon
-        b.x, b.y, b.w, b.h = x, y, w, hh
         self.prepareGeometryChange()
+        center = QPointF(w / 2.0, hh / 2.0)
+        anchor_x = w if "w" in h else 0.0 if "e" in h else w / 2.0
+        anchor_y = hh if "n" in h else 0.0 if "s" in h else hh / 2.0
+        rotation = QTransform()
+        rotation.rotate(self._resize_rotation)
+        anchor_offset = center + rotation.map(QPointF(anchor_x, anchor_y) - center)
+        x = self._resize_anchor.x() - anchor_offset.x()
+        y = self._resize_anchor.y() - anchor_offset.y()
+        b.x, b.y, b.w, b.h = x, y, w, hh
         self.setPos(b.x, b.y)
         self.update()
 
@@ -805,14 +1135,19 @@ class BalloonItem(QGraphicsObject):
 
     def mouseReleaseEvent(self, event) -> None:
         was_tail = self._tail_drag
+        was_tail_base = self._tail_base_drag
+        was_curve = self._curve_drag
         was_resize = self._resize_handle is not None
         self._tail_drag = False
+        self._tail_base_drag = False
+        self._curve_drag = False
         self._resize_handle = None
-        if not (was_tail or was_resize):
+        if not (was_tail or was_tail_base or was_curve or was_resize):
             try:
                 super().mouseReleaseEvent(event)
             except TypeError:
                 pass
+            self._snap_dragging = False
             b = self.balloon
             old_x, old_y = b.x, b.y
             new_x, new_y = self.pos().x(), self.pos().y()
@@ -825,11 +1160,13 @@ class BalloonItem(QGraphicsObject):
         self.prepareGeometryChange()
         self.update()
         if self.controller is not None:
-            # in tutti i casi (spostamento, coda, ridimensionamento) il comando
+            # in tutti i casi (spostamento, coda, curvatura, ridimensionamento) il comando
             # di undo confronta lo stato salvato in ``begin_drag`` con quello attuale
             self.controller.end_drag(self.balloon)
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
+        if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
+            return self.scene().snap_item_position(self, value)
         return super().itemChange(change, value)
 
 
@@ -845,6 +1182,7 @@ class TextBoxItem(QGraphicsObject):
         super().__init__()
         self.box = box
         self.controller = controller
+        self._snap_dragging = False
         self.setFlags(
             QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemSendsGeometryChanges
         )
@@ -860,13 +1198,17 @@ class TextBoxItem(QGraphicsObject):
         if not b.locked:
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
-        apply_rotation(self, b.bounds(), b.rotation_deg)
+        self.setTransform(QTransform())
         self.update()
 
     def boundingRect(self) -> QRectF:
         b = self.box
         pad = 2.0
-        return QRectF(-pad, -pad, b.w + 2 * pad, b.h + 2 * pad)
+        bounds = R.textbox_text_bounds(b)
+        rect = QRectF(bounds.x - b.x, bounds.y - b.y, bounds.w, bounds.h)
+        if b.locked:
+            rect = rect.united(QRectF(0.0, 0.0, b.w, b.h))
+        return rect.adjusted(-pad, -pad, pad, pad)
 
     def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
         painter.save()
@@ -874,10 +1216,31 @@ class TextBoxItem(QGraphicsObject):
         painter.translate(-self.pos())
         R.draw_textbox(painter, self.box)
         painter.restore()
+        if self.isSelected():
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            pen = QPen(QColor("#1688ff"))
+            pen.setWidthF(0.35)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            bounds = R.textbox_text_bounds(self.box)
+            painter.drawRect(
+                QRectF(
+                    bounds.x - self.pos().x(),
+                    bounds.y - self.pos().y(),
+                    bounds.w,
+                    bounds.h,
+                )
+            )
+            painter.restore()
+        if self.box.locked:
+            _paint_lock_indicator(painter, self.box.w, self.box.h, self.scene())
 
     def mousePressEvent(self, event) -> None:
         if self.controller is not None and not self.box.locked:
             self.controller.begin_drag(self.box)
+        self._snap_dragging = not self.box.locked
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
@@ -889,6 +1252,7 @@ class TextBoxItem(QGraphicsObject):
 
     def mouseReleaseEvent(self, event) -> None:
         super().mouseReleaseEvent(event)
+        self._snap_dragging = False
         b = self.box
         b.x, b.y = self.pos().x(), self.pos().y()
         self.update()
@@ -896,6 +1260,8 @@ class TextBoxItem(QGraphicsObject):
             self.controller.end_drag(b)
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
+        if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
+            return self.scene().snap_item_position(self, value)
         return super().itemChange(change, value)
 
 
@@ -911,9 +1277,11 @@ class TitleItem(QGraphicsObject):
         super().__init__()
         self.title = title
         self.controller = controller
+        self._snap_dragging = False
         self.setFlags(
             QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemSendsGeometryChanges
         )
+        self.setAcceptHoverEvents(True)
         self.sync_from_model()
 
     def sync_from_model(self) -> None:
@@ -945,10 +1313,29 @@ class TitleItem(QGraphicsObject):
         painter.translate(-self.pos())
         R.draw_title(painter, self.title)
         painter.restore()
+        if self.isSelected():
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            pen = QPen(QColor("#1688ff"))
+            pen.setWidthF(0.35)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(QRectF(0.0, 0.0, self.title.w, self.title.h))
+            painter.restore()
+        if self.title.locked:
+            _paint_lock_indicator(
+                painter,
+                self.title.w,
+                self.title.h,
+                self.scene(),
+                self.title.rotation_deg,
+            )
 
     def mousePressEvent(self, event) -> None:
         if self.controller is not None and not self.title.locked:
             self.controller.begin_drag(self.title)
+        self._snap_dragging = not self.title.locked
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
@@ -960,6 +1347,7 @@ class TitleItem(QGraphicsObject):
 
     def mouseReleaseEvent(self, event) -> None:
         super().mouseReleaseEvent(event)
+        self._snap_dragging = False
         t = self.title
         t.x, t.y = self.pos().x(), self.pos().y()
         self.update()
@@ -967,4 +1355,6 @@ class TitleItem(QGraphicsObject):
             self.controller.end_drag(t)
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
+        if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
+            return self.scene().snap_item_position(self, value)
         return super().itemChange(change, value)

@@ -9,7 +9,7 @@ le guide (bleed, area di sicurezza, margini, griglia) sono disegnate nel
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene
 
 from models.document import Balloon, ComicDocument, Page, Panel, TextBox
@@ -20,8 +20,24 @@ TEMPLATE_COLORS = {
     "bleed": QColor(220, 40, 40, 140),
     "safe": QColor(40, 120, 220, 140),
     "margin": QColor(120, 120, 120, 110),
-    "grid": QColor(0, 0, 0, 22),
+    "grid": QColor(0, 0, 0, 48),
 }
+
+PAGE_DIMENSION_GAP_MM = 8.0
+PAGE_DIMENSION_LABEL_EXTENT_MM = 8.0
+PAGE_DIMENSION_FONT_SIZE_PT = 4.5
+
+
+def _page_dimension_label_layout(width: float, height: float) -> tuple[QRectF, QRectF, QPointF]:
+    """Rettangoli delle quote e origine della quota verticale in coordinate scena."""
+    gap = PAGE_DIMENSION_GAP_MM
+    width_rect = QRectF(0, height + gap, width, PAGE_DIMENSION_LABEL_EXTENT_MM)
+    height_anchor = QPointF(width + gap, height)
+    height_transform = QTransform()
+    height_transform.translate(height_anchor.x(), height_anchor.y())
+    height_transform.rotate(-90)
+    height_rect = height_transform.mapRect(QRectF(0, 0, height, PAGE_DIMENSION_LABEL_EXTENT_MM))
+    return width_rect, height_rect, height_anchor
 
 
 class GuidesItem(QGraphicsItem):
@@ -90,7 +106,7 @@ class PageScene(QGraphicsScene):
         self.grid_mm = 5.0
         self.snap_enabled = True
         self.dark_outside = True
-        self.setBackgroundBrush(QBrush(QColor("#3a3d42")))
+        self.setBackgroundBrush(QBrush(QColor("#2a2d32")))
 
     # ------------------------------------------------------------------ pagina
     def set_page(self, doc: ComicDocument, page: Page) -> None:
@@ -109,7 +125,11 @@ class PageScene(QGraphicsScene):
         w, h = page.settings.size()
         bleed = page.settings.bleed_mm
         # margine attorno al foglio sufficiente per bleed + segni di taglio
-        margin = bleed + max(4.0, page.settings.margin_mm) + 2.0
+        margin = (
+            bleed
+            + max(PAGE_DIMENSION_GAP_MM + PAGE_DIMENSION_LABEL_EXTENT_MM, page.settings.margin_mm)
+            + 2.0
+        )
         self.setSceneRect(QRectF(-margin, -margin, w + 2 * margin, h + 2 * margin))
         if hasattr(self, "_guides_item"):
             self._guides_item.sync_bounds()
@@ -191,7 +211,7 @@ class PageScene(QGraphicsScene):
 
         # ombra/ritaglio: annerisce fuori dal bleed
         if self.dark_outside:
-            outside = QColor(0, 0, 0, 60)
+            outside = QColor(0, 0, 0, 40)
             painter.setBrush(outside)
             frame = QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed)
             painter.drawRect(QRectF(rect.left(), rect.top(), frame.left() - rect.left(), rect.height()))
@@ -249,20 +269,30 @@ class PageScene(QGraphicsScene):
                 painter.drawLine(QPointF(-bleed, value), QPointF(w + bleed, value))
 
         # linee di rifilo
-        pen = QPen(TEMPLATE_COLORS["trim"])
-        pen.setWidthF(0.2)
-        pen.setStyle(Qt.SolidLine)
+        pen = QPen(QColor(255, 255, 255, 200))
+        pen.setWidthF(0.8)
+        pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
         painter.drawRect(QRectF(0, 0, w, h))
 
-        # etichette delle guide
-        painter.setPen(QPen(QColor(90, 90, 90), 0.15))
+        # etichette dimensioni pagina sui bordi
+        painter.setPen(QColor(180, 180, 180))
         font = QFont()
+        font.setPointSizeF(PAGE_DIMENSION_FONT_SIZE_PT)
+        font.setBold(True)
         painter.setFont(font)
+
+        # larghezza in basso
+        width_text = f"{w:.1f} mm"
+        width_rect, _height_rect, height_anchor = _page_dimension_label_layout(w, h)
+        painter.drawText(width_rect, Qt.AlignCenter, width_text)
+
+        # altezza a destra
+        height_text = f"{h:.1f} mm"
         painter.save()
-        painter.translate(-bleed - 1.2, -bleed - 1.2)
-        painter.setPen(QColor(60, 60, 60))
-        painter.drawText(QRectF(0, -8, 80, 6), Qt.AlignLeft, f"{w:.1f} × {h:.1f} mm  bleed {bleed:.1f} mm")
+        painter.translate(height_anchor)
+        painter.rotate(-90)
+        painter.drawText(QRectF(0, 0, h, PAGE_DIMENSION_LABEL_EXTENT_MM), Qt.AlignCenter, height_text)
         painter.restore()
 
     # ------------------------------------------------------------------ guide
@@ -317,11 +347,12 @@ class PageScene(QGraphicsScene):
         w, h = self.page.settings.size()
         limit = w if kind == "v" else h
         value = max(0.0, min(limit, value))
-        # snap morbido ai margini del rifilo e alle guide esistenti
-        for candidate in (0.0, limit):
-            if abs(value - candidate) < 0.8:
-                value = candidate
         target = self.guides_x if kind == "v" else self.guides_y
+        if self.snap_enabled:
+            candidates = [0.0, limit, *(coordinate for i, coordinate in enumerate(target) if i != index)]
+            nearest = min(candidates, key=lambda coordinate: abs(value - coordinate))
+            if abs(value - nearest) < self.GUIDE_TOL_MM:
+                value = nearest
         target[index] = round(value, 2)
         self._sync_guides_item()
 
@@ -356,7 +387,7 @@ class PageScene(QGraphicsScene):
 
     # ------------------------------------------------------------------ snap
     def snap_point(self, point: QPointF, exclude=None, axes: tuple[str, ...] = ("x", "y")) -> QPointF:
-        """Aggancia un punto alla griglia o ai bordi/guide più vicini.
+        """Aggancia un punto a guide, bordi, oggetti o griglia più vicini.
 
         Args:
             point: posizione del cursore in mm.
@@ -368,35 +399,72 @@ class PageScene(QGraphicsScene):
             return point
         threshold = 1.6  # mm
         best = QPointF(point)
-        best_d = threshold
+        candidates_x, candidates_y = self._snap_candidates(exclude)
+        if self.show_grid and self.grid_mm > 0:
+            candidates_x.append(round(point.x() / self.grid_mm) * self.grid_mm)
+            candidates_y.append(round(point.y() / self.grid_mm) * self.grid_mm)
+        if "x" in axes:
+            nearest_x = min(candidates_x, key=lambda candidate: abs(point.x() - candidate))
+            if abs(point.x() - nearest_x) < threshold:
+                best.setX(nearest_x)
+        if "y" in axes:
+            nearest_y = min(candidates_y, key=lambda candidate: abs(point.y() - candidate))
+            if abs(point.y() - nearest_y) < threshold:
+                best.setY(nearest_y)
+        return best
+
+    def snap_item_position(self, item: QGraphicsItem, position: QPointF) -> QPointF:
+        """Aggancia spigoli e centro dell'elemento mentre viene trascinato."""
+        if not self.snap_enabled or self.page is None:
+            return position
+        threshold = 1.6
+        element = next(
+            (getattr(item, name) for name in ("panel", "balloon", "box", "title") if hasattr(item, name)),
+            None,
+        )
+        if isinstance(element, Panel):
+            model_bounds = element.bounds()
+            width, height = model_bounds.w, model_bounds.h
+        else:
+            width = float(getattr(element, "w", 0.0))
+            height = float(getattr(element, "h", 0.0))
+        bounds = item.mapToScene(QRectF(0.0, 0.0, width, height)).boundingRect()
+        delta = position - item.pos()
+        anchors_x = (bounds.left() + delta.x(), bounds.center().x() + delta.x(), bounds.right() + delta.x())
+        anchors_y = (bounds.top() + delta.y(), bounds.center().y() + delta.y(), bounds.bottom() + delta.y())
+        candidates_x, candidates_y = self._snap_candidates(item)
+        if self.show_grid and self.grid_mm > 0:
+            candidates_x.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_x)
+            candidates_y.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_y)
+        correction_x = self._nearest_snap_correction(anchors_x, candidates_x, threshold)
+        correction_y = self._nearest_snap_correction(anchors_y, candidates_y, threshold)
+        return QPointF(position.x() + correction_x, position.y() + correction_y)
+
+    @staticmethod
+    def _nearest_snap_correction(anchors: tuple[float, ...], candidates: list[float], threshold: float) -> float:
+        corrections = (candidate - anchor for anchor in anchors for candidate in candidates)
+        nearest = min(corrections, key=abs, default=0.0)
+        return nearest if abs(nearest) < threshold else 0.0
+
+    def _snap_candidates(self, exclude=None) -> tuple[list[float], list[float]]:
+        """Coordinate di guide e bordi che possono ricevere l'aggancio."""
+        if self.page is None:
+            return [], []
         candidates_x = [0.0, self.page.settings.size()[0]]
         candidates_y = [0.0, self.page.settings.size()[1]]
         safe = self.page.settings.safe_rect()
         candidates_x += [safe.x, safe.right]
         candidates_y += [safe.y, safe.bottom]
-        for item in self.items():
-            if item is exclude or not isinstance(item, QGraphicsItem):
+        if self.show_guides:
+            candidates_x.extend(self.guides_x)
+            candidates_y.extend(self.guides_y)
+        for item in self.items_by_id.values():
+            if item is exclude or not item.isVisible():
                 continue
-            if getattr(item, "panel", None) is not None or getattr(item, "box", None) is not None:
-                r = item.sceneBoundingRect()
-                candidates_x += [r.left(), r.right()]
-                candidates_y += [r.top(), r.bottom()]
-        if "x" in axes:
-            for cx in candidates_x:
-                d = abs(point.x() - cx)
-                if d < best_d:
-                    best_d = d
-                    best.setX(cx)
-        if "y" in axes:
-            for cy in candidates_y:
-                d = abs(point.y() - cy)
-                if d < best_d:
-                    best_d = d
-                    best.setY(cy)
-        if best_d >= threshold and self.show_grid:
-            best.setX(round(point.x() / self.grid_mm) * self.grid_mm)
-            best.setY(round(point.y() / self.grid_mm) * self.grid_mm)
-        return best
+            r = item.sceneBoundingRect()
+            candidates_x += [r.left(), r.right()]
+            candidates_y += [r.top(), r.bottom()]
+        return candidates_x, candidates_y
 
     # ------------------------------------------------------------------ foto
     def update_panel_photo(self, panel: Panel, pixmap: QPixmap | None) -> None:

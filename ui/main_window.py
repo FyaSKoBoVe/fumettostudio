@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
             self.toggle_guide_mode,
             "G",
             checkable=True,
-            tip="Clic sul foglio per creare una guida verticale; trascina una guida fuori dal foglio per eliminarla",
+            tip="Clic sul foglio, scegli l'orientamento e trascina per posizionare la guida",
         )
         self.act_clear_guides = self._act("Elimina tutte le guide", self.clear_guides, "Ctrl+Shift+G")
         self.act_select_all = self._act("Seleziona tutto", self.select_all, "Ctrl+A")
@@ -633,10 +633,10 @@ class MainWindow(QMainWindow):
             self._status(f"Template applicato: {tpl.name}")
 
     def toggle_guide_mode(self, active: bool) -> None:
-        """Modalità "aggiungi guida": clic sul foglio crea una guida trascinabile."""
+        """Modalità guida: ogni clic chiede l'orientamento da inserire."""
         self.view.set_guide_mode(active)
         self._status(
-            "Modalità guida attiva: clic sul foglio per aggiungere una guida."
+            "Modalità guida attiva: clic sul foglio e scegli l'orientamento."
             if active
             else "Modalità guida disattivata."
         )
@@ -733,6 +733,10 @@ class MainWindow(QMainWindow):
 
     def _on_selection(self, element) -> None:
         self.properties.show_element(element)
+        if isinstance(element, Panel) and element.photo is not None:
+            dock_props = self.findChild(QDockWidget, "dock_props")
+            if dock_props is not None:
+                dock_props.raise_()
         self._update_actions()
         self._update_font_toolbar()
         if element is not None:
@@ -774,8 +778,6 @@ class MainWindow(QMainWindow):
         )
         self.controller.add_element(b, "Aggiungi fumetto")
         self.controller.select(b)
-        # apri subito l'editor del testo
-        self.controller.edit_text(b)
 
     def add_text(self) -> None:
         cx, cy = self._content_center()
@@ -927,7 +929,7 @@ class MainWindow(QMainWindow):
         if not has_text or target is None:
             return
 
-        font_fam = getattr(target, "font_family", "Liberation Sans")
+        font_fam = getattr(target, "font_family", "Bubble Sans")
         font_sz = float(getattr(target, "font_size_pt", 11.0))
         bold = bool(getattr(target, "bold", False))
         italic = bool(getattr(target, "italic", False))

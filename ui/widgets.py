@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QColorDialog,
@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QSlider,
+    QStyle,
+    QStyleOptionSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -56,6 +58,82 @@ class ColorButton(QPushButton):
             self.set_color(dlg.currentColor().name(), emit=True)
 
 
+class _DraggableSlider(QSlider):
+    """Slider che permette di iniziare il trascinamento anche dalla barra."""
+
+    def __init__(self, orientation: Qt.Orientation, parent=None) -> None:
+        super().__init__(orientation, parent)
+        self._dragging = False
+        self._drag_offset = QPoint()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            option = QStyleOptionSlider()
+            self.initStyleOption(option)
+            hit = self.style().hitTestComplexControl(
+                QStyle.CC_Slider,
+                option,
+                event.position().toPoint(),
+                self,
+            )
+            handle = self.style().subControlRect(
+                QStyle.CC_Slider,
+                option,
+                QStyle.SC_SliderHandle,
+                self,
+            )
+            point = event.position().toPoint()
+            self._drag_offset = point - handle.center() if hit == QStyle.SC_SliderHandle else QPoint()
+            self._dragging = True
+            self.setSliderDown(True)
+            self._set_value_from_position(point)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._dragging:
+            self._set_value_from_position(event.position().toPoint())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self._dragging:
+            self._set_value_from_position(event.position().toPoint())
+            self._dragging = False
+            self.setSliderDown(False)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def _set_value_from_position(self, point) -> None:
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        point -= self._drag_offset
+        groove = self.style().subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderGroove, self)
+        handle = self.style().subControlRect(QStyle.CC_Slider, option, QStyle.SC_SliderHandle, self)
+        if self.orientation() == Qt.Horizontal:
+            span = groove.width() - handle.width()
+            minimum = groove.x() + handle.width() / 2
+            coordinate = min(max(point.x(), minimum), minimum + span)
+        else:
+            span = groove.height() - handle.height()
+            minimum = groove.y() + handle.height() / 2
+            coordinate = min(max(point.y(), minimum), minimum + span)
+        if span <= 0:
+            return
+        position = coordinate - minimum
+        value = QStyle.sliderValueFromPosition(
+            self.minimum(),
+            self.maximum(),
+            round(position),
+            span,
+            option.upsideDown,
+        )
+        self.setSliderPosition(value)
+
+
 class SliderRow(QWidget):
     """Cursore orizzontale con etichetta e valore numerico."""
 
@@ -91,7 +169,7 @@ class SliderRow(QWidget):
         head.addWidget(self.label)
         head.addStretch(1)
         head.addWidget(self.spin)
-        self.slider = QSlider(Qt.Horizontal)
+        self.slider = _DraggableSlider(Qt.Horizontal)
         self.slider.setRange(int(minimum * self._scale), int(maximum * self._scale))
         self.slider.setValue(int(value * self._scale))
         lay.addLayout(head)

@@ -282,7 +282,7 @@ def _font_for(cap, pdf_canvas=None) -> tuple[str, str]:
         name = _register_ttf(pdf_canvas, path, f"{cap.font_family}-{style}")
         if name:
             return name, str(path)
-    return base, ""
+    return base or "Helvetica", ""
 
 
 def _draw_panel_vectors(canvas, panel, offset_mm: float, page_h_pt: float) -> None:
@@ -322,7 +322,10 @@ def _draw_panel_vectors(canvas, panel, offset_mm: float, page_h_pt: float) -> No
         font_name, _font_path = _font_for(cap, canvas)
         canvas.setFont(font_name, size)
         text = cap.text.upper() if cap.uppercase else cap.text
-        max_w = w - 2 * cap.padding_mm * PT_PER_MM
+        text_rect = R.caption_text_rect(panel)
+        text_x = (text_rect.x + offset_mm) * PT_PER_MM
+        text_bottom = page_h_pt - (text_rect.y + text_rect.h + offset_mm) * PT_PER_MM
+        max_w = text_rect.w * PT_PER_MM
         words = text.split()
         lines: list[str] = []
         cur = ""
@@ -335,11 +338,11 @@ def _draw_panel_vectors(canvas, panel, offset_mm: float, page_h_pt: float) -> No
                 cur = word
         if cur:
             lines.append(cur)
-        ty = y0 + h - cap.padding_mm * PT_PER_MM - size * 0.85
+        ty = text_bottom + text_rect.h * PT_PER_MM - size * 0.85
         for line in lines:
-            if ty < y0:
+            if ty < text_bottom:
                 break
-            canvas.drawString(x0 + cap.padding_mm * PT_PER_MM, ty, line)
+            canvas.drawString(text_x, ty, line)
             ty -= size * 1.18
 
 

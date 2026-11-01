@@ -26,7 +26,7 @@ from models.document import (
 )
 from ui import photo_pipeline as pp
 from ui.canvas import EditorView, PhotoPreviewManager
-from ui.items import PanelItem
+from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem
 from ui.scene import PageScene
 from ui.undo import AddElementCommand, EditorCommand, RemoveElementCommand, restore, snapshot
 from ui.workers import EffectRunner
@@ -147,13 +147,23 @@ class EditorController(QObject):
         element = None
         if items:
             item = items[0]
-            element = (
-                getattr(item, "panel", None)
-                or getattr(item, "balloon", None)
-                or getattr(item, "box", None)
-                or getattr(item, "title", None)
-            )
+            # Usa accesso diretto per evitare di ottenere metodi Qt invece di attributi
+            try:
+                if hasattr(item, "panel") and not callable(item.panel):
+                    element = item.panel
+                elif hasattr(item, "balloon") and not callable(item.balloon):
+                    element = item.balloon
+                elif hasattr(item, "box") and not callable(item.box):
+                    element = item.box
+                elif hasattr(item, "title") and not callable(item.title):
+                    element = item.title
+            except Exception:
+                element = None
         self.selection = element
+        if self.crop_mode:
+            for item in self.scene.items_by_id.values():
+                if isinstance(item, PanelItem):
+                    item.set_crop_mode(item.panel is element)
         self.selection_changed.emit(element)
 
     def select(self, element) -> None:
@@ -164,6 +174,8 @@ class EditorController(QObject):
             item.setSelected(True)
             self.view and self.view.ensureVisible(item)
             self._on_selection_changed()
+            # Forza l'aggiornamento del pannello proprietà
+            self.selection_changed.emit(element)
 
     # ------------------------------------------------------------ drag (undo)
     def begin_crop(self, panel: Panel) -> None:
@@ -226,6 +238,34 @@ class EditorController(QObject):
 
     def set_property(self, element, attr: str, value, text: str = "Modifica proprietà", merge: bool = False) -> None:
         """Cambia una proprietà con undo (e merge per gli slider)."""
+        if isinstance(element, PhotoState):
+            panel = next((p for p in self.page.panels if p.photo is element), None)
+            if panel is not None:
+                old_value = getattr(element, attr)
+                if old_value == value:
+                    return
+
+                def apply_photo_property(state: dict) -> None:
+                    photo = panel.photo
+                    if photo is None:
+                        return
+                    setattr(photo, attr, state[attr])
+                    self.refresh()
+                    if self.preview is not None:
+                        self.preview.invalidate(panel, immediate=True)
+
+                merge_key = f"{panel.id}:photo:{attr}" if merge else None
+                self.undo.push(
+                    EditorCommand(
+                        text,
+                        apply_photo_property,
+                        {attr: old_value},
+                        {attr: value},
+                        merge_key,
+                    )
+                )
+                return
+
         old = snapshot(element)
         setattr(element, attr, value)
         new = snapshot(element)
@@ -233,7 +273,9 @@ class EditorController(QObject):
             return
         merge_key = f"{id(element)}:{attr}" if merge else None
         self._push_state(text, element, old, new, merge_key)
-        self.refresh()
+        # Non fare refresh durante il merge per non interrompere il trascinamento dello slider
+        if not merge:
+            self.refresh()
         if isinstance(element, Panel) and attr in ("border_pt", "border_style", "border_color", "corner_radius_mm"):
             return
         if isinstance(element, Panel) and element.photo is not None and self.preview is not None:
@@ -453,6 +495,8 @@ class EditorController(QObject):
         self.layers_changed.emit()
         if select:
             self.select(element)
+            # Forza l'aggiornamento del pannello proprietà
+            self.selection_changed.emit(element)
 
     def delete_selection(self) -> None:
         """Cancella l'elemento selezionato (non il titolo)."""
@@ -504,6 +548,30 @@ class EditorController(QObject):
         self._push_state("Manda in fondo", element, old, new)
         self.refresh()
 
+    def move_behind(self, element) -> None:
+        """Sposta l'elemento dietro quello precedente nel suo livello."""
+        coll = self._collection_for(element)
+        if not coll:
+            return
+        ordered = sorted(coll, key=lambda candidate: getattr(candidate, "z", 0.0))
+        index = next((i for i, candidate in enumerate(ordered) if candidate is element), None)
+        if index is None or index == 0:
+            return
+
+        current_z = getattr(element, "z", 0.0)
+        previous_z = getattr(ordered[index - 1], "z", 0.0)
+        if previous_z < current_z:
+            new_z = (previous_z + current_z) / 2.0
+        else:
+            lower_z = [getattr(candidate, "z", 0.0) for candidate in ordered[: index - 1]]
+            nearest_lower = max((z for z in lower_z if z < current_z), default=current_z - 2.0)
+            new_z = (nearest_lower + current_z) / 2.0
+
+        old = snapshot(element)
+        element.z = new_z
+        self._push_state("Sposta dietro", element, old, snapshot(element))
+        self.refresh()
+
     def toggle_lock(self, element) -> None:
         old = snapshot(element)
         element.locked = not getattr(element, "locked", False)
@@ -546,6 +614,8 @@ class EditorController(QObject):
         self._push_state("Modifica testo", element, old, new)
         self._apply_caption_text(element)
         self.refresh()
+        # Emetti selection_changed per aggiornare il pannello proprietà
+        self.selection_changed.emit(self.selection)
 
     def _apply_caption_text(self, element) -> None:
         cap = getattr(element, "caption", None)
@@ -594,6 +664,7 @@ class EditorController(QObject):
         self._push_state("Inserisci foto", panel, old, new)
         self._apply_state_photo(panel, photo)
         self.refresh()
+        self.select(panel)
         if self.preview is not None:
             self.preview.request(panel)
         dpi_eff, ok = pp.check_photo_resolution(photo, panel, self.doc.export.dpi)
@@ -618,11 +689,9 @@ class EditorController(QObject):
             self.status_message.emit("Seleziona una vignetta per attivare le maniglie di ridimensionamento.")
             return
         self.crop_mode = bool(active)
-        # tutte le vignette visibili ricevono la modalità: così anche il
-        # ridimensionamento di gruppo (selezione multipla) funziona con le maniglie
-        for item in self.scene.items():
-            if hasattr(item, "set_crop_mode") and isinstance(getattr(item, "panel", None), Panel):
-                item.set_crop_mode(self.crop_mode)
+        for item in self.scene.items_by_id.values():
+            if isinstance(item, PanelItem):
+                item.set_crop_mode(self.crop_mode and item.panel is el)
         self.status_message.emit(
             "Ritaglio attivo: trascina i lati per ridimensionare, trascina la foto per spostarla, Invio per uscire."
             if self.crop_mode
@@ -636,13 +705,16 @@ class EditorController(QObject):
         """Converte la vignetta in poligono (per poi spostarne i vertici con R)."""
         if panel.shape == "polygon":
             return
-        from core.geometry import rect_to_polygon
+        try:
+            from core.geometry import rect_to_polygon
 
-        old = _pack_panel(panel)
-        panel.set_outline(rect_to_polygon(panel.bounds()))
-        self._push_state("Vignetta poligonale", panel, old, _pack_panel(panel))
-        self.refresh()
-        self.set_crop_mode(True)
+            old = _pack_panel(panel)
+            panel.set_outline(rect_to_polygon(panel.bounds()))
+            self._push_state("Vignetta poligonale", panel, old, _pack_panel(panel))
+            self.refresh()
+            self.set_crop_mode(True)
+        except Exception as e:
+            self.status_message.emit(f"Errore nella conversione a poligono: {e}")
 
     def set_panel_skew(self, panel: Panel, top_mm: float, bottom_mm: float) -> None:
         """Inclina i lati della vignetta (parallelogramma) con undo."""
@@ -652,6 +724,15 @@ class EditorController(QObject):
         panel.skew_top_mm = top_mm
         panel.skew_bottom_mm = bottom_mm
         self._push_state("Inclina vignetta", panel, old, _pack_panel(panel))
+        self.refresh()
+
+    def panel_to_rect(self, panel: Panel) -> None:
+        """Converte una vignetta poligonale in rettangolo usando il bounding box corrente."""
+        if panel.shape != "polygon":
+            return
+        old = _pack_panel(panel)
+        panel.to_rect()
+        self._push_state("Vignetta rettangolare", panel, old, _pack_panel(panel))
         self.refresh()
 
     def add_vertex(self, panel: Panel, x_mm: float, y_mm: float) -> None:
@@ -778,28 +859,34 @@ class EditorController(QObject):
     def populate_context_menu(self, menu: QMenu, item) -> None:
         """Voci del menu contestuale del canvas."""
         if item is not None:
-            element = (
-                getattr(item, "panel", None)
-                or getattr(item, "balloon", None)
-                or getattr(item, "box", None)
-                or getattr(item, "title", None)
-            )
+            if isinstance(item, PanelItem):
+                element = item.panel
+            elif isinstance(item, BalloonItem):
+                element = item.balloon
+            elif isinstance(item, TextBoxItem):
+                element = item.box
+            elif isinstance(item, TitleItem):
+                element = item.title
+            else:
+                element = None
             if element is not None:
                 self.select(element)
-            if isinstance(item, PanelItem):
+            if isinstance(item, PanelItem) and element is not None:
                 menu.addAction("Scegli foto…", lambda: self.choose_photo_for(item.panel))
                 if item.panel.photo is not None:
                     menu.addAction("Rimuovi foto", lambda: self.remove_photo(item.panel))
                 menu.addSeparator()
-            menu.addAction("Modifica testo…", lambda: self.edit_text(element))
-            menu.addAction("Duplica", self.duplicate_selection)
-            menu.addAction("Porta in primo piano", lambda: self.bring_to_front(element))
-            menu.addAction("Manda in fondo", lambda: self.send_to_back(element))
-            lock_text = "Sblocca" if getattr(element, "locked", False) else "Blocca"
-            menu.addAction(lock_text, lambda: self.toggle_lock(element))
-            if not hasattr(element, "caption") and not hasattr(element, "enabled"):
-                menu.addAction("Elimina", self.delete_selection)
-            menu.addSeparator()
+            if element is not None:
+                menu.addAction("Duplica", self.duplicate_selection)
+                if self._collection_for(element):
+                    menu.addAction("Porta in primo piano", lambda: self.bring_to_front(element))
+                    menu.addAction("Sposta dietro", lambda: self.move_behind(element))
+                    menu.addAction("Sposta sul fondo", lambda: self.send_to_back(element))
+                lock_text = "Sblocca posizione" if getattr(element, "locked", False) else "Blocca in posizione"
+                menu.addAction(lock_text, lambda: self.toggle_lock(element))
+                if not hasattr(element, "caption") and not hasattr(element, "enabled"):
+                    menu.addAction("Elimina", self.delete_selection)
+                menu.addSeparator()
         menu.addAction("Applica template 2×2", lambda: self.apply_template("2x2"))
         menu.addAction("Applica template splash", lambda: self.apply_template("splash"))
 

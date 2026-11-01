@@ -18,6 +18,47 @@ from core.templates import TemplateLibrary, apply_template_to_page, template_fro
 from models.document import ComicDocument, Page, Panel, PhotoState
 
 
+class _FakeGuidePress:
+    def __init__(self, position) -> None:
+        self._position = position
+
+    def pos(self):
+        return self._position
+
+    def button(self):
+        from PySide6.QtCore import Qt
+
+        return Qt.LeftButton
+
+    def modifiers(self):
+        from PySide6.QtCore import Qt
+
+        return Qt.NoModifier
+
+    def accept(self) -> None:
+        pass
+
+
+class _FakePanelMouse:
+    def __init__(self, local, scene) -> None:
+        self._local = local
+        self._scene = scene
+
+    def pos(self):
+        return self._local
+
+    def scenePos(self):
+        return self._scene
+
+    def button(self):
+        from PySide6.QtCore import Qt
+
+        return Qt.LeftButton
+
+    def accept(self) -> None:
+        pass
+
+
 class TestTemplates(unittest.TestCase):
     """Template personalizzati: salvataggio, normalizzazione, riuso su formati diversi."""
 
@@ -122,6 +163,101 @@ class TestGuides(unittest.TestCase):
         scene.add_guide("v", 9999)
         self.assertLessEqual(scene.guides_x[0], scene.page.settings.size()[0])
 
+    def test_snap_alle_guide_personalizzate_e_rispetto_assi(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.add_guide("v", 100)
+        scene.add_guide("o", 120)
+
+        snapped = scene.snap_point(QPointF(99.2, 119.3))
+        self.assertAlmostEqual(snapped.x(), 100)
+        self.assertAlmostEqual(snapped.y(), 120)
+
+        x_only = scene.snap_point(QPointF(99.2, 119.3), axes=("x",))
+        self.assertAlmostEqual(x_only.x(), 100)
+        self.assertAlmostEqual(x_only.y(), 119.3)
+
+        scene.set_guides_visible(False)
+        hidden = scene.snap_point(QPointF(99.2, 119.3))
+        self.assertAlmostEqual(hidden.x(), 99.2)
+        self.assertAlmostEqual(hidden.y(), 119.3)
+
+    def test_snap_griglia_rispetta_gli_assi_richiesti(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.show_grid = True
+        scene.grid_mm = 5.0
+        snapped = scene.snap_point(QPointF(14.2, 17.2), axes=("x",))
+
+        self.assertAlmostEqual(snapped.x(), 15)
+        self.assertAlmostEqual(snapped.y(), 17.2)
+
+    def test_snap_oggetti_alla_guida_durante_trascinamento(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.add_guide("v", 100)
+        panel = Panel(x=20, y=30, w=40, h=30)
+        item = scene.add_panel_item(panel)
+        item._snap_dragging = True
+        item.setPos(QPointF(99.2, 45))
+
+        self.assertAlmostEqual(item.pos().x(), 100)
+        self.assertAlmostEqual(item.pos().y(), 45)
+        item._snap_dragging = False
+
+    def test_snap_ridimensionamento_lato_sullasse_trascinato(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.add_guide("v", 100)
+        panel = Panel(x=20, y=30, w=40, h=30)
+        item = scene.add_panel_item(panel)
+        item._resize_edge("right", QPointF(99.2, 45), QPointF(60, 45))
+
+        self.assertAlmostEqual(panel.w, 80)
+
+    def test_inserimento_guida_chiede_orientamento(self) -> None:
+        from unittest.mock import patch
+        from PySide6.QtCore import QPointF
+        from ui.canvas import EditorView
+
+        for label, expected_kind in (("Verticale", "v"), ("Orizzontale", "o")):
+            with self.subTest(orientation=label):
+                scene = self._scene()
+                view = EditorView(scene)
+                view.set_guide_mode(True)
+                scene_pos = QPointF(120, 140)
+                click = view.mapFromScene(scene_pos)
+                event = _FakeGuidePress(click)
+                with patch(
+                    "PySide6.QtWidgets.QInputDialog.getItem",
+                    return_value=(label, True),
+                ) as prompt:
+                    view.mousePressEvent(event)
+
+                prompt.assert_called_once()
+                guides = scene.guides_x if expected_kind == "v" else scene.guides_y
+                expected_value = scene_pos.x() if expected_kind == "v" else scene_pos.y()
+                self.assertEqual(len(guides), 1)
+                self.assertAlmostEqual(guides[0], expected_value, delta=0.01)
+
+    def test_quote_dimensioni_distaccate_e_altezza_centrata(self) -> None:
+        from ui.scene import PAGE_DIMENSION_FONT_SIZE_PT, PAGE_DIMENSION_GAP_MM, _page_dimension_label_layout
+
+        scene = self._scene()
+        width, height = scene.page.settings.size()
+        width_rect, height_rect, _anchor = _page_dimension_label_layout(width, height)
+
+        self.assertEqual(PAGE_DIMENSION_FONT_SIZE_PT, 4.5)
+        self.assertAlmostEqual(width_rect.top() - height, PAGE_DIMENSION_GAP_MM)
+        self.assertAlmostEqual(height_rect.left() - width, PAGE_DIMENSION_GAP_MM)
+        self.assertAlmostEqual(height_rect.center().y(), height / 2)
+        self.assertTrue(scene.sceneRect().contains(width_rect))
+        self.assertTrue(scene.sceneRect().contains(height_rect))
+
 
 class TestPolygon(unittest.TestCase):
     """Vignette poligonali: vertici modificabili con undo."""
@@ -154,6 +290,140 @@ class TestPolygon(unittest.TestCase):
         c.undo.undo()
         self.assertEqual(len(p.polygon), 4)
         self.assertEqual(p.polygon[1], before[1])
+
+    def test_vignetta_bloccata_non_si_ridimensiona_in_modalita_ritaglio(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.scene import PageScene
+
+        doc = ComicDocument()
+        scene = PageScene(None)
+        scene.set_page(doc, doc.pages[0])
+        panel = Panel(x=20, y=30, w=60, h=40, locked=True)
+        item = scene.add_panel_item(panel)
+        item.set_crop_mode(True)
+        before = (panel.x, panel.y, panel.w, panel.h)
+        edge_press = _FakePanelMouse(
+            QPointF(panel.w, panel.h / 2),
+            QPointF(panel.x + panel.w, panel.y + panel.h / 2),
+        )
+
+        item.mousePressEvent(edge_press)
+
+        self.assertIsNone(item._crop_drag)
+        self.assertEqual((panel.x, panel.y, panel.w, panel.h), before)
+
+    def test_maniglie_vertici_disegnate_sui_vertici_della_vignetta(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from ui.scene import PageScene
+
+        doc = ComicDocument()
+        scene = PageScene(None)
+        scene.set_page(doc, doc.pages[0])
+        points = [(50.0, 40.0), (110.0, 48.0), (100.0, 100.0), (45.0, 90.0)]
+        panel = Panel(shape="polygon", polygon=points, border_pt=0)
+        item = scene.add_panel_item(panel)
+        item.set_crop_mode(True)
+        image = QImage(160, 140, QImage.Format_ARGB32)
+        image.fill(0xFFFFFFFF)
+        painter = QPainter(image)
+        bounds = panel.bounds()
+        painter.translate(bounds.x, bounds.y)
+        item.paint(painter, None)
+        painter.end()
+
+        for x, y in points:
+            with self.subTest(vertex=(x, y)):
+                color = image.pixelColor(round(x), round(y))
+                self.assertGreater(color.red(), 220)
+                self.assertLess(color.green(), 100)
+                self.assertLess(color.blue(), 100)
+
+    def test_maniglie_vignetta_selezionata_visibili_fuori_da_modalita_ritaglio(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from ui.scene import PageScene
+
+        doc = ComicDocument()
+        scene = PageScene(None)
+        scene.set_page(doc, doc.pages[0])
+        panel = Panel(x=30, y=25, w=60, h=40, border_pt=0)
+        item = scene.add_panel_item(panel)
+        item.setSelected(True)
+        image = QImage(120, 90, QImage.Format_ARGB32)
+        image.fill(0xFFFFFFFF)
+        painter = QPainter(image)
+        painter.translate(panel.x, panel.y)
+        item.paint(painter, None)
+        painter.end()
+
+        handle = image.pixelColor(round(panel.x + panel.w), round(panel.y + panel.h / 2))
+        self.assertGreater(handle.red(), 180)
+        self.assertGreater(handle.green(), 130)
+        self.assertLess(handle.blue(), 100)
+
+    def test_ridimensionamento_agisce_solo_sulla_vignetta_agganciata(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.scene import PageScene
+
+        doc = ComicDocument()
+        scene = PageScene(None)
+        scene.set_page(doc, doc.pages[0])
+        first = Panel(x=20, y=30, w=60, h=40)
+        second = Panel(x=150, y=30, w=60, h=40)
+        first_item = scene.add_panel_item(first)
+        second_item = scene.add_panel_item(second)
+        first_item.setSelected(True)
+        second_item.setSelected(True)
+        second_before = (second.x, second.y, second.w, second.h)
+        handle = QPointF(first.w, first.h / 2)
+        start = QPointF(first.x + first.w, first.y + first.h / 2)
+        first_item.mousePressEvent(_FakePanelMouse(handle, start))
+        first_item.mouseMoveEvent(_FakePanelMouse(handle, start + QPointF(12, 0)))
+        first_item.mouseReleaseEvent(_FakePanelMouse(handle, start + QPointF(12, 0)))
+
+        self.assertAlmostEqual(first.w, 72)
+        self.assertEqual((second.x, second.y, second.w, second.h), second_before)
+
+    def test_maniglia_lato_vignetta_segue_spostamento_assoluto_del_mouse(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.scene import PageScene
+
+        for edge, direction in (
+            ("right", QPointF(1, 0)),
+            ("left", QPointF(1, 0)),
+            ("bottom", QPointF(0, 1)),
+            ("top", QPointF(0, 1)),
+        ):
+            with self.subTest(edge=edge):
+                doc = ComicDocument()
+                scene = PageScene(None)
+                scene.set_page(doc, doc.pages[0])
+                scene.snap_enabled = False
+                panel = Panel(x=20, y=30, w=60, h=40)
+                item = scene.add_panel_item(panel)
+                item.setSelected(True)
+                local_handle = {
+                    "right": QPointF(panel.w, panel.h / 2),
+                    "left": QPointF(0, panel.h / 2),
+                    "bottom": QPointF(panel.w / 2, panel.h),
+                    "top": QPointF(panel.w / 2, 0),
+                }[edge]
+                start = QPointF(panel.x + local_handle.x(), panel.y + local_handle.y())
+                item.mousePressEvent(_FakePanelMouse(local_handle, start))
+
+                for delta in (4, 8, 12, 16):
+                    cursor = start + direction * delta
+                    item.mouseMoveEvent(_FakePanelMouse(local_handle, cursor))
+                    if edge in ("right", "left"):
+                        actual_edge = panel.x + panel.w if edge == "right" else panel.x
+                        self.assertAlmostEqual(actual_edge, cursor.x())
+                        self.assertAlmostEqual(panel.w, 60 + (delta if edge == "right" else -delta))
+                    else:
+                        actual_edge = panel.y + panel.h if edge == "bottom" else panel.y
+                        self.assertAlmostEqual(actual_edge, cursor.y())
+                        self.assertAlmostEqual(panel.h, 40 + (delta if edge == "bottom" else -delta))
+
+                cursor = start + direction * 16
+                item.mouseReleaseEvent(_FakePanelMouse(local_handle, cursor))
 
     def test_aggiungi_rimuovi_vertice(self) -> None:
         from ui.main_window import MainWindow
