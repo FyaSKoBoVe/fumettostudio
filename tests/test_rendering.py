@@ -138,6 +138,78 @@ class TestRendering(unittest.TestCase):
         finally:
             painter.end()
 
+    def test_didascalia_rimane_dentro_il_bordo_inclinato(self) -> None:
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QImage, QPainter
+        from core.render import draw_caption
+        from models.document import CaptionStyle
+
+        panel = Panel(
+            x=20,
+            y=20,
+            w=60,
+            h=50,
+            skew_bottom_mm=15,
+            caption=CaptionStyle(enabled=True, text="Didascalia", height_mm=12, bg_color="#ff0000"),
+        )
+        image = QImage(120, 100, QImage.Format_ARGB32)
+        image.fill(0xFFFFFFFF)
+        painter = QPainter(image)
+        try:
+            draw_caption(painter, panel)
+        finally:
+            painter.end()
+
+        self.assertEqual(image.pixelColor(22, 65).name(), "#ffffff")
+        self.assertEqual(image.pixelColor(50, 65).name(), "#ff0000")
+
+    def test_anteprima_foto_si_adatta_al_contorno_inclinato(self) -> None:
+        from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+        from PySide6.QtWidgets import QStyleOptionGraphicsItem
+        from core.render import draw_photo_image
+        from models.document import PhotoState
+        from ui.items import PanelItem
+
+        panel = Panel(
+            x=10,
+            y=10,
+            w=40,
+            h=40,
+            skew_top_mm=10,
+            skew_bottom_mm=-10,
+            photo=PhotoState(),
+        )
+        item = PanelItem(panel)
+        pixmap = QPixmap(60, 40)
+        pixmap.fill(QColor("#00ff00"))
+        item.set_photo_pixmap(pixmap)
+
+        bounds = panel.bounds()
+        self.assertEqual((bounds.x, bounds.w), (0, 60))
+        image = QImage(80, 60, QImage.Format_ARGB32)
+        image.fill(0xFFFFFFFF)
+        painter = QPainter(image)
+        try:
+            item.paint(painter, QStyleOptionGraphicsItem())
+        finally:
+            painter.end()
+
+        self.assertEqual(image.pixelColor(1, 20).name(), "#ffffff")
+        self.assertEqual(image.pixelColor(30, 20).name(), "#00ff00")
+
+        exported = QImage(80, 60, QImage.Format_ARGB32)
+        exported.fill(0xFFFFFFFF)
+        painter = QPainter(exported)
+        source = QImage(20, 20, QImage.Format_RGB32)
+        source.fill(QColor("#00ff00"))
+        try:
+            draw_photo_image(painter, source, panel)
+        finally:
+            painter.end()
+
+        self.assertEqual(exported.pixelColor(1, 30).name(), "#ffffff")
+        self.assertEqual(exported.pixelColor(30, 30).name(), "#00ff00")
+
     def test_bubble_sans_compare_nella_scelta_font(self) -> None:
         from core.fonts import register_qt_fonts, registry
         from ui.widgets import FontPreviewCombo

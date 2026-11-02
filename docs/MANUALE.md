@@ -49,9 +49,12 @@ In basso: posizione del cursore in mm, zoom, messaggi.
 ## 3. Layout delle vignette
 
 ### Template pronti
-Nel pannello Strumenti scegli un template (2×2, 2×3, 3×3, una grande + due
-piccole, strisce, manga, splash) e premi **Applica**. Il template si adatta al
-formato della pagina e rispetta gutter e margini.
+Nel pannello Strumenti scegli un template e premi **Applica**. Oltre ai layout
+rapidi (2×2, 2×3, 3×3, una grande + due piccole, strisce, manga e splash) sono
+disponibili i nuovi schemi: classico a griglia mista, simmetrico 3×3, azione
+dinamica, flusso orizzontale, manga inclinato, struttura narrativa, griglia
+sfalsata, webcomic verticale, flusso asimmetrico e layout aperto. I template si
+adattano al formato della pagina e rispettano gutter e margini.
 
 ### Salvare il tuo template con un nome
 1. Componi le vignette come vuoi (sposta, ridimensiona, inclina).

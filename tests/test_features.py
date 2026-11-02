@@ -74,6 +74,38 @@ class TestTemplates(unittest.TestCase):
         self.assertGreaterEqual(len(names), 7)
         self.assertTrue(any("splash" in n.lower() for n in names))
 
+    def test_template_estratti_dalla_reference_e_adattabili(self) -> None:
+        expected = {
+            "builtin_reference_classic": 8,
+            "builtin_reference_symmetric": 9,
+            "builtin_reference_action": 6,
+            "builtin_reference_horizontal": 3,
+            "builtin_reference_manga": 8,
+            "builtin_reference_narrative": 9,
+            "builtin_reference_offset": 5,
+            "builtin_reference_webcomic": 5,
+            "builtin_reference_asymmetric": 7,
+            "builtin_reference_open": 4,
+        }
+        page = Page()
+        page.settings.format_key = "manga_b6"
+        page_width, page_height = page.settings.size()
+
+        for template_id, panel_count in expected.items():
+            with self.subTest(template_id=template_id):
+                template = self.lib.get(template_id)
+                self.assertIsNotNone(template)
+                created = apply_template_to_page(page, template)
+                self.assertEqual(len(created), panel_count)
+                for panel in created:
+                    bounds = panel.bounds()
+                    self.assertGreater(bounds.w, 5.0)
+                    self.assertGreater(bounds.h, 5.0)
+                    self.assertGreaterEqual(bounds.x, -0.01)
+                    self.assertGreaterEqual(bounds.y, -0.01)
+                    self.assertLessEqual(bounds.right, page_width + 0.01)
+                    self.assertLessEqual(bounds.bottom, page_height + 0.01)
+
     def test_salva_e_ricarica(self) -> None:
         page = Page()
         apply_template_to_page(page, self.lib.get("builtin_big_small"))
@@ -290,6 +322,69 @@ class TestPolygon(unittest.TestCase):
         c.undo.undo()
         self.assertEqual(len(p.polygon), 4)
         self.assertEqual(p.polygon[1], before[1])
+
+    def test_conversione_poligono_rettangolo_ripristina_spostamento_e_cancellazione(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=25, y=35, w=70, h=55)
+        controller.add_element(panel)
+        controller.select(panel)
+        controller.polygon_from_rect(panel)
+        self.assertTrue(controller.crop_mode)
+
+        panel.polygon[1] = (panel.polygon[1][0] + 8, panel.polygon[1][1] + 5)
+        controller.panel_to_rect(panel)
+
+        item = controller.scene.item_for(panel)
+        self.assertFalse(controller.crop_mode)
+        self.assertFalse(item.crop_mode)
+        initial = (panel.x, panel.y)
+        controller.begin_drag(panel)
+        item._move_start = (item.pos().x(), item.pos().y())
+        item.setPos(item.pos() + QPointF(12, 9))
+        item._commit_move()
+        self.assertAlmostEqual(panel.x, initial[0] + 12)
+        self.assertAlmostEqual(panel.y, initial[1] + 9)
+
+        controller.select(panel)
+        controller.delete_selection()
+        self.assertNotIn(panel, controller.page.panels)
+        self.assertIsNone(controller.scene.item_for(panel))
+        self.assertIsNone(controller.selection)
+
+        controller.undo.undo()
+        self.assertIn(panel, controller.page.panels)
+        self.assertIsNotNone(controller.scene.item_for(panel))
+
+    def test_vignetta_poligonale_deformata_si_sposta_con_tutti_i_vertici(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=25, y=35, w=70, h=55)
+        controller.add_element(panel)
+        controller.select(panel)
+        controller.polygon_from_rect(panel)
+        panel.polygon[1] = (panel.polygon[1][0] + 8, panel.polygon[1][1] + 5)
+        controller.set_crop_mode(False)
+
+        item = controller.scene.item_for(panel)
+        original_points = list(panel.polygon)
+        controller.begin_drag(panel)
+        item._move_start = (item.pos().x(), item.pos().y())
+        item.setPos(item.pos() + QPointF(-11, 14))
+        item._commit_move()
+
+        self.assertEqual(
+            panel.polygon,
+            [(x - 11, y + 14) for x, y in original_points],
+        )
+        self.assertAlmostEqual(item.pos().x(), panel.bounds().x)
+        self.assertAlmostEqual(item.pos().y(), panel.bounds().y)
 
     def test_vignetta_bloccata_non_si_ridimensiona_in_modalita_ritaglio(self) -> None:
         from PySide6.QtCore import QPointF

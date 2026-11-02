@@ -904,6 +904,7 @@ def draw_caption(painter: QPainter, panel: Panel) -> None:
     r = panel.bounds()
     strip = RectMM(r.x, r.bottom - h, r.w, h)
     painter.save()
+    painter.setClipPath(panel_path(panel))
     # Il bordo della vignetta è centrato sul contorno: la striscia copre il lato inferiore.
     painter.setPen(_pen(cap.border_color, pt_to_mm(cap.border_pt)))
     painter.setBrush(qcolor(cap.bg_color))

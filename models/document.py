@@ -287,6 +287,15 @@ class Panel:
         """Bounding box della vignetta."""
         if self.shape == "polygon" and len(self.polygon) >= 3:
             return bounds_of(self.polygon)
+        if self.shape != "polygon" and (self.skew_top_mm or self.skew_bottom_mm):
+            min_offset = min(0.0, self.skew_top_mm, self.skew_bottom_mm)
+            max_offset = max(0.0, self.skew_top_mm, self.skew_bottom_mm)
+            return RectMM(
+                self.x + min_offset,
+                self.y,
+                self.w + max_offset - min_offset,
+                self.h,
+            )
         return RectMM(self.x, self.y, self.w, self.h)
 
     def outline(self) -> list[Point]:

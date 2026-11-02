@@ -166,6 +166,7 @@ class PanelItem(QGraphicsItem):
         self._pending = False  # effetto in elaborazione
         self._error: str | None = None
         self._snap_dragging = False
+        self._move_start: tuple[float, float] | None = None
         # modalità ritaglio (maniglie sui bordi + trascinamento della foto)
         self.crop_mode = False
         self._crop_drag = None  # ("edge", nome, start_mm) | ("pan", QPointF)
@@ -263,9 +264,9 @@ class PanelItem(QGraphicsItem):
 
     # -- geometria ------------------------------------------------------
     def boundingRect(self) -> QRectF:
-        r = self.panel.bounds()
+        outline = self.local_outline().boundingRect()
         pad = pt_to_mm(self.panel.border_pt) + 1.0
-        return QRectF(-pad, -pad, r.w + 2 * pad, r.h + 2 * pad)
+        return outline.adjusted(-pad, -pad, pad, pad)
 
     def local_outline(self) -> QPolygonF:
         """Contorno del poligono in coordinate locali."""
@@ -279,14 +280,9 @@ class PanelItem(QGraphicsItem):
 
     def shape(self) -> QPainterPath:
         """Area selezionabile/cliccabile = poligono della vignetta."""
-        b = self.panel.bounds()
         path = QPainterPath()
-        path.addRect(QRectF(0, 0, b.w, b.h))
-        if self.panel.shape == "polygon":
-            poly = QPainterPath()
-            poly.addPolygon(self.local_outline())
-            poly.closeSubpath()
-            return poly
+        path.addPolygon(self.local_outline())
+        path.closeSubpath()
         return path
 
     # -- foto -----------------------------------------------------------
@@ -319,23 +315,17 @@ class PanelItem(QGraphicsItem):
         if self.pixmap is None:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QBrush(QColor("#f2f2f2") if not p.photo else QColor("#dddddd")))
-            if p.shape == "polygon":
-                path = QPainterPath()
-                path.addPolygon(self.local_outline())
-                path.closeSubpath()
-                painter.drawPath(path)
-            else:
-                painter.drawRect(QRectF(0, 0, b.w, b.h))
+            path = QPainterPath()
+            path.addPolygon(self.local_outline())
+            path.closeSubpath()
+            painter.drawPath(path)
 
         # foto
         if self.pixmap is not None and not self.pixmap.isNull():
             painter.save()
             clip = QPainterPath()
-            if p.shape == "polygon":
-                clip.addPolygon(self.local_outline())
-                clip.closeSubpath()
-            else:
-                clip.addRect(QRectF(0, 0, b.w, b.h))
+            clip.addPolygon(self.local_outline())
+            clip.closeSubpath()
             painter.setClipPath(clip)
             # La pixmap è già "finestra" sulla vignetta: si disegna a piena area.
             painter.drawPixmap(
@@ -444,6 +434,7 @@ class PanelItem(QGraphicsItem):
                     _scene_pos(event),
                     (b.x, b.y, b.w, b.h),
                     list(self.panel.polygon),
+                    (self.panel.x, self.panel.y, self.panel.w, self.panel.h),
                 )
                 if self.controller is not None:
                     self.controller.begin_crop(self.panel)
@@ -477,6 +468,7 @@ class PanelItem(QGraphicsItem):
                     _scene_pos(event),
                     (b.x, b.y, b.w, b.h),
                     list(self.panel.polygon),
+                    (self.panel.x, self.panel.y, self.panel.w, self.panel.h),
                 )
                 if self.controller is not None:
                     self.controller.begin_crop(self.panel)
@@ -492,6 +484,8 @@ class PanelItem(QGraphicsItem):
         if self.controller is not None and not self.panel.locked:
             self.controller.begin_drag(self.panel)
         self._snap_dragging = not self.panel.locked
+        if not self.panel.locked:
+            self._move_start = (self.pos().x(), self.pos().y())
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
@@ -506,6 +500,7 @@ class PanelItem(QGraphicsItem):
                     self._crop_drag[2],
                     self._crop_drag[3],
                     self._crop_drag[4],
+                    self._crop_drag[5],
                 )
             else:
                 start = payload
@@ -536,10 +531,22 @@ class PanelItem(QGraphicsItem):
             return
         super().mouseReleaseEvent(event)
         self._snap_dragging = False
-        if self.controller is not None:
-            self.controller.end_drag(self.panel)
-            self.panel.x, self.panel.y = self.pos().x(), self.pos().y()
-            # Non aggiornare il poligono qui - viene gestito dal controller
+        self._commit_move()
+
+    def _commit_move(self) -> None:
+        """Propaga al modello lo spostamento dell'item dopo il drag."""
+        if self._move_start is not None:
+            dx = self.pos().x() - self._move_start[0]
+            dy = self.pos().y() - self._move_start[1]
+            if self.panel.shape == "polygon" and len(self.panel.polygon) >= 3:
+                self.panel.polygon = [(x + dx, y + dy) for x, y in self.panel.polygon]
+            else:
+                self.panel.x += dx
+                self.panel.y += dy
+            self._move_start = None
+            self.sync_from_model()
+            if self.controller is not None:
+                self.controller.end_drag(self.panel)
             self.update()
 
     def _move_vertex(self, index: int, local_pos: QPointF) -> None:
@@ -572,6 +579,7 @@ class PanelItem(QGraphicsItem):
         start: QPointF | None = None,
         initial_bounds: tuple[float, float, float, float] | None = None,
         initial_polygon: list[tuple[float, float]] | None = None,
+        initial_model_bounds: tuple[float, float, float, float] | None = None,
     ) -> None:
         """Ridimensiona la vignetta trascinando un lato (con snap sulla scena).
 
@@ -606,22 +614,21 @@ class PanelItem(QGraphicsItem):
         else:
             delta = pos.y() - start.y()
         q = p
+        model_x, model_y, model_w, model_h = initial_model_bounds or (p.x, p.y, p.w, p.h)
         if edge == "left":
-            new_x = b.x + delta
-            if b.right - new_x < 5.0:
+            if model_w - delta < 5.0:
                 return
-            q.w = b.right - new_x
-            q.x = new_x
+            q.w = model_w - delta
+            q.x = model_x + delta
         elif edge == "right":
-            q.w = max(5.0, b.w + delta)
+            q.w = max(5.0, model_w + delta)
         elif edge == "top":
-            new_y = b.y + delta
-            if b.bottom - new_y < 5.0:
+            if model_h - delta < 5.0:
                 return
-            q.h = b.bottom - new_y
-            q.y = new_y
+            q.h = model_h - delta
+            q.y = model_y + delta
         else:
-            q.h = max(5.0, b.h + delta)
+            q.h = max(5.0, model_h + delta)
         self.sync_from_model()
         if self.controller is not None:
             self.controller.refresh_photo_preview(q, debounce=True)

@@ -531,13 +531,14 @@ class EditorController(QObject):
         if isinstance(el, TitleStyle):
             self.status_message.emit("Il titolo non si elimina: si può disattivare.")
             return
+        if isinstance(el, Panel) and self.crop_mode:
+            self.set_crop_mode(False)
+        self.scene.clearSelection()
+        self.selection = None
         self._remove_element(el)
-        self.selection = None
         self.selection_changed.emit(None)
-        # Il primo redo (rimozione) è già stato eseguito: il comando serve per undo/redo.
+        # La rimozione è già stata eseguita; il comando gestisce annulla/ripeti.
         self.undo.push(RemoveElementCommand("Elimina elemento", self._add_element, self._remove_element, el))
-        self.selection = None
-        self.selection_changed.emit(None)
 
     def duplicate_selection(self) -> None:
         """Duplica l'elemento selezionato con un piccolo scostamento."""
@@ -757,6 +758,8 @@ class EditorController(QObject):
         panel.to_rect()
         self._push_state("Vignetta rettangolare", panel, old, _pack_panel(panel))
         self.refresh()
+        if self.selection is panel and self.crop_mode:
+            self.set_crop_mode(False)
 
     def add_vertex(self, panel: Panel, x_mm: float, y_mm: float) -> None:
         """Aggiunge un vertice al poligono della vignetta (dopo il più vicino)."""
