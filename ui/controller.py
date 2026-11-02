@@ -6,6 +6,7 @@ comando annullabile (``ui.undo``) e poi da ``refresh()`` che riallinea la scena.
 
 from __future__ import annotations
 
+import math
 import os
 
 from PySide6.QtCore import QObject, Signal
@@ -16,6 +17,7 @@ from core import imageio
 from core.templates import apply_template_to_page
 from core.templates import library as template_library
 from models.document import (
+    Balloon,
     ComicDocument,
     Page,
     PageSettings,
@@ -319,16 +321,35 @@ class EditorController(QObject):
 
     # ------------------------------------------------------------ impostazioni pagina
     def undo_push_settings(self, text: str, old: dict, new: dict) -> None:
-        """Modifica di ``PageSettings`` annullabile (stessa pagina)."""
+        """Modifica annullabile delle impostazioni e del titolo della pagina."""
         page = self.page
+        old_title = page.title.to_dict()
+        old_page_settings = PageSettings.from_dict(old)
+        old_width, old_height = old_page_settings.size()
+        new_width, new_height = page.settings.size()
+        if (old_width, old_height) != (new_width, new_height):
+            scale_x = new_width / old_width
+            scale_y = new_height / old_height
+            page.title.x *= scale_x
+            page.title.y *= scale_y
+            page.title.w *= scale_x
+            page.title.h *= scale_y
+            page.title.font_size_pt *= math.sqrt(scale_x * scale_y)
+        new_title = page.title.to_dict()
 
         def apply(state: dict) -> None:
-            from models.document import PageSettings
-
-            page.settings = PageSettings.from_dict(state)
+            page.settings = PageSettings.from_dict(state["settings"])
+            restore(page.title, state["title"])
             self.page_settings_changed()
 
-        self.undo.push(EditorCommand(text, apply, old, new))
+        self.undo.push(
+            EditorCommand(
+                text,
+                apply,
+                {"settings": old, "title": old_title},
+                {"settings": new, "title": new_title},
+            )
+        )
         # il primo redo non serve: lo stato è già applicato dal pannello
         self.document_changed.emit()
 
@@ -552,12 +573,14 @@ class EditorController(QObject):
         self.add_element(clone, "Duplica elemento")
 
     def bring_to_front(self, element) -> None:
-        """Porta l'elemento in primo piano nel suo livello."""
+        """Porta l'elemento in primo piano fra i suoi elementi sovrapposti."""
         coll = self._collection_for(element)
         if not coll:
             return
         old = snapshot(element)
-        element.z = max([getattr(e, "z", 0.0) for e in coll] + [0.0]) + 1.0
+        base_z = self._element_layer_z(element)
+        front_z = max(self._element_scene_z(candidate) for candidate in coll) + 1.0
+        element.z = front_z - base_z
         new = snapshot(element)
         self._push_state("Porta in primo piano", element, old, new)
         self.refresh()
@@ -567,7 +590,9 @@ class EditorController(QObject):
         if not coll:
             return
         old = snapshot(element)
-        element.z = min([getattr(e, "z", 0.0) for e in coll] + [0.0]) - 1.0
+        base_z = self._element_layer_z(element)
+        back_z = min(self._element_scene_z(candidate) for candidate in coll) - 1.0
+        element.z = back_z - base_z
         new = snapshot(element)
         self._push_state("Manda in fondo", element, old, new)
         self.refresh()
@@ -577,22 +602,19 @@ class EditorController(QObject):
         coll = self._collection_for(element)
         if not coll:
             return
-        ordered = sorted(coll, key=lambda candidate: getattr(candidate, "z", 0.0))
+        ordered = sorted(coll, key=self._element_scene_z)
         index = next((i for i, candidate in enumerate(ordered) if candidate is element), None)
         if index is None or index == 0:
             return
 
-        current_z = getattr(element, "z", 0.0)
-        previous_z = getattr(ordered[index - 1], "z", 0.0)
-        if previous_z < current_z:
-            new_z = (previous_z + current_z) / 2.0
-        else:
-            lower_z = [getattr(candidate, "z", 0.0) for candidate in ordered[: index - 1]]
-            nearest_lower = max((z for z in lower_z if z < current_z), default=current_z - 2.0)
-            new_z = (nearest_lower + current_z) / 2.0
+        previous_z = self._element_scene_z(ordered[index - 1])
+        lower_z = self._element_scene_z(ordered[index - 2]) if index > 1 else previous_z - 1.0
+        new_z = (lower_z + previous_z) / 2.0
+        if new_z == previous_z:
+            new_z = previous_z - 1e-3
 
         old = snapshot(element)
-        element.z = new_z
+        element.z = new_z - self._element_layer_z(element)
         self._push_state("Sposta dietro", element, old, snapshot(element))
         self.refresh()
 
@@ -610,10 +632,44 @@ class EditorController(QObject):
 
     def _collection_for(self, element) -> list:
         page = self.page
-        for coll in (page.panels, page.balloons, page.texts):
-            if element in coll:
+        if any(candidate is element for candidate in page.panels):
+            return page.panels + page.balloons
+        if any(candidate is element for candidate in page.balloons):
+            return page.panels + page.balloons
+        for coll in (page.texts,):
+            if any(candidate is element for candidate in coll):
                 return coll
         return []
+
+    def _element_layer_z(self, element) -> float:
+        if isinstance(element, Panel):
+            return self.layer_z(element.layer)
+        if isinstance(element, Balloon):
+            return self.layer_z("balloons")
+        if isinstance(element, TextBox):
+            return self.layer_z("text")
+        return self.layer_z("title") + 10_000.0
+
+    def _element_scene_z(self, element) -> float:
+        return self._element_layer_z(element) + getattr(element, "z", 0.0)
+
+    def set_page_background_image(self, path: str | None) -> None:
+        """Imposta o rimuove l'immagine di sfondo della pagina corrente."""
+        if path:
+            try:
+                imageio.image_size(path)
+            except imageio.ImageLoadError as exc:
+                QMessageBox.warning(None, "Immagine di sfondo non valida", str(exc))
+                return
+            image_path = os.path.abspath(path)
+        else:
+            image_path = ""
+        old = self.page.settings.to_dict()
+        self.page.settings.background_image_path = image_path
+        self.page.settings.background_image_rel_path = ""
+        new = self.page.settings.to_dict()
+        if old != new:
+            self.undo_push_settings("Cambia immagine di sfondo", old, new)
 
     # ------------------------------------------------------------ testo
     def edit_text(self, element) -> None:

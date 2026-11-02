@@ -9,7 +9,7 @@ le guide (bleed, area di sicurezza, margini, griglia) sono disegnate nel
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene
 
 from models.document import Balloon, ComicDocument, Page, Panel, TextBox
@@ -103,6 +103,7 @@ class PageScene(QGraphicsScene):
         self._guides_item = GuidesItem(self)
         self._guides_item.sync_bounds()
         self.addItem(self._guides_item)
+        self._background_image = QImage()
         self.grid_mm = 5.0
         self.snap_enabled = True
         self.dark_outside = True
@@ -122,6 +123,10 @@ class PageScene(QGraphicsScene):
         self.items_by_id.clear()
         self.doc = doc
         self.page = page
+        image_path = page.settings.background_image_path
+        self._background_image = QImage(image_path) if image_path else QImage()
+        if image_path and self._background_image.isNull():
+            self.controller.status_message.emit(f"Impossibile caricare l'immagine di sfondo: {image_path}")
         w, h = page.settings.size()
         bleed = page.settings.bleed_mm
         # margine attorno al foglio sufficiente per bleed + segni di taglio
@@ -208,6 +213,11 @@ class PageScene(QGraphicsScene):
         painter.setPen(Qt.NoPen)
         painter.setBrush(paper)
         painter.drawRect(QRectF(-bleed, -bleed, w + 2 * bleed, h + 2 * bleed))
+        if not self._background_image.isNull():
+            painter.save()
+            painter.setClipRect(QRectF(0, 0, w, h))
+            painter.drawImage(QRectF(0, 0, w, h), self._background_image)
+            painter.restore()
 
         # ombra/ritaglio: annerisce fuori dal bleed
         if self.dark_outside:

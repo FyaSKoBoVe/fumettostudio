@@ -174,10 +174,23 @@ def render_page(
 
     # Sfondo pagina (carta) su tutta l'area del foglio
     if background:
+        background_image = None
+        if page.settings.background_image_path:
+            background_image = QImage(page.settings.background_image_path)
+            if background_image.isNull():
+                raise RuntimeError(
+                    f"Impossibile caricare l'immagine di sfondo: {page.settings.background_image_path}"
+                )
         painter.save()
         painter.translate(-ox_mm * px_per_mm, -oy_mm * px_per_mm)
         painter.scale(px_per_mm, px_per_mm)
-        R.draw_page_background(painter, RectMM(0, 0, w_mm, h_mm), page.settings.paper, page.settings.paper_color)
+        R.draw_page_background(
+            painter,
+            RectMM(0, 0, w_mm, h_mm),
+            page.settings.paper,
+            page.settings.paper_color,
+            background_image,
+        )
         painter.restore()
 
     # Tasselli da disegnare: tutti se ci sono foto, altrimenti solo quelli che
@@ -239,12 +252,56 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
     """Disegna gli elementi di una pagina nell'ordine dei livelli (painter in mm)."""
     layers = page.layers
     order = [lay.kind for lay in layers]
+    panel_balloon_start = min(
+        (
+            order.index(kind)
+            for kind in ("panels", "balloons")
+            if kind in order and page.layer_visible(kind)
+        ),
+        default=-1,
+    )
+    panel_balloon_drawn = False
     # livelli dal fondo alla superficie
-    for kind in order:
+    for layer_index, kind in enumerate(order):
         lay = page.layer(kind)
         if not lay.visible:
             continue
-        if kind == "panels":
+        if kind in ("panels", "balloons"):
+            if panel_balloon_drawn or layer_index != panel_balloon_start:
+                continue
+            panel_balloon_drawn = True
+            drawable = []
+            if page.layer_visible("panels"):
+                drawable.extend(
+                    (page.layer_index(panel.layer) * 1000.0 + panel.z, "panel", panel)
+                    for panel in page.panels
+                    if panel.visible
+                )
+            if page.layer_visible("balloons"):
+                drawable.extend(
+                    (page.layer_index("balloons") * 1000.0 + balloon.z, "balloon", balloon)
+                    for balloon in page.balloons
+                    if balloon.visible
+                )
+            for _z, element_kind, element in sorted(drawable, key=lambda entry: entry[0]):
+                if element_kind == "panel":
+                    panel = element
+                    img = images.get(panel.id)
+                    if img is not None:
+                        R.draw_photo_image(painter, img, panel)
+                    elif panel.photo is not None:
+                        painter.save()
+                        painter.setPen(Qt.NoPen)
+                        painter.setBrush(QColor("#e0e0e0"))
+                        b = panel.bounds()
+                        painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
+                        painter.restore()
+                    R.draw_panel_border(painter, panel)
+                    if panel.caption.enabled:
+                        R.draw_caption(painter, panel)
+                else:
+                    R.draw_balloon(painter, element)
+        elif kind == "panels":
             for panel in sorted(page.panels, key=lambda p: p.z):
                 if not panel.visible:
                     continue
@@ -261,9 +318,6 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
                 R.draw_panel_border(painter, panel)
                 if panel.caption.enabled:
                     R.draw_caption(painter, panel)
-        elif kind == "balloons":
-            for balloon in sorted(page.balloons, key=lambda b: b.z):
-                R.draw_balloon(painter, balloon)
         elif kind == "text":
             for box in sorted(page.texts, key=lambda t: t.z):
                 R.draw_textbox(painter, box)

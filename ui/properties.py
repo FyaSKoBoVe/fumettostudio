@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -302,6 +303,18 @@ class PropertiesPanel(QScrollArea):
             btn = ColorButton(s.paper_color)
             btn.color_changed.connect(lambda c, live: self._change_settings("paper_color", c, "Cambia colore sfondo"))
             lay.addWidget(self._row("Colore", btn))
+        bg_path = QLabel(s.background_image_path or "Nessuna immagine")
+        bg_path.setToolTip(s.background_image_path)
+        lay.addWidget(self._row("Immagine", bg_path))
+        choose_bg = QPushButton("Scegli immagine...")
+        choose_bg.clicked.connect(
+            lambda: self._choose_page_background_image(s.background_image_path)
+        )
+        lay.addWidget(choose_bg)
+        if s.background_image_path:
+            remove_bg = QPushButton("Rimuovi immagine")
+            remove_bg.clicked.connect(lambda: self.controller.set_page_background_image(None))
+            lay.addWidget(remove_bg)
 
         lay = self._group("Guide a schermo")
         scene = self.controller.scene
@@ -341,6 +354,16 @@ class PropertiesPanel(QScrollArea):
         new = copy.deepcopy(page.settings.to_dict())
         if old != new:
             self.controller.undo_push_settings(text, old, new)
+
+    def _choose_page_background_image(self, current_path: str) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Scegli immagine di sfondo",
+            current_path,
+            "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
+        )
+        if path:
+            self.controller.set_page_background_image(path)
 
     def _toggle_scene(self, attr: str, value: bool) -> None:
         if self._building:

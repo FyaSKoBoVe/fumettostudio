@@ -88,6 +88,8 @@ class PageSettings:
     gutter_mm: float = 4.0
     paper: str = "white"
     paper_color: str = "#ffffff"
+    background_image_path: str = ""
+    background_image_rel_path: str = ""
 
     def size(self) -> tuple[float, float]:
         """Dimensioni rifilate ``(larghezza, altezza)`` in mm."""

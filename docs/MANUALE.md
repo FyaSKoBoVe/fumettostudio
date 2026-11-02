@@ -40,7 +40,8 @@ In basso: posizione del cursore in mm, zoom, messaggi.
    * **Safe area**: quanto stare lontani dal bordo con testi e fumetti (8 mm).
    * **Bleed (abbondanza)**: quanto il disegno esce dal taglio (3 mm).
    * **Gutter**: spazio fra le vignette (4 mm).
-3. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**; lo **Snap** aggancia gli elementi alle guide.
+3. Nel gruppo **Sfondo** puoi scegliere un'immagine per riempire la pagina; l'immagine viene salvata insieme al progetto. Guide, griglia e margini restano visualizzati sopra lo sfondo.
+4. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**; lo **Snap** aggancia gli elementi alle guide.
 
 **Consiglio:** imposta margini e bleed *prima* del layout: i template li usano.
 
@@ -150,7 +151,8 @@ prima o diverso su ciascuna.
   trascina le miniature per riordinarle.
 * **Livelli**: sfondo → vignette → foto → effetti → elementi fuori vignetta →
   fumetti → testo → titolo. Le caselle attivano/disattivano **visibilità** e
-  **blocco**; le frecce spostano il livello della selezione.
+  **blocco**; le frecce spostano il livello della selezione. Dal menu contestuale,
+  i comandi di profondità ordinano vignette e fumetti anche l'uno rispetto agli altri.
 * **Annulla/Ripeti**: `Ctrl+Z` / `Ctrl+Y`, illimitati.
 
 ---

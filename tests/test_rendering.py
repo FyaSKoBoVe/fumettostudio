@@ -66,6 +66,55 @@ class TestRendering(unittest.TestCase):
         self.assertGreater(top[0], 120, f"alto non rosso: {top}")
         self.assertGreater(bottom[2], 120, f"basso non blu: {bottom}")
 
+    def test_immagine_di_sfondo_renderizzata_su_tutta_la_pagina(self) -> None:
+        from export.image_export import RenderOptions, render_page
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage, QPainter
+        from ui.main_window import MainWindow
+
+        background_path = Path(self.tmp.name) / "background.png"
+        Image.new("RGB", (40, 30), (22, 130, 180)).save(background_path)
+        page = self._doc().pages[0]
+        page.panels.clear()
+        page.title.enabled = False
+        page.settings.background_image_path = str(background_path)
+        tiled = render_page(
+            page,
+            RenderOptions(dpi=72, include_bleed=False, crop_marks=False, tile_mm=70),
+        ).image
+        single = render_page(
+            page,
+            RenderOptions(dpi=72, include_bleed=False, crop_marks=False, tile_mm=10000),
+        ).image
+
+        self.assertEqual(tiled.pixelColor(tiled.width() // 2, tiled.height() // 2).getRgb()[:3], (22, 130, 180))
+        self.assertEqual(single.pixelColor(single.width() // 2, single.height() // 2).getRgb()[:3], (22, 130, 180))
+
+        window = MainWindow()
+        window.controller.page.settings.background_image_path = str(background_path)
+        window.controller.scene.set_page(window.controller.doc, window.controller.page)
+        window.controller.scene.show_grid = True
+        width, height = window.controller.page.settings.size()
+        preview = QImage(round(width), round(height), QImage.Format_ARGB32)
+        painter = QPainter(preview)
+        window.controller.scene.drawBackground(painter, QRectF(0, 0, width, height))
+        painter.end()
+        self.assertNotEqual(preview.pixelColor(5, 80).getRgb()[:3], (22, 130, 180))
+
+    def test_controller_cambia_sfondo_con_undo_redo(self) -> None:
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        controller.set_page_background_image(str(self.photo))
+        self.assertEqual(controller.page.settings.background_image_path, str(self.photo))
+        self.assertFalse(controller.scene._background_image.isNull())
+        controller.undo.undo()
+        self.assertEqual(controller.page.settings.background_image_path, "")
+        controller.undo.redo()
+        self.assertEqual(controller.page.settings.background_image_path, str(self.photo))
+        self.assertFalse(controller.scene._background_image.isNull())
+
     def test_render_tiled_matches_single_tile_preview(self) -> None:
         from export.image_export import RenderOptions, render_page
 
@@ -462,6 +511,7 @@ class TestRendering(unittest.TestCase):
 
         doc = self._doc()
         doc.pages[0].balloons.append(Balloon(kind="cloud", tail_base_t=0.37, tail_dots=6))
+        doc.pages[0].settings.background_image_path = str(self.photo)
         doc.pages.append(Page(name="Pagina 2"))
         path = Path(self.tmp.name) / "progetto.fum"
         save_project(doc, str(path))
@@ -471,6 +521,8 @@ class TestRendering(unittest.TestCase):
         photo = again.pages[0].panels[0].photo
         self.assertIsNotNone(photo)
         self.assertTrue(Path(photo.path).exists(), "foto non ritrovata dopo la riapertura")
+        background = again.pages[0].settings.background_image_path
+        self.assertTrue(Path(background).exists(), "immagine di sfondo non ritrovata dopo la riapertura")
         balloon = again.pages[0].balloons[0]
         self.assertAlmostEqual(balloon.tail_base_t, 0.37)
         self.assertEqual(balloon.tail_dots, 6)
@@ -485,6 +537,7 @@ class TestRendering(unittest.TestCase):
             self.skipTest("pypdf non installato")
         doc = self._doc()
         doc.pages[0].panels[0].caption = CaptionStyle(text="Margine test", padding_mm=2.0)
+        doc.pages[0].settings.background_image_path = str(self.photo)
         path = Path(self.tmp.name) / "albo.pdf"
         export_pdf(doc, str(path), PdfOptions(dpi=150, pages=[0]))
         reader = PdfReader(str(path))

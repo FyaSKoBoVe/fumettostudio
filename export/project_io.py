@@ -37,6 +37,13 @@ def _iter_photos(doc: ComicDocument):
                 yield panel.photo
 
 
+def _iter_images(doc: ComicDocument):
+    yield from _iter_photos(doc)
+    for page in doc.pages:
+        if page.settings.background_image_path:
+            yield page.settings
+
+
 def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> str:
     """Salva il documento in ``path`` (estensione ``.fum``).
 
@@ -59,18 +66,21 @@ def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> s
     data = doc.to_dict()
     assets: dict[str, bytes] = {}
     copied = 0
-    for photo in _iter_photos(doc):
-        src = Path(photo.path)
+    for image in _iter_images(doc):
+        src = Path(image.background_image_path if hasattr(image, "background_image_path") else image.path)
         if not src.exists():
             continue
         rel = f"{ASSETS_DIR}/{copied:03d}_{src.name}"
-        photo.rel_path = rel
+        if hasattr(image, "background_image_path"):
+            image.background_image_rel_path = rel
+        else:
+            image.rel_path = rel
         copied += 1
         if embed_images:
             try:
                 assets[rel] = src.read_bytes()
             except OSError as exc:  # pragma: no cover
-                raise ProjectError(f"Impossibile leggere la foto {src.name}: {exc}") from exc
+                raise ProjectError(f"Impossibile leggere l'immagine {src.name}: {exc}") from exc
     data["project_path"] = str(target)
     try:
         with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -80,16 +90,28 @@ def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> s
         if not embed_images:
             assets_dir = target.with_suffix(".assets")
             assets_dir.mkdir(exist_ok=True)
-            for photo in _iter_photos(doc):
-                src = Path(photo.path)
-                if src.exists() and photo.rel_path:
-                    dest = assets_dir / Path(photo.rel_path).name
+            for image in _iter_images(doc):
+                path = image.background_image_path if hasattr(image, "background_image_path") else image.path
+                rel_path = (
+                    image.background_image_rel_path
+                    if hasattr(image, "background_image_path")
+                    else image.rel_path
+                )
+                src = Path(path)
+                if src.exists() and rel_path:
+                    dest = assets_dir / Path(rel_path).name
                     if not dest.exists() or dest.stat().st_size != src.stat().st_size:
                         shutil.copy2(src, dest)
             # aggiorna i rel_path alla cartella esterna
-            for photo in _iter_photos(doc):
-                if photo.rel_path:
-                    photo.rel_path = f"{assets_dir.name}/{Path(photo.rel_path).name}"
+            for image in _iter_images(doc):
+                is_background = hasattr(image, "background_image_path")
+                rel_path = image.background_image_rel_path if is_background else image.rel_path
+                if rel_path:
+                    value = f"{assets_dir.name}/{Path(rel_path).name}"
+                    if is_background:
+                        image.background_image_rel_path = value
+                    else:
+                        image.rel_path = value
             with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 zf.writestr(PROJECT_JSON, json.dumps(doc.to_dict(), indent=1, ensure_ascii=False))
     except OSError as exc:
@@ -130,16 +152,22 @@ def load_project(path: str) -> ComicDocument:
 def _relink_assets(doc: ComicDocument, project_path: Path) -> None:
     """Risolve i percorsi delle foto: rel_path nell'assets → path originale."""
     assets_dir = project_path.with_suffix(".assets")
-    for photo in _iter_photos(doc):
+    for photo in _iter_images(doc):
+        is_background = hasattr(photo, "background_image_path")
+        rel_path = photo.background_image_rel_path if is_background else photo.rel_path
+        image_path = photo.background_image_path if is_background else photo.path
         candidates: list[Path] = []
-        if photo.rel_path:
-            candidates.append(project_path.parent / photo.rel_path)
-            candidates.append(assets_dir / Path(photo.rel_path).name)
-        if photo.path:
-            candidates.append(Path(photo.path))
+        if rel_path:
+            candidates.append(project_path.parent / rel_path)
+            candidates.append(assets_dir / Path(rel_path).name)
+        if image_path:
+            candidates.append(Path(image_path))
         for cand in candidates:
             if cand.exists():
-                photo.path = str(cand)
+                if is_background:
+                    photo.background_image_path = str(cand)
+                else:
+                    photo.path = str(cand)
                 break
 
 

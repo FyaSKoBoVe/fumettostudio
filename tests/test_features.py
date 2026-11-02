@@ -291,6 +291,78 @@ class TestGuides(unittest.TestCase):
         self.assertTrue(scene.sceneRect().contains(height_rect))
 
 
+class TestPageTitleFormat(unittest.TestCase):
+    """Il titolo mantiene proporzioni relative al cambiare del formato pagina."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_cambio_formato_adatta_titolo_con_undo_redo(self) -> None:
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        page = controller.page
+        old_settings = page.settings.to_dict()
+        old_title = page.title.to_dict()
+        old_width, old_height = page.settings.size()
+
+        page.settings.format_key = "manga_b6"
+        new_settings = page.settings.to_dict()
+        new_width, new_height = page.settings.size()
+        controller.undo_push_settings("Cambia formato", old_settings, new_settings)
+
+        scale_x = new_width / old_width
+        scale_y = new_height / old_height
+        self.assertAlmostEqual(page.title.x, old_title["x"] * scale_x)
+        self.assertAlmostEqual(page.title.y, old_title["y"] * scale_y)
+        self.assertAlmostEqual(page.title.w, old_title["w"] * scale_x)
+        self.assertAlmostEqual(page.title.h, old_title["h"] * scale_y)
+
+        new_title = page.title.to_dict()
+        controller.undo.undo()
+        self.assertEqual(page.settings.to_dict(), old_settings)
+        self.assertEqual(page.title.to_dict(), old_title)
+        controller.undo.redo()
+        self.assertEqual(page.settings.to_dict(), new_settings)
+        self.assertEqual(page.title.to_dict(), new_title)
+
+
+class TestPanelBalloonOrdering(unittest.TestCase):
+    """Comandi di profondità condivisi fra vignette e fumetti."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_comandi_ordine_funzionano_fra_vignette_e_fumetti(self) -> None:
+        from models.document import Balloon
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=20, y=20, w=60, h=40)
+        balloon = Balloon(x=25, y=25, w=40, h=25)
+        other_panel = Panel(x=30, y=30, w=50, h=30)
+        controller.add_element(panel)
+        controller.add_element(balloon)
+        controller.add_element(other_panel)
+
+        controller.bring_to_front(panel)
+        self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        controller.move_behind(panel)
+        self.assertLess(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        controller.undo.undo()
+        self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        controller.send_to_back(other_panel)
+        self.assertLess(controller.scene.item_for(other_panel).zValue(), controller.scene.item_for(panel).zValue())
+
+
 class TestPolygon(unittest.TestCase):
     """Vignette poligonali: vertici modificabili con undo."""
 

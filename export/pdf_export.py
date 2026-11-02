@@ -65,9 +65,7 @@ def _page_size_pt(page: Page, opts: PdfOptions) -> tuple[float, float]:
     return ((w + 2 * bleed + 2 * extra) * PT_PER_MM, (h + 2 * bleed + 2 * extra) * PT_PER_MM)
 
 
-def _vector_layer(
-    page: Page, opts: PdfOptions, out_pdf: str, photo_panels: list[str] | None = None
-) -> tuple[float, float]:
+def _vector_layer(page: Page, opts: PdfOptions, out_pdf: str) -> tuple[float, float]:
     """Scrive un PDF con i soli elementi vettoriali della pagina (trasparente)."""
     w_pt, h_pt = _page_size_pt(page, opts)
     dpi = 72.0 * 16  # risoluzione interna alta: i path vengono convertiti in vettori nel PDF
@@ -88,36 +86,59 @@ def _vector_layer(
     extra = page.settings.margin_mm if opts.crop_marks else 0.0
     painter.translate((bleed + extra) * px_per_mm, (bleed + extra) * px_per_mm)
     painter.scale(px_per_mm, px_per_mm)
-    _draw_vectors(painter, page, skip_panels=set(photo_panels or []))
+    _draw_vectors(painter, page)
     if opts.crop_marks:
         R.draw_crop_marks(painter, page.settings)
     painter.end()
     return w_pt, h_pt
 
 
-def _draw_vectors(painter: QPainter, page: Page, skip_panels: set | None = None) -> None:
+def _draw_vectors(painter: QPainter, page: Page) -> None:
     """Elementi vettoriali (bordi, fumetti, testi, titolo) di una pagina.
 
     ``skip_panels`` contiene gli id delle vignette con foto: il loro bordo e la
     loro didascalia sono già stati disegnati *sopra* la foto nel livello base,
     così restano leggibili anche su foto scure.
     """
-    skip_panels = skip_panels or set()
-    for kind in [lay.kind for lay in page.layers]:
+    order = [lay.kind for lay in page.layers]
+    panel_balloon_start = min(
+        (
+            order.index(kind)
+            for kind in ("panels", "balloons")
+            if kind in order and page.layer_visible(kind)
+        ),
+        default=-1,
+    )
+    panel_balloon_drawn = False
+    for layer_index, kind in enumerate(order):
         lay = page.layer(kind)
         if not lay.visible:
             continue
-        if kind == "panels":
-            for panel in sorted(page.panels, key=lambda p: p.z):
-                if not panel.visible or panel.id in skip_panels:
-                    continue
-                if panel.border_pt > 0:
-                    R.draw_panel_border(painter, panel)
-                if panel.caption.enabled:
-                    R.draw_caption(painter, panel)
-        elif kind == "balloons":
-            for balloon in sorted(page.balloons, key=lambda b: b.z):
-                R.draw_balloon(painter, balloon)
+        if kind in ("panels", "balloons"):
+            if panel_balloon_drawn or layer_index != panel_balloon_start:
+                continue
+            panel_balloon_drawn = True
+            drawable = []
+            if page.layer_visible("panels"):
+                drawable.extend(
+                    (page.layer_index(panel.layer) * 1000.0 + panel.z, "panel", panel)
+                    for panel in page.panels
+                    if panel.visible
+                )
+            if page.layer_visible("balloons"):
+                drawable.extend(
+                    (page.layer_index("balloons") * 1000.0 + balloon.z, "balloon", balloon)
+                    for balloon in page.balloons
+                    if balloon.visible
+                )
+            for _z, element_kind, element in sorted(drawable, key=lambda entry: entry[0]):
+                if element_kind == "panel":
+                    if element.border_pt > 0:
+                        R.draw_panel_border(painter, element)
+                    if element.caption.enabled and element.photo is None:
+                        R.draw_caption(painter, element)
+                else:
+                    R.draw_balloon(painter, element)
         elif kind == "text":
             for box in sorted(page.texts, key=lambda t: t.z):
                 R.draw_textbox(painter, box)
@@ -285,65 +306,49 @@ def _font_for(cap, pdf_canvas=None) -> tuple[str, str]:
     return base or "Helvetica", ""
 
 
-def _draw_panel_vectors(canvas, panel, offset_mm: float, page_h_pt: float) -> None:
-    """Disegna bordo e didascalia di una vignetta sopra la foto (come QPainter)."""
+def _draw_panel_caption_searchable(canvas, panel, offset_mm: float, page_h_pt: float) -> None:
+    """Disegna la didascalia della vignetta nel PDF mantenendo il testo selezionabile."""
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
     b = panel.bounds()
-    if panel.border_pt > 0:
-        canvas.setStrokeColor(_hex_color(panel.border_color))
-        canvas.setLineWidth(panel.border_pt * PT_PER_MM)
-        path = canvas.beginPath()
-        pts = panel.outline()
-        first = True
-        for x, y in pts:
-            px = (x + offset_mm) * PT_PER_MM
-            py = page_h_pt - (y + offset_mm) * PT_PER_MM
-            if first:
-                path.moveTo(px, py)
-                first = False
-            else:
-                path.lineTo(px, py)
-        path.close()
-        canvas.drawPath(path, stroke=1, fill=0)
     cap = panel.caption
     h_cap = panel.caption_height_mm()
-    if cap.enabled and cap.text.strip() and h_cap > 0:
-        x0 = (b.x + offset_mm) * PT_PER_MM
-        y0 = page_h_pt - (b.bottom + offset_mm) * PT_PER_MM
-        w = b.w * PT_PER_MM
-        h = h_cap * PT_PER_MM
-        canvas.setFillColor(_hex_color(cap.bg_color))
-        canvas.setStrokeColor(_hex_color(cap.border_color))
-        canvas.setLineWidth(max(0.1, cap.border_pt) * PT_PER_MM)
-        canvas.rect(x0, y0, w, h, stroke=1, fill=1)
-        canvas.setFillColor(_hex_color(cap.color))
-        size = cap.font_size_pt
-        font_name, _font_path = _font_for(cap, canvas)
-        canvas.setFont(font_name, size)
-        text = cap.text.upper() if cap.uppercase else cap.text
-        text_rect = R.caption_text_rect(panel)
-        text_x = (text_rect.x + offset_mm) * PT_PER_MM
-        text_bottom = page_h_pt - (text_rect.y + text_rect.h + offset_mm) * PT_PER_MM
-        max_w = text_rect.w * PT_PER_MM
-        words = text.split()
-        lines: list[str] = []
-        cur = ""
-        for word in words:
-            trial = f"{cur} {word}".strip()
-            if stringWidth(trial, font_name, size) <= max_w or not cur:
-                cur = trial
-            else:
-                lines.append(cur)
-                cur = word
-        if cur:
-            lines.append(cur)
-        ty = text_bottom + text_rect.h * PT_PER_MM - size * 0.85
-        for line in lines:
-            if ty < text_bottom:
-                break
-            canvas.drawString(text_x, ty, line)
-            ty -= size * 1.18
+    if not cap.enabled or not cap.text.strip() or h_cap <= 0:
+        return
+    x0 = (b.x + offset_mm) * PT_PER_MM
+    y0 = page_h_pt - (b.bottom + offset_mm) * PT_PER_MM
+    w = b.w * PT_PER_MM
+    h = h_cap * PT_PER_MM
+    canvas.setFillColor(_hex_color(cap.bg_color))
+    canvas.setStrokeColor(_hex_color(cap.border_color))
+    canvas.setLineWidth(max(0.1, cap.border_pt) * PT_PER_MM)
+    canvas.rect(x0, y0, w, h, stroke=1, fill=1)
+    canvas.setFillColor(_hex_color(cap.color))
+    size = cap.font_size_pt
+    font_name, _font_path = _font_for(cap, canvas)
+    canvas.setFont(font_name, size)
+    text = cap.text.upper() if cap.uppercase else cap.text
+    text_rect = R.caption_text_rect(panel)
+    text_x = (text_rect.x + offset_mm) * PT_PER_MM
+    text_bottom = page_h_pt - (text_rect.y + text_rect.h + offset_mm) * PT_PER_MM
+    max_w = text_rect.w * PT_PER_MM
+    lines: list[str] = []
+    current = ""
+    for word in text.split():
+        candidate = f"{current} {word}".strip()
+        if stringWidth(candidate, font_name, size) <= max_w or not current:
+            current = candidate
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    y = text_bottom + text_rect.h * PT_PER_MM - size * 0.85
+    for line in lines:
+        if y < text_bottom:
+            break
+        canvas.drawString(text_x, y, line)
+        y -= size * 1.18
 
 
 def _hex_color(value: str) -> tuple[float, float, float]:
@@ -409,12 +414,23 @@ def export_pdf(
             if page.settings.paper != "white":
                 canvas.setFillColorRGB(*_revision_color(page))
                 canvas.rect(0, 0, w_pt, h_pt, stroke=0, fill=1)
+            if page.settings.background_image_path:
+                background_path = page.settings.background_image_path
+                if not os.path.isfile(background_path):
+                    raise FileNotFoundError(f"Immagine di sfondo non trovata: {background_path}")
+                canvas.drawImage(
+                    background_path,
+                    (bleed + extra) * PT_PER_MM,
+                    (bleed + extra) * PT_PER_MM,
+                    width=page.settings.width_mm * PT_PER_MM,
+                    height=page.settings.height_mm * PT_PER_MM,
+                    preserveAspectRatio=False,
+                    mask="auto",
+                )
             # 2) foto, nell'ordine delle vignette (poi bordo e didascalia sopra)
-            photo_panels: list[str] = []
             for panel in sorted(page.panels, key=lambda p: p.z):
                 if not panel.visible or panel.photo is None:
                     continue
-                photo_panels.append(panel.id)
                 if progress:
                     progress((n + 0.4) / total, f"Pagina {n + 1}/{total}: foto")
                 try:
@@ -437,13 +453,13 @@ def export_pdf(
                     mask=None,
                 )
                 canvas.restoreState()
-                _draw_panel_vectors(canvas, panel, bleed + extra, h_pt)
+                _draw_panel_caption_searchable(canvas, panel, bleed + extra, h_pt)
             canvas.showPage()
             if progress:
                 progress((n + 0.6) / total, f"Pagina {n + 1}/{total}: testi e bordi")
             # 3) livello vettoriale della pagina
             layer_pdf = os.path.join(tmpdir, f"layer_{n}.pdf")
-            _vector_layer(page, opts, layer_pdf, photo_panels)
+            _vector_layer(page, opts, layer_pdf)
             layers.append(layer_pdf)
         canvas.save()
 

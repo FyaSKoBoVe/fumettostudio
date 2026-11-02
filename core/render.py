@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
+    QImage,
     QLinearGradient,
     QPainter,
     QPainterPath,
@@ -828,8 +829,14 @@ def fitted_font_size(
 # ---------------------------------------------------------------------------
 
 
-def draw_page_background(painter: QPainter, rect: RectMM, paper: str, color: str) -> None:
-    """Sfondo pagina: bianco, tinta unita o carta ingiallita con texture."""
+def draw_page_background(
+    painter: QPainter,
+    rect: RectMM,
+    paper: str,
+    color: str,
+    background_image: QImage | None = None,
+) -> None:
+    """Sfondo pagina: carta, tinta unita o immagine, eventualmente con texture."""
     painter.save()
     if paper == "aged":
         grad = QLinearGradient(rect.x, rect.y, rect.right, rect.bottom)
@@ -854,6 +861,9 @@ def draw_page_background(painter: QPainter, rect: RectMM, paper: str, color: str
     else:
         col = color if paper == "color" else "#ffffff"
         painter.fillRect(QRectF(rect.x, rect.y, rect.w, rect.h), qcolor(col))
+    if background_image is not None and not background_image.isNull():
+        painter.setClipRect(QRectF(rect.x, rect.y, rect.w, rect.h))
+        painter.drawImage(QRectF(rect.x, rect.y, rect.w, rect.h), background_image)
     painter.restore()
 
 
