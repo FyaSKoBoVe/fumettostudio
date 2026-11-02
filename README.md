@@ -202,7 +202,7 @@ python tools/rendering_test.py # demo headless: crea examples/esempio.fum + PNG 
 | Ctrl+0 / Ctrl+1 / rotella | adatta pagina / 1:1 / zoom |
 | Ctrl+Shift+F | pannello Effetti e preset |
 | Ctrl+B / Ctrl+M | guide bleed / safe area |
-| Ctrl+P / Ctrl+E | anteprima di stampa / export PDF |
+| Ctrl+P / Ctrl+Shift+P / Ctrl+E | anteprima / stampa / export PDF |
 | Ctrl+Shift+E | export pagina PNG/JPG/TIFF |
 
 ## Roadmap

@@ -7,10 +7,13 @@ riempire la cronologia durante il trascinamento degli slider.
 
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -178,6 +181,17 @@ class PropertiesPanel(QScrollArea):
         row.value_committed.connect(lambda v: self._commit())
         parent_layout.addWidget(row)
         return row
+
+    def _unbounded_number(self, parent_layout, label: str, obj, attr: str, step: float = 0.05) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox()
+        spin.setObjectName("balloonTailCurve")
+        spin.setDecimals(2)
+        spin.setRange(-sys.float_info.max, sys.float_info.max)
+        spin.setSingleStep(step)
+        spin.setValue(float(getattr(obj, attr)))
+        spin.valueChanged.connect(lambda value: self._change(obj, attr, value, "Curva coda", merge=True))
+        parent_layout.addWidget(self._row(label, spin))
+        return spin
 
     def _change(self, obj, attr: str, value, text: str = "Modifica", merge: bool = False) -> None:
         if getattr(obj, attr, None) == value:
@@ -474,7 +488,7 @@ class PropertiesPanel(QScrollArea):
         self._slider(lay, "Coda X", b, "tail_x", -50, 500, 0.5, 1, " mm", "Sposta coda")
         self._slider(lay, "Coda Y", b, "tail_y", -50, 500, 0.5, 1, " mm", "Sposta coda")
         self._slider(lay, "Coda ampiezza", b, "tail_base_mm", 0, 30, 0.5, 1, " mm", "Forma coda")
-        self._slider(lay, "Coda curva", b, "tail_curve", -1, 1, 0.05, 2, "", "Curva coda")
+        self._unbounded_number(lay, "Coda curva", b, "tail_curve")
         self._slider(lay, "Padding", b, "padding_mm", 0, 15, 0.5, 1, " mm")
         self._slider(lay, "Angoli", b, "corner_radius_mm", 0, 30, 0.5, 1, " mm")
 
@@ -525,7 +539,7 @@ class PropertiesPanel(QScrollArea):
         shadow_offset = self._slider(lay, "Offset ombra", t, "shadow_offset_mm", 0, 10, 0.2, 1, " mm")
         shadow_offset.setEnabled(t.shadow)
         shadow_check.toggled.connect(shadow_offset.setEnabled)
-        self._slider(lay, "Curvatura", t, "curvature", -2, 2, 0.05, 2)
+        self._slider(lay, "Curvatura", t, "curvature", -10, 10, 0.05, 2)
         self._slider(lay, "Rotazione", t, "rotation_deg", -180, 180, 1, 0, "°")
         self._slider(lay, "Interlinea", t, "line_spacing", 0.8, 2.0, 0.05, 2)
         self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")

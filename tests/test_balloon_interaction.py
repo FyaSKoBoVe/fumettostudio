@@ -119,6 +119,13 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertTrue(item.isSelected())
         self.assertEqual(len(item._handle_rects()), 8)
 
+    def test_nuvoletta_nuova_usa_due_bolle_di_coda(self) -> None:
+        self.w.add_balloon("cloud")
+
+        selected = self.c.selection
+        self.assertIsInstance(selected, Balloon)
+        self.assertEqual(selected.tail_dots, 2)
+
     def test_coda_trascinabile_con_undo(self) -> None:
         center = self.item.tail_handle_center()
         scene = QPointF(self.balloon.tail_x, self.balloon.tail_y)
@@ -131,10 +138,111 @@ class TestBalloonInteraction(unittest.TestCase):
         self.c.undo.undo()
         self.assertAlmostEqual(self.balloon.tail_x, 65.0, places=1)
 
+    def test_coda_esplosione_visibile_e_maniglia_trascinabile(self) -> None:
+        import core.render as R
+
+        self.balloon.kind = "burst"
+        self.balloon.tail_base_t = None
+        self.item.sync_from_model()
+        outline = R.balloon_outline_path(self.balloon)
+        path = R.balloon_path(self.balloon)
+        attach = R.tail_attachment_point(self.balloon)
+
+        self.assertGreater(path.boundingRect().bottom(), outline.boundingRect().bottom())
+        self.assertAlmostEqual(
+            R.balloon_outline_path(self.balloon).pointAtPercent(
+                R.tail_attachment_parameter(self.balloon, attach)
+            ).x(),
+            attach[0],
+            delta=0.1,
+        )
+        self.assertEqual(self.item._handle_at(self.item.tail_handle_center()), "tail")
+
+        handle = self.item.tail_handle_center()
+        target = QPointF(130.0, 160.0)
+        self.item.mousePressEvent(_FakeMouse(handle, QPointF(self.balloon.tail_x, self.balloon.tail_y)))
+        self.assertTrue(self.item._tail_drag)
+        self.item.mouseMoveEvent(_FakeMouse(handle, target))
+        self.item.mouseReleaseEvent(_FakeMouse(handle, target))
+        self.assertAlmostEqual(self.balloon.tail_x, target.x(), places=1)
+        self.assertAlmostEqual(self.balloon.tail_y, target.y(), places=1)
+
+    def test_contorno_unico_senza_bordo_sul_punto_di_attacco(self) -> None:
+        import core.render as R
+        from PySide6.QtGui import QImage, QPainter
+
+        self.balloon.text = ""
+        self.balloon.fill = "#ff0000"
+        self.balloon.border_color = "#000000"
+        self.balloon.tail_curve = 0.0
+        for kind in ("oval", "rect", "burst"):
+            with self.subTest(kind=kind):
+                self.balloon.kind = kind
+                self.balloon.tail_base_t = None
+                attach = R.tail_attachment_point(self.balloon)
+                path = R.balloon_path(self.balloon)
+                self.assertEqual(len(path.toSubpathPolygons()), 1)
+
+                image = QImage(240, 200, QImage.Format_ARGB32)
+                image.fill(Qt.transparent)
+                painter = QPainter(image)
+                painter.scale(2.0, 2.0)
+                R.draw_balloon(painter, self.balloon)
+                painter.end()
+
+                self.assertEqual(
+                    image.pixelColor(round(attach[0] * 2), round(attach[1] * 2)).name(),
+                    "#ff0000",
+                )
+
+    def test_cambio_tipo_esplosione_inizializza_coda_assente(self) -> None:
+        self.balloon.tail_x = 0.0
+        self.balloon.tail_y = 0.0
+
+        self.c.set_balloon_kind(self.balloon, "burst")
+
+        self.assertAlmostEqual(self.balloon.tail_x, self.balloon.x + self.balloon.w * 0.6)
+        self.assertAlmostEqual(self.balloon.tail_y, self.balloon.y + self.balloon.h + 8.0)
+
+    def test_coda_curva_riflette_il_drag_e_non_limita_il_valore(self) -> None:
+        import core.render as R
+        from PySide6.QtWidgets import QDoubleSpinBox
+
+        self.balloon.tail_curve = 0.0
+        self.balloon.tail_curve_t = 0.5
+        self.w.properties.show_element(self.balloon)
+        attach = R.tail_attachment_point(self.balloon)
+        dx = self.balloon.tail_x - attach[0]
+        dy = self.balloon.tail_y - attach[1]
+        length = (dx * dx + dy * dy) ** 0.5
+        normal_x, normal_y = -dy / length, dx / length
+        target = QPointF(
+            attach[0] + dx * 0.72 + normal_x * length * 0.4,
+            attach[1] + dy * 0.72 + normal_y * length * 0.4,
+        )
+        handle = self.item.curve_handle_center()
+        local_target = QPointF(target.x() - self.balloon.x, target.y() - self.balloon.y)
+
+        self.item.mousePressEvent(_FakeMouse(handle, self.item.mapToScene(handle)))
+        self.item.mouseMoveEvent(_FakeMouse(local_target, target))
+        self.item.mouseReleaseEvent(_FakeMouse(local_target, target))
+
+        spins = self.w.properties.findChildren(QDoubleSpinBox, "balloonTailCurve")
+        self.assertTrue(spins)
+        spin = spins[-1]
+        self.assertGreater(self.balloon.tail_curve, 1.0)
+        self.assertEqual(spin.decimals(), 2)
+        self.assertAlmostEqual(spin.value(), round(self.balloon.tail_curve, 2), places=2)
+        self.assertLess(spin.minimum(), -1e300)
+        self.assertGreater(spin.maximum(), 1e300)
+
+        spin.setValue(-2.5)
+        self.assertAlmostEqual(self.balloon.tail_curve, -2.5)
+
     def test_maniglia_curva_controlla_posizione_e_curvatura_per_tutti_i_tail(self) -> None:
         import core.render as R
 
-        for kind in ("oval", "rect", "cloud", "dashed", "radio"):
+        for kind in ("oval", "rect", "cloud", "dashed", "radio", "burst"):
             with self.subTest(kind=kind):
                 self.balloon.kind = kind
                 self.balloon.tail_base_t = None
@@ -195,6 +303,19 @@ class TestBalloonInteraction(unittest.TestCase):
         self.balloon.tail_base_t = 0.35
         self.assertEqual(R.balloon_outline_path(self.balloon), initial)
 
+    def test_nuvoletta_ha_lobi_morbidi_e_contorno(self) -> None:
+        import core.render as R
+
+        self.balloon.kind = "cloud"
+        outline = R.balloon_outline_path(self.balloon)
+        x, y, width, height = self.balloon.x, self.balloon.y, self.balloon.w, self.balloon.h
+
+        self.assertTrue(outline.contains(QPointF(x + width * 0.50, y + height * 0.08)))
+        self.assertTrue(outline.contains(QPointF(x + width * 0.08, y + height * 0.55)))
+        self.assertTrue(outline.contains(QPointF(x + width * 0.52, y + height * 0.90)))
+        self.assertFalse(outline.contains(QPointF(x + width * 0.48, y + height * 0.01)))
+        self.assertFalse(outline.contains(QPointF(x + width * 0.35, y + height * 0.16)))
+
     def test_attacco_coda_trascinabile_sul_contorno_con_undo(self) -> None:
         import core.render as R
 
@@ -214,6 +335,26 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertAlmostEqual(attached[1], target.y(), delta=0.1)
         self.c.undo.undo()
         self.assertIsNone(self.balloon.tail_base_t)
+
+    def test_base_coda_rientra_nel_contorno_a_ogni_angolazione(self) -> None:
+        import core.render as R
+
+        for kind in ("oval", "rect", "radio"):
+            for base_width in (6.0, 30.0):
+                with self.subTest(kind=kind, base_width=base_width):
+                    self.balloon.kind = kind
+                    self.balloon.tail_base_mm = base_width
+                    outline = R.balloon_outline_path(self.balloon)
+                    for parameter in (0.0, 0.03, 0.12, 0.25, 0.4, 0.5, 0.63, 0.8, 0.93, 0.99):
+                        with self.subTest(parameter=parameter):
+                            self.balloon.tail_base_t = parameter
+                            start, end, _contour_arc = R._tail_base_points(
+                                outline,
+                                parameter,
+                                max(1.0, base_width / 2.0),
+                            )
+                            self.assertTrue(outline.contains(QPointF(*start)))
+                            self.assertTrue(outline.contains(QPointF(*end)))
 
     def test_numero_pallini_modificabile_dalle_proprieta(self) -> None:
         from PySide6.QtWidgets import QSpinBox
@@ -401,6 +542,39 @@ class TestBalloonInteraction(unittest.TestCase):
             self.assertLessEqual(item_bounds.top(), text_bounds.y - box.y)
             self.assertGreaterEqual(item_bounds.right(), text_bounds.x - box.x + text_bounds.w)
             self.assertGreaterEqual(item_bounds.bottom(), text_bounds.y - box.y + text_bounds.h)
+
+    def test_curvatura_testo_libero_intervallo_proprieta(self) -> None:
+        from models.document import TextBox
+        from ui.widgets import SliderRow
+
+        box = TextBox()
+        self.w.properties.show_element(box)
+        curvature = next(
+            row for row in self.w.properties.findChildren(SliderRow) if row.label.text() == "Curvatura"
+        )
+        self.assertEqual(curvature.spin.minimum(), -10.0)
+        self.assertEqual(curvature.spin.maximum(), 10.0)
+
+    def test_ridimensionamento_testo_libero_mantiene_fermo_il_centro(self) -> None:
+        from models.document import TextBox
+
+        box = TextBox(x=40, y=50, w=80, h=30)
+        self.c.add_element(box)
+        center = (box.x + box.w / 2.0, box.y + box.h / 2.0)
+        item = self.c.scene.item_for(box)
+
+        self.c.set_property(box, "w", 120.0, "Cambia larghezza", merge=True)
+        self.assertEqual((box.x + box.w / 2.0, box.y + box.h / 2.0), center)
+        self.assertEqual(item.pos(), QPointF(20, 50))
+
+        self.c.set_property(box, "h", 50.0, "Cambia altezza", merge=True)
+        self.assertEqual((box.x + box.w / 2.0, box.y + box.h / 2.0), center)
+        self.assertEqual(item.pos(), QPointF(20, 40))
+
+        self.c.undo.undo()
+        self.assertEqual((box.x, box.y, box.w, box.h), (20.0, 50.0, 120.0, 30.0))
+        self.c.undo.undo()
+        self.assertEqual((box.x, box.y, box.w, box.h), (40.0, 50.0, 80.0, 30.0))
 
     def test_offset_ombra_testo_libero_aggiorna_anteprima_live(self) -> None:
         from unittest.mock import patch

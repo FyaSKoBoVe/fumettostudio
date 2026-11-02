@@ -21,6 +21,7 @@ from models.document import (
     PageSettings,
     Panel,
     PhotoState,
+    TextBox,
     TitleStyle,
     new_id,
 )
@@ -238,6 +239,25 @@ class EditorController(QObject):
 
     def set_property(self, element, attr: str, value, text: str = "Modifica proprietà", merge: bool = False) -> None:
         """Cambia una proprietà con undo (e merge per gli slider)."""
+        if isinstance(element, TextBox) and attr in ("w", "h"):
+            old = snapshot(element)
+            center_x = element.x + element.w / 2.0
+            center_y = element.y + element.h / 2.0
+            setattr(element, attr, value)
+            element.x = center_x - element.w / 2.0
+            element.y = center_y - element.h / 2.0
+            new = snapshot(element)
+            if old == new:
+                return
+            merge_key = f"{id(element)}:textbox-size:{attr}" if merge else None
+            self._push_state(text, element, old, new, merge_key)
+            item = self.scene.item_for(element)
+            if item is not None and hasattr(item, "sync_from_model"):
+                item.sync_from_model()
+            if not merge:
+                self.refresh()
+            return
+
         if isinstance(element, PhotoState):
             panel = next((p for p in self.page.panels if p.photo is element), None)
             if panel is not None:
@@ -333,13 +353,16 @@ class EditorController(QObject):
         elif kind in ("oval", "cloud", "dashed"):
             balloon.corner_radius_mm = 3.0
             balloon.align = "center"
+            if kind == "cloud":
+                balloon.tail_dots = 2
         elif kind == "burst":
             balloon.align = "center"
             balloon.uppercase = True
-        # coda: per didascalia/esplosione non serve, altrove riportala entro il bordo
-        if kind in ("caption", "burst") and not (old.get("tail_x") and True):
-            pass
-        if kind in ("rect", "oval", "cloud", "dashed", "radio") and balloon.tail_x == 0 and balloon.tail_y == 0:
+        if (
+            kind in ("rect", "oval", "cloud", "dashed", "radio", "burst")
+            and balloon.tail_x == 0
+            and balloon.tail_y == 0
+        ):
             balloon.tail_x = balloon.x + balloon.w * 0.6
             balloon.tail_y = balloon.y + balloon.h + 8
         new = snapshot(balloon)

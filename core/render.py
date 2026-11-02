@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import random
+from bisect import bisect_right
 from collections.abc import Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -204,8 +205,7 @@ def balloon_outline_path(baloon: Balloon) -> QPainterPath:
     elif baloon.kind == "oval" or baloon.kind == "dashed":
         base.addEllipse(r.x, r.y, r.w, r.h)
     elif baloon.kind == "cloud":
-        pts = _cloud_outline(r)
-        base = rounded_polygon_path(pts, 0.0)
+        base = _cloud_path(r)
     elif baloon.kind == "burst":
         pts = star_polygon(
             [(r.x, r.y), (r.right, r.y), (r.right, r.bottom), (r.x, r.bottom)],
@@ -231,7 +231,7 @@ def tail_attachment_point(baloon: Balloon) -> Point:
     target = (baloon.tail_x, baloon.tail_y)
     if baloon.kind == "oval":
         return _nearest_point_on_ellipse(r, center, target)
-    if baloon.kind in ("cloud", "dashed"):
+    if baloon.kind in ("cloud", "dashed", "burst"):
         path = balloon_outline_path(baloon)
         parameter = _nearest_path_parameter(path, target)
         point = path.pointAtPercent(parameter)
@@ -269,10 +269,90 @@ def _nearest_path_parameter(path: QPainterPath, target: Point) -> float:
     return best_t
 
 
+def _tail_base_points(
+    path: QPainterPath, parameter: float, half_width: float
+) -> tuple[Point, Point, list[Point]]:
+    """Estremi interni della base e arco del contorno che li collega."""
+    start_distance, end_distance, total_length, start_parameter, end_parameter = _tail_base_geometry(
+        path, parameter, half_width
+    )
+    if total_length <= 1e-9:
+        point = path.pointAtPercent(parameter)
+        same_point = (point.x(), point.y())
+        return same_point, same_point, [same_point]
+
+    points: list[Point] = []
+    for point_parameter in (start_parameter, end_parameter):
+        point = path.pointAtPercent(point_parameter)
+        tangent_step = min(0.01, max(1e-5, 0.2 / total_length))
+        before = path.pointAtPercent((point_parameter - tangent_step) % 1.0)
+        after = path.pointAtPercent((point_parameter + tangent_step) % 1.0)
+        dx, dy = after.x() - before.x(), after.y() - before.y()
+        length = math.hypot(dx, dy) or 1.0
+        normal = (-dy / length, dx / length)
+        inset = min(1.2, total_length * 0.02)
+        probe = max(0.1, inset * 0.25)
+        probe_point = QPointF(point.x() + normal[0] * probe, point.y() + normal[1] * probe)
+        if not path.contains(probe_point):
+            normal = (-normal[0], -normal[1])
+        points.append((point.x() + normal[0] * inset, point.y() + normal[1] * inset))
+
+    arc_steps = max(12, int((end_distance - start_distance) % total_length * 4))
+    contour_arc = []
+    arc_span = (end_parameter - start_parameter) % 1.0
+    for i in range(arc_steps + 1):
+        point_parameter = (start_parameter + arc_span * i / arc_steps) % 1.0
+        point = path.pointAtPercent(point_parameter)
+        contour_arc.append((point.x(), point.y()))
+    return points[0], points[1], contour_arc
+
+
+def _tail_base_geometry(
+    path: QPainterPath, parameter: float, half_width: float
+) -> tuple[float, float, float, float, float]:
+    """Lunghezze d'arco e parametri dei due lati della base della coda."""
+    total_length = path.length()
+    if total_length <= 1e-9:
+        return 0.0, 0.0, 0.0, parameter, parameter
+
+    sample_count = max(128, min(1024, int(total_length * 2)))
+    cumulative = [0.0]
+    previous = path.pointAtPercent(0.0)
+    for i in range(1, sample_count + 1):
+        point = path.pointAtPercent(i / sample_count)
+        cumulative.append(cumulative[-1] + math.hypot(point.x() - previous.x(), point.y() - previous.y()))
+        previous = point
+    total_length = cumulative[-1]
+
+    scaled = min(1.0, max(0.0, parameter)) * sample_count
+    index = min(sample_count - 1, int(scaled))
+    fraction = scaled - index
+    attachment_length = cumulative[index] + (cumulative[index + 1] - cumulative[index]) * fraction
+    inset = min(1.2, total_length * 0.02)
+    side_length = min(max(0.5, half_width) + inset, total_length * 0.12)
+    start_distance = (attachment_length - side_length) % total_length
+    end_distance = (attachment_length + side_length) % total_length
+
+    def parameter_at_distance(distance: float) -> float:
+        distance %= total_length
+        index = max(0, min(sample_count - 1, bisect_right(cumulative, distance) - 1))
+        segment_length = cumulative[index + 1] - cumulative[index]
+        fraction = (distance - cumulative[index]) / segment_length if segment_length > 1e-9 else 0.0
+        return (index + fraction) / sample_count
+
+    return (
+        start_distance,
+        end_distance,
+        total_length,
+        parameter_at_distance(start_distance),
+        parameter_at_distance(end_distance),
+    )
+
+
 def balloon_path(baloon: Balloon, include_tail: bool = True) -> QPainterPath:
     """Percorso completo del fumetto (forma + coda)."""
     base = balloon_outline_path(baloon)
-    if not include_tail or baloon.kind in ("caption", "burst"):
+    if not include_tail or baloon.kind == "caption":
         return base
 
     bx, by = tail_attachment_point(baloon)
@@ -310,18 +390,27 @@ def balloon_path(baloon: Balloon, include_tail: bool = True) -> QPainterPath:
 
     # Coda triangolare con curvatura su entrambi i lati (stessa direzione).
     half = max(1.0, baloon.tail_base_mm / 2.0)
-    cx, cy = baloon.bounds().center
-    vx, vy = bx - cx, by - cy
-    vl = math.hypot(vx, vy) or 1.0
-    nx, ny = -vy / vl, vx / vl
+    attachment_parameter = (
+        baloon.tail_base_t
+        if baloon.tail_base_t is not None
+        else _nearest_path_parameter(base, (bx, by))
+    )
+    _start_distance, _end_distance, total_length, start_parameter, end_parameter = _tail_base_geometry(
+        base, attachment_parameter, half
+    )
+    base_start = base.pointAtPercent(start_parameter)
+    base_end = base.pointAtPercent(end_parameter)
     mx_right, my_right = control
-    mx_left, my_left = mx_right, my_right
-    # Disegna la coda con due curve bezier
-    tail.moveTo(bx + nx * half, by + ny * half)
-    tail.quadTo(mx_right, my_right, tx, ty)
-    tail.quadTo(mx_left, my_left, bx - nx * half, by - ny * half)
+    tail.moveTo(base_start)
+    tail.quadTo(QPointF(mx_right, my_right), QPointF(tx, ty))
+    tail.quadTo(QPointF(mx_right, my_right), base_end)
+    remaining_span = (start_parameter - end_parameter) % 1.0
+    contour_steps = max(64, min(8192, int(total_length * remaining_span * 16)))
+    for index in range(1, contour_steps + 1):
+        parameter = (end_parameter + remaining_span * index / contour_steps) % 1.0
+        tail.lineTo(base.pointAtPercent(parameter))
     tail.closeSubpath()
-    return base.united(tail)
+    return tail
 
 
 def _nearest_point_on_rect(r: RectMM, center: Point, target: Point) -> Point:
@@ -377,18 +466,48 @@ def _nearest_point_on_ellipse(r: RectMM, center: Point, target: Point) -> Point:
     return (cx + (r.w / 2.0) * math.cos(theta), cy + (r.h / 2.0) * math.sin(theta))
 
 def _cloud_outline(r: RectMM) -> list[Point]:
-    """Profilo di nuvoletta: ellisse ondulata con ampiezza proporzionale."""
+    """Profilo a lobi morbidi per una nuvoletta."""
     pts: list[Point] = []
-    n = 28
+    lobes = 8
+    n = lobes * 12
     cx, cy = r.center
-    amp = min(r.w, r.h) * 0.07
+    amp = min(r.w, r.h) * 0.13
     for i in range(n):
         a = 2 * math.pi * i / n
-        ripple = 1.0 + (0.08 if i % 2 == 0 else -0.04)
-        x = cx + math.cos(a) * (r.w / 2.0 + amp * ripple)
-        y = cy + math.sin(a) * (r.h / 2.0 + amp * ripple)
+        bulge = amp * (0.5 + 0.5 * math.cos(lobes * a))
+        x = cx + math.cos(a) * (r.w / 2.0 - amp + bulge)
+        y = cy + math.sin(a) * (r.h / 2.0 - amp + bulge)
         pts.append((x, y))
     return pts
+
+
+def _cloud_path(r: RectMM) -> QPainterPath:
+    """Nuvoletta asimmetrica a lobi, con curve simili a un tratto disegnato."""
+    path = QPainterPath()
+
+    def point(x: float, y: float) -> Point:
+        return (r.x + x * r.w, r.y + y * r.h)
+
+    path.moveTo(*point(0.13, 0.37))
+    curves = (
+        ((0.10, 0.35), (0.08, 0.38), (0.08, 0.43)),
+        ((0.02, 0.46), (0.01, 0.56), (0.06, 0.61)),
+        ((0.04, 0.71), (0.10, 0.77), (0.17, 0.75)),
+        ((0.16, 0.84), (0.22, 0.88), (0.30, 0.84)),
+        ((0.32, 0.96), (0.43, 0.98), (0.49, 0.88)),
+        ((0.56, 0.98), (0.67, 0.93), (0.70, 0.84)),
+        ((0.79, 0.91), (0.89, 0.84), (0.88, 0.74)),
+        ((0.99, 0.69), (1.00, 0.57), (0.92, 0.50)),
+        ((0.99, 0.41), (0.94, 0.29), (0.83, 0.29)),
+        ((0.80, 0.17), (0.69, 0.13), (0.61, 0.20)),
+        ((0.57, 0.02), (0.40, 0.02), (0.34, 0.20)),
+        ((0.27, 0.08), (0.15, 0.13), (0.16, 0.29)),
+        ((0.14, 0.31), (0.13, 0.34), (0.13, 0.37)),
+    )
+    for control1, control2, end in curves:
+        path.cubicTo(*point(*control1), *point(*control2), *point(*end))
+    path.closeSubpath()
+    return path
 
 
 def _zigzag_outline(r: RectMM, teeth: int = 10) -> list[Point]:

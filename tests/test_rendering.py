@@ -66,6 +66,29 @@ class TestRendering(unittest.TestCase):
         self.assertGreater(top[0], 120, f"alto non rosso: {top}")
         self.assertGreater(bottom[2], 120, f"basso non blu: {bottom}")
 
+    def test_render_tiled_matches_single_tile_preview(self) -> None:
+        from export.image_export import RenderOptions, render_page
+
+        page = self._doc().pages[0]
+        page.title.enabled = False
+        tiled = render_page(
+            page,
+            RenderOptions(dpi=96, include_bleed=True, crop_marks=True, tile_mm=120),
+        ).image
+        single_tile = render_page(
+            page,
+            RenderOptions(dpi=96, include_bleed=True, crop_marks=True, tile_mm=10000),
+        ).image
+
+        tiled_pixels = np.frombuffer(tiled.constBits(), dtype=np.uint8).reshape(
+            (tiled.height(), tiled.bytesPerLine())
+        )[:, : tiled.width() * 4].reshape((tiled.height(), tiled.width(), 4))
+        single_tile_pixels = np.frombuffer(single_tile.constBits(), dtype=np.uint8).reshape(
+            (single_tile.height(), single_tile.bytesPerLine())
+        )[:, : single_tile.width() * 4].reshape((single_tile.height(), single_tile.width(), 4))
+        different_pixels = np.any(tiled_pixels != single_tile_pixels, axis=2).sum()
+        self.assertLess(different_pixels, tiled.width() * tiled.height() * 0.01)
+
     def test_pixel_e_dpi_pagina(self) -> None:
         from export.image_export import RenderOptions, export_page_image, page_pixel_size
 

@@ -65,12 +65,15 @@ class PrintPreviewDialog(QDialog):
         self.progress.setVisible(False)
         side.addWidget(self.progress)
         row = QHBoxLayout()
+        self.btn_print = QPushButton("Stampa…")
+        self.btn_print.clicked.connect(self._print)
         self.btn_pdf = QPushButton("Esporta PDF…")
         self.btn_pdf.clicked.connect(self._export_pdf)
         btn_img = QPushButton("Esporta pagina PNG…")
         btn_img.clicked.connect(self._export_png)
         btn_close = QPushButton("Chiudi")
         btn_close.clicked.connect(self.reject)
+        row.addWidget(self.btn_print)
         row.addWidget(self.btn_pdf)
         row.addWidget(btn_img)
         row.addWidget(btn_close)
@@ -221,6 +224,26 @@ class PrintPreviewDialog(QDialog):
             self._resize_timer.start()
 
     # ------------------------------------------------------------ export
+    def _print(self) -> None:
+        from ui.printing import print_document
+
+        self.btn_print.setEnabled(False)
+        self.progress.setVisible(True)
+        self.progress.setValue(0)
+        try:
+            if print_document(
+                self.doc,
+                self._options(),
+                self,
+                lambda fraction, message: self._progress(fraction, message),
+            ):
+                self.info.setText("Stampa inviata alla stampante.")
+        except Exception as exc:
+            QMessageBox.critical(self, "Errore di stampa", str(exc))
+        finally:
+            self.progress.setVisible(False)
+            self.btn_print.setEnabled(True)
+
     def _export_pdf(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "Esporta PDF", self.doc.title or "fumetto.pdf", "PDF (*.pdf)")
         if not path:

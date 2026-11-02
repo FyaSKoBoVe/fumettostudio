@@ -398,7 +398,7 @@ class Balloon:
     h: float = 24.0
     tail_x: float = 60.0
     tail_y: float = 70.0
-    tail_curve: float = 0.0  # -1..1 (curvatura della coda)
+    tail_curve: float = 0.0  # scostamento laterale normalizzato della coda
     tail_curve_t: float = 0.5  # posizione normalizzata della maniglia lungo la coda
     tail_base_mm: float = 6.0  # ampiezza base della coda
     tail_base_t: float | None = None  # posizione normalizzata dell'attacco sul contorno
@@ -470,7 +470,7 @@ class TextBox:
     shadow_offset_mm: float = 0.8
     align: str = "center"
     line_spacing: float = 1.05
-    curvature: float = 0.0  # -2..2, testo su arco
+    curvature: float = 0.0  # -10..10, testo su arco
     rotation_deg: float = 0.0
     uppercase: bool = True
     opacity: float = 1.0

@@ -291,6 +291,7 @@ class MainWindow(QMainWindow):
         self.act_import = self._act("Importa foto…", self.choose_photo, "Ctrl+I")
         self.act_export_pdf = self._act("Esporta PDF…", self.export_pdf, "Ctrl+E")
         self.act_export_page = self._act("Esporta pagina…", self.export_page, "Ctrl+Shift+E")
+        self.act_print = self._act("Stampa…", self.print_document, "Ctrl+Shift+P", "🖨")
         self.act_print_preview = self._act("Anteprima di stampa…", self.print_preview, "Ctrl+P")
         self.act_quit = self._act("Esci", self.close, "Ctrl+Q")
         self.act_undo = self._act("Annulla", self.controller.undo.undo, "Ctrl+Z", "↶")
@@ -398,7 +399,7 @@ class MainWindow(QMainWindow):
         for a in (self.act_undo, self.act_redo):
             tb.addAction(a)
         tb.addSeparator()
-        for a in (self.act_print_preview, self.act_export_pdf):
+        for a in (self.act_print, self.act_print_preview, self.act_export_pdf):
             tb.addAction(a)
         tb.addSeparator()
         for a in (self.act_zoom_out, self.act_fit, self.act_zoom_in):
@@ -498,6 +499,7 @@ class MainWindow(QMainWindow):
             self.act_save,
             self.act_save_as,
             self.act_import,
+            self.act_print,
             self.act_print_preview,
             self.act_export_pdf,
             self.act_export_page,
@@ -774,6 +776,7 @@ class MainWindow(QMainWindow):
             h=28,
             tail_x=cx,
             tail_y=cy + 34,
+            tail_dots=2 if kind == "cloud" else 3,
             z=max([x.z for x in self.controller.page.balloons] + [0.0]) + 1,
         )
         self.controller.add_element(b, "Aggiungi fumetto")
@@ -870,6 +873,17 @@ class MainWindow(QMainWindow):
     def print_preview(self) -> None:
         dlg = PrintPreviewDialog(self.doc, self.controller.page_index, self)
         dlg.exec()
+
+    def print_document(self, options=None) -> None:
+        from export.pdf_export import PdfOptions
+        from ui.printing import print_document
+
+        opts = options or PdfOptions(dpi=300, include_bleed=False, crop_marks=False)
+        try:
+            if print_document(self.doc, opts, self, lambda _f, message: self._status(message)):
+                self._status("Stampa inviata alla stampante.")
+        except Exception as exc:
+            QMessageBox.critical(self, "Errore di stampa", str(exc))
 
     def export_pdf(self) -> None:
         self.print_preview()
@@ -1105,6 +1119,7 @@ class MainWindow(QMainWindow):
             "<tr><td><b>Ctrl+Shift+] / [</b></td><td>Porta avanti / In fondo</td></tr>"
             "<tr><td><b>Ctrl+L</b></td><td>Blocca / Sblocca elemento</td></tr>"
             "<tr><td><b>Ctrl+P</b></td><td>Anteprima di stampa</td></tr>"
+            "<tr><td><b>Ctrl+Shift+P</b></td><td>Stampa</td></tr>"
             "<tr><td><b>Ctrl+E</b></td><td>Esporta PDF</td></tr>"
             "<tr><td><b>Ctrl+T</b></td><td>Attiva/Disattiva tema scuro</td></tr>"
             "</table>"

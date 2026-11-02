@@ -193,10 +193,18 @@ def render_page(
         if tw <= 0 or th <= 0:
             continue
         painter.save()
-        # tile: coordinate mm → pixel del tile
-        painter.setClipRect(QRectF(tx, ty, tw, th))
-        painter.translate(tx - ox_mm * px_per_mm, ty - oy_mm * px_per_mm)
+        # Mantiene le coordinate della pagina e ritaglia in mm: impostare il
+        # clip prima della trasformazione lo faceva scalare/spostare col tile.
+        painter.translate(-ox_mm * px_per_mm, -oy_mm * px_per_mm)
         painter.scale(px_per_mm, px_per_mm)
+        painter.setClipRect(
+            QRectF(
+                tx / px_per_mm + ox_mm,
+                ty / px_per_mm + oy_mm,
+                tw / px_per_mm,
+                th / px_per_mm,
+            )
+        )
         _draw_page_content(painter, page, images)
         painter.restore()
         done += 1

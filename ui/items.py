@@ -855,7 +855,7 @@ class BalloonItem(QGraphicsObject):
             t.translate(-cx, -cy)
             pos = t.map(pos)
         tol = self._screen_mm(self.HANDLE_MM)  # area cliccabile costante a schermo
-        if self.balloon.kind not in ("caption", "burst"):
+        if self.balloon.kind != "caption":
             tail_handles = (
                 ("tail_base", self.tail_base_handle_center(), self.tail_base_handle_rect()),
                 ("tail", self.tail_handle_center(), self.tail_handle_rect()),
@@ -920,7 +920,7 @@ class BalloonItem(QGraphicsObject):
             painter.setBrush(brush)
             painter.drawRect(QRectF(x - half, y - half, 2 * half, 2 * half))
         # Maniglia di attacco sul contorno.
-        if b.kind not in ("caption", "burst"):
+        if b.kind != "caption":
             attach_x, attach_y = R.tail_attachment_point(b)
             attach = QPointF(attach_x - b.x, attach_y - b.y)
             base = self.tail_base_handle_center()
@@ -938,7 +938,7 @@ class BalloonItem(QGraphicsObject):
                 QPointF(base.x(), base.y() + base_r * 0.6),
             )
         # Maniglia della punta della coda.
-        if b.kind not in ("caption", "burst"):
+        if b.kind != "caption":
             c = self.tail_handle_center()
             painter.setPen(QPen(QColor("#d93a2b"), line * 1.4))
             painter.setBrush(QColor("#fff4f2"))
