@@ -355,16 +355,10 @@ def ensure_fonts_dir() -> Path:
     return FONTS_DIR
 
 
-def missing_font_files() -> list[str]:
-    """Elenco dei file font attesi ma assenti (per un messaggio d'avviso)."""
-    missing: list[str] = []
-    for spec in BUILTIN_FONTS:
-        if spec.license.startswith("Freeware"):
-            continue
-        for name in spec.files.values():
-            if not (FONTS_DIR / name).exists():
-                missing.append(name)
-    return missing
+def missing_font_files(fonts_dir: Path | None = None) -> list[str]:
+    """Font scaricabili mancanti; esclude i ripieghi di sistema e i font manuali."""
+    directory = Path(fonts_dir) if fonts_dir is not None else FONTS_DIR
+    return [name for name in download_manifest() if not (directory / name).is_file()]
 
 
 def env_font_override() -> Path | None:

@@ -59,6 +59,16 @@ class _FakePanelMouse:
         pass
 
 
+def _cursor_is_blue_hand(cursor) -> bool:
+    image = cursor.pixmap().toImage()
+    return any(
+        (color := image.pixelColor(x, y)).blue() > color.red() * 2
+        and color.blue() > color.green()
+        for x in range(image.width())
+        for y in range(image.height())
+    )
+
+
 class TestTemplates(unittest.TestCase):
     """Template personalizzati: salvataggio, normalizzazione, riuso su formati diversi."""
 
@@ -330,6 +340,61 @@ class TestPageTitleFormat(unittest.TestCase):
         self.assertEqual(page.settings.to_dict(), new_settings)
         self.assertEqual(page.title.to_dict(), new_title)
 
+    def test_cambio_formato_scala_tutti_gli_elementi_con_undo_redo(self) -> None:
+        from models.document import Balloon, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        page = controller.page
+        panel = Panel(x=20, y=30, w=60, h=40)
+        panel.set_outline([(20, 30), (80, 30), (75, 70), (25, 70)])
+        balloon = Balloon(x=90, y=50, w=40, h=24, tail_x=145, tail_y=100)
+        text = TextBox(x=25, y=140, w=50, h=20)
+        page.panels.append(panel)
+        page.balloons.append(balloon)
+        page.texts.append(text)
+        controller.scene.set_page(controller.doc, page)
+
+        before = {
+            "panel": panel.to_dict(),
+            "balloon": balloon.to_dict(),
+            "text": text.to_dict(),
+            "title": page.title.to_dict(),
+        }
+        old_settings = page.settings.to_dict()
+        old_width, old_height = page.settings.size()
+        page.settings.format_key = "manga_b6"
+        new_settings = page.settings.to_dict()
+        new_width, new_height = page.settings.size()
+        scale_x, scale_y = new_width / old_width, new_height / old_height
+        controller.undo_push_settings("Cambia formato", old_settings, new_settings)
+
+        self.assertAlmostEqual(panel.x, before["panel"]["x"] * scale_x)
+        self.assertAlmostEqual(panel.polygon[2][0], before["panel"]["polygon"][2][0] * scale_x)
+        self.assertAlmostEqual(panel.polygon[2][1], before["panel"]["polygon"][2][1] * scale_y)
+        self.assertAlmostEqual(balloon.tail_x, before["balloon"]["tail_x"] * scale_x)
+        self.assertAlmostEqual(balloon.tail_y, before["balloon"]["tail_y"] * scale_y)
+        self.assertAlmostEqual(text.w, before["text"]["w"] * scale_x)
+
+        after = {
+            "panel": panel.to_dict(),
+            "balloon": balloon.to_dict(),
+            "text": text.to_dict(),
+            "title": page.title.to_dict(),
+        }
+        controller.undo.undo()
+        self.assertEqual(page.settings.to_dict(), old_settings)
+        self.assertEqual(panel.to_dict(), before["panel"])
+        self.assertEqual(balloon.to_dict(), before["balloon"])
+        self.assertEqual(text.to_dict(), before["text"])
+        self.assertEqual(page.title.to_dict(), before["title"])
+        controller.undo.redo()
+        self.assertEqual(page.settings.to_dict(), new_settings)
+        self.assertEqual(panel.to_dict(), after["panel"])
+        self.assertEqual(balloon.to_dict(), after["balloon"])
+        self.assertEqual(text.to_dict(), after["text"])
+
 
 class TestPanelBalloonOrdering(unittest.TestCase):
     """Comandi di profondità condivisi fra vignette e fumetti."""
@@ -361,6 +426,227 @@ class TestPanelBalloonOrdering(unittest.TestCase):
         self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
         controller.send_to_back(other_panel)
         self.assertLess(controller.scene.item_for(other_panel).zValue(), controller.scene.item_for(panel).zValue())
+
+    def test_sposta_in_avanti_tra_vignette_e_fumetti_con_undo_redo(self) -> None:
+        from models.document import Balloon
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        balloon = Balloon(x=20, y=20, w=40, h=25)
+        panel = Panel(x=20, y=20, w=60, h=40)
+        controller.add_element(balloon)
+        controller.add_element(panel)
+        before = controller.scene.item_for(panel).zValue()
+
+        controller.move_forward(panel)
+
+        self.assertGreater(controller.scene.item_for(panel).zValue(), before)
+        self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        controller.undo.undo()
+        self.assertAlmostEqual(controller.scene.item_for(panel).zValue(), before)
+        controller.undo.redo()
+        self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+
+    def test_sposta_avanti_e_indietro_su_testo_libero_con_undo_redo(self) -> None:
+        from models.document import Balloon, TextBox
+        from PySide6.QtWidgets import QMenu
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        text = TextBox(x=20, y=20)
+        balloon = Balloon(x=30, y=30)
+        controller.add_element(text)
+        controller.add_element(balloon)
+        text_item = controller.scene.item_for(text)
+        balloon_item = controller.scene.item_for(balloon)
+        context_menu = QMenu()
+        controller.populate_context_menu(context_menu, text_item)
+        actions = {action.text(): action for action in context_menu.actions()}
+        self.assertIn("Sposta in avanti", actions)
+        self.assertIn("Sposta dietro", actions)
+
+        self.assertGreater(text_item.zValue(), balloon_item.zValue())
+        actions["Sposta dietro"].trigger()
+        self.assertLess(text_item.zValue(), balloon_item.zValue())
+        controller.undo.undo()
+        self.assertGreater(text_item.zValue(), balloon_item.zValue())
+        controller.undo.redo()
+        self.assertLess(text_item.zValue(), balloon_item.zValue())
+
+        controller.move_forward(text)
+        self.assertGreater(text_item.zValue(), balloon_item.zValue())
+        controller.undo.undo()
+        self.assertLess(text_item.zValue(), balloon_item.zValue())
+        controller.undo.redo()
+        self.assertGreater(text_item.zValue(), balloon_item.zValue())
+
+
+class TestObjectGroups(unittest.TestCase):
+    """Raggruppamento persistente e modifiche di gruppo annullabili."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_gruppa_separa_e_persistenza_su_duplicazione_pagina(self) -> None:
+        from models.document import Balloon, ElementGroup, TitleStyle
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=20, y=20, w=60, h=40)
+        balloon = Balloon(x=30, y=30, w=40, h=25)
+        controller.add_element(panel)
+        controller.add_element(balloon)
+        controller.scene.item_for(panel).setSelected(True)
+        controller.scene.item_for(balloon).setSelected(True)
+
+        controller.group_selection()
+
+        self.assertEqual(len(controller.page.groups), 1)
+        self.assertEqual(
+            set(controller.page.groups[0].members),
+            {panel.id, balloon.id},
+        )
+        controller.undo.undo()
+        self.assertEqual(controller.page.groups, [])
+        controller.undo.redo()
+        duplicate = controller.page.copy()
+        duplicate_member_ids = {panel.id for panel in duplicate.panels} | {balloon.id for balloon in duplicate.balloons}
+        self.assertEqual(set(duplicate.groups[0].members), duplicate_member_ids)
+        duplicate.groups.append(ElementGroup(members=["title", duplicate.panels[0].id]))
+        duplicate_copy = duplicate.copy()
+        self.assertIn("title", duplicate_copy.groups[-1].members)
+        self.assertIn(duplicate_copy.panels[0].id, duplicate_copy.groups[-1].members)
+        controller.ungroup_selection()
+        self.assertEqual(controller.page.groups, [])
+        controller.undo.undo()
+        self.assertEqual(len(controller.page.groups), 1)
+        self.assertIsInstance(controller.page.title, TitleStyle)
+        self.assertIsInstance(ElementGroup.from_dict(controller.page.groups[0].to_dict()), ElementGroup)
+
+    def test_trascinamento_e_cancellazione_del_gruppo_undo_redo(self) -> None:
+        from models.document import Balloon
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=20, y=20, w=60, h=40)
+        balloon = Balloon(x=30, y=30, w=40, h=25, tail_x=45, tail_y=70)
+        controller.add_element(panel)
+        controller.add_element(balloon)
+        controller.scene.item_for(panel).setSelected(True)
+        controller.scene.item_for(balloon).setSelected(True)
+        controller.group_selection()
+
+        controller.begin_drag(panel)
+        panel_item = controller.scene.item_for(panel)
+        panel_item.setPos(panel_item.pos().x() + 5, panel_item.pos().y() + 7)
+        panel.x += 5
+        panel.y += 7
+        balloon_item = controller.scene.item_for(balloon)
+        balloon_item.setPos(balloon_item.pos().x() + 5, balloon_item.pos().y() + 7)
+        controller.end_drag(panel)
+        self.assertAlmostEqual(balloon.x, 35)
+        self.assertAlmostEqual(balloon.y, 37)
+        controller.undo.undo()
+        self.assertAlmostEqual(panel.x, 20)
+        self.assertAlmostEqual(balloon.x, 30)
+
+        controller.delete_selection()
+        self.assertEqual(controller.page.panels, [])
+        self.assertEqual(controller.page.balloons, [])
+        controller.undo.undo()
+        self.assertEqual(len(controller.page.panels), 1)
+        self.assertEqual(len(controller.page.balloons), 1)
+        self.assertEqual(len(controller.page.groups), 1)
+        controller.undo.redo()
+        self.assertEqual(controller.page.panels, [])
+        self.assertEqual(controller.page.balloons, [])
+
+    def test_ridimensionamento_da_proprieta_scala_il_gruppo_in_entrambi_gli_assi(self) -> None:
+        from models.document import Balloon, ElementGroup, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        balloon = Balloon(x=20, y=30, w=40, h=20, tail_x=80, tail_y=90)
+        text = TextBox(x=100, y=80, w=50, h=20)
+        controller.add_element(balloon)
+        controller.add_element(text)
+        group = ElementGroup(members=[balloon.id, text.id])
+        controller.page.groups.append(group)
+
+        controller.set_property(balloon, "w", 80.0, text="Larghezza", merge=True)
+        self.assertAlmostEqual(balloon.w, 80.0)
+        self.assertAlmostEqual(text.x, 160.0)
+        self.assertAlmostEqual(text.w, 100.0)
+        self.assertAlmostEqual(balloon.tail_x, 120.0)
+        controller.undo.undo()
+        self.assertAlmostEqual(balloon.w, 40.0)
+        self.assertAlmostEqual(text.x, 100.0)
+        self.assertAlmostEqual(text.w, 50.0)
+
+        controller.set_property(balloon, "h", 40.0, text="Altezza")
+        self.assertAlmostEqual(balloon.h, 40.0)
+        self.assertAlmostEqual(text.y, 120.0)
+        self.assertAlmostEqual(text.h, 40.0)
+        controller.undo.undo()
+        self.assertAlmostEqual(balloon.h, 20.0)
+        self.assertAlmostEqual(text.y, 80.0)
+        self.assertAlmostEqual(text.h, 20.0)
+
+    def test_ridimensionamento_da_maniglia_scala_tutto_il_gruppo(self) -> None:
+        from models.document import Balloon, ElementGroup, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        balloon = Balloon(x=20, y=30, w=40, h=20)
+        text = TextBox(x=100, y=80, w=50, h=20)
+        controller.add_element(balloon)
+        controller.add_element(text)
+        controller.page.groups.append(ElementGroup(members=[balloon.id, text.id]))
+
+        controller.begin_drag(balloon, resize_handle="e")
+        balloon.w = 80.0
+        controller.end_drag(balloon)
+
+        self.assertAlmostEqual(balloon.w, 80.0)
+        self.assertAlmostEqual(text.x, 180.0)
+        self.assertAlmostEqual(text.w, 100.0)
+        controller.undo.undo()
+        self.assertAlmostEqual(balloon.w, 40.0)
+        self.assertAlmostEqual(text.x, 100.0)
+        self.assertAlmostEqual(text.w, 50.0)
+
+    def test_ridimensionamento_lato_vignetta_scala_tutto_il_gruppo(self) -> None:
+        from models.document import ElementGroup, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=20, y=30, w=40, h=20)
+        text = TextBox(x=100, y=80, w=50, h=20)
+        controller.add_element(panel)
+        controller.add_element(text)
+        controller.page.groups.append(ElementGroup(members=[panel.id, text.id]))
+
+        controller.begin_crop(panel, resize_handle="right")
+        panel.w = 80.0
+        controller.commit_crop(panel)
+
+        self.assertAlmostEqual(panel.w, 80.0)
+        self.assertAlmostEqual(text.x, 180.0)
+        self.assertAlmostEqual(text.w, 100.0)
+        controller.undo.undo()
+        self.assertAlmostEqual(panel.w, 40.0)
+        self.assertAlmostEqual(text.x, 100.0)
+        self.assertAlmostEqual(text.w, 50.0)
 
 
 class TestPolygon(unittest.TestCase):
@@ -478,6 +764,56 @@ class TestPolygon(unittest.TestCase):
 
         self.assertIsNone(item._crop_drag)
         self.assertEqual((panel.x, panel.y, panel.w, panel.h), before)
+
+    def test_cursore_maniglia_vignetta_aperto_al_rilascio_chiuso_mentre_trascina(self) -> None:
+        from PySide6.QtCore import QPointF, Qt
+        from ui.scene import PageScene
+        from ui.items import _hand_cursor
+
+        doc = ComicDocument()
+        scene = PageScene(None)
+        scene.set_page(doc, doc.pages[0])
+        panel = Panel(x=20, y=30, w=60, h=40)
+        item = scene.add_panel_item(panel)
+        item.set_crop_mode(True)
+        local_handle = QPointF(panel.w, panel.h / 2)
+        scene_handle = QPointF(panel.x + panel.w, panel.y + panel.h / 2)
+
+        item._update_handle_cursor(local_handle)
+        self.assertTrue(_cursor_is_blue_hand(item.cursor()))
+        item.mousePressEvent(_FakePanelMouse(local_handle, scene_handle))
+        self.assertEqual(item.cursor().pixmap().toImage(), _hand_cursor(True).pixmap().toImage())
+        item.mouseReleaseEvent(_FakePanelMouse(local_handle, scene_handle))
+        self.assertEqual(item.cursor().pixmap().toImage(), _hand_cursor().pixmap().toImage())
+
+        body = QPointF(panel.w / 2, panel.h / 2)
+        item._update_handle_cursor(body)
+        self.assertEqual(item.cursor().shape(), Qt.CrossCursor)
+
+    def test_maniglie_laterali_vignetta_inclinata_ridimensionano_in_entrambi_i_lati(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.scene import PageScene
+
+        for edge, delta in (("left", -8.0), ("right", 8.0)):
+            with self.subTest(edge=edge):
+                doc = ComicDocument()
+                scene = PageScene(None)
+                scene.set_page(doc, doc.pages[0])
+                scene.snap_enabled = False
+                panel = Panel(x=20, y=30, w=60, h=40, skew_top_mm=12, skew_bottom_mm=-8)
+                item = scene.add_panel_item(panel)
+                item.set_crop_mode(True)
+                bounds = panel.bounds()
+                grip = dict(item._grip_rects())[edge].center()
+                start = QPointF(bounds.x + grip.x(), bounds.y + grip.y())
+
+                self.assertTrue(item.shape().contains(grip))
+                self.assertEqual(item._edge_at(grip), edge)
+                item.mousePressEvent(_FakePanelMouse(grip, start))
+                item.mouseMoveEvent(_FakePanelMouse(grip, start + QPointF(delta, 0)))
+                item.mouseReleaseEvent(_FakePanelMouse(grip, start + QPointF(delta, 0)))
+
+                self.assertAlmostEqual(panel.w, 60 + abs(delta))
 
     def test_maniglie_vertici_disegnate_sui_vertici_della_vignetta(self) -> None:
         from PySide6.QtGui import QImage, QPainter

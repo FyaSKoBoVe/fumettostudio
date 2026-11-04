@@ -193,6 +193,21 @@ class TestFonts(unittest.TestCase):
         manifest = download_manifest()
         self.assertTrue(all(name.lower().endswith((".ttf", ".otf")) for name in manifest))
 
+    def test_file_mancanti_rispecchiano_solo_il_manifest_di_download(self) -> None:
+        import tempfile
+
+        from core.fonts import download_manifest, missing_font_files
+
+        manifest = download_manifest()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fonts_dir = Path(temp_dir)
+            self.assertEqual(set(missing_font_files(fonts_dir)), set(manifest))
+            self.assertNotIn("DejaVuSans.ttf", missing_font_files(fonts_dir))
+
+            for name in manifest:
+                (fonts_dir / name).touch()
+            self.assertEqual(missing_font_files(fonts_dir), [])
+
     def test_bubble_sans_disponibile_nel_registro_font(self) -> None:
         from core.fonts import registry
 

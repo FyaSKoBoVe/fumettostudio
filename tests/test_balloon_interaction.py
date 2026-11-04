@@ -39,6 +39,16 @@ class _FakeMouse:
         return None
 
 
+def _cursor_is_blue_hand(cursor) -> bool:
+    image = cursor.pixmap().toImage()
+    return any(
+        (color := image.pixelColor(x, y)).blue() > color.red() * 2
+        and color.blue() > color.green()
+        for x in range(image.width())
+        for y in range(image.height())
+    )
+
+
 class TestBalloonInteraction(unittest.TestCase):
     """Maniglie di ridimensionamento e maniglia della coda."""
 
@@ -58,17 +68,34 @@ class TestBalloonInteraction(unittest.TestCase):
         self.c.select(self.balloon)
         self.item = self.c.scene.item_for(self.balloon)
 
+    def test_cursore_a_mano_compare_solo_sulle_maniglie(self) -> None:
+        self.balloon.w = 400
+        self.balloon.h = 300
+        self.item.sync_from_model()
+        handle = self.item._handle_rects()["se"].center()
+        self.item._update_handle_cursor(handle)
+        self.assertTrue(_cursor_is_blue_hand(self.item.cursor()))
+
+        body = QPointF(self.balloon.w / 2, self.balloon.h / 2)
+        self.item._update_handle_cursor(body)
+        self.assertEqual(self.item.cursor().shape(), Qt.ArrowCursor)
+
     def test_otto_maniglie(self) -> None:
         self.assertEqual(set(self.item._handle_rects()), {"nw", "n", "ne", "e", "se", "s", "sw", "w"})
         self.assertFalse(self.item.tail_handle_rect().isEmpty())
+        self.assertEqual(self.item.HANDLE_MM, 2.4)
+        self.assertEqual(self.item.TAIL_MM, 3.12)
+        self.assertEqual(self.item.CURVE_MM, 2.64)
 
     def test_ridimensionamento_con_undo(self) -> None:
         center = self.item._handle_rects()["se"].center()
         scene = QPointF(40 + center.x(), 40 + center.y())
         self.item.mousePressEvent(_FakeMouse(center, scene))
         self.assertEqual(self.item._resize_handle, "se")
+        self.assertTrue(_cursor_is_blue_hand(self.item.cursor()))
         self.item.mouseMoveEvent(_FakeMouse(center, QPointF(scene.x() + 12, scene.y() + 8)))
         self.item.mouseReleaseEvent(_FakeMouse(center, QPointF(scene.x() + 12, scene.y() + 8)))
+        self.assertTrue(_cursor_is_blue_hand(self.item.cursor()))
         self.assertAlmostEqual(self.balloon.w, 62.0, places=1)
         self.assertAlmostEqual(self.balloon.h, 38.0, places=1)
         self.c.undo.undo()

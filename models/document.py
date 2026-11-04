@@ -598,6 +598,24 @@ def default_layers() -> list[LayerState]:
     return [LayerState(kind=k, name=LAYER_KINDS[k]) for k in LAYER_ORDER]
 
 
+@dataclass
+class ElementGroup:
+    """Gruppo logico di elementi della pagina, identificati da id stabile."""
+
+    id: str = field(default_factory=lambda: new_id("grp"))
+    members: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> ElementGroup:
+        return ElementGroup(
+            id=str(data.get("id") or new_id("grp")),
+            members=[str(member) for member in data.get("members", [])],
+        )
+
+
 # ---------------------------------------------------------------------------
 # Pagina
 # ---------------------------------------------------------------------------
@@ -614,6 +632,7 @@ class Page:
     balloons: list[Balloon] = field(default_factory=list)
     texts: list[TextBox] = field(default_factory=list)
     title: TitleStyle = field(default_factory=TitleStyle)
+    groups: list[ElementGroup] = field(default_factory=list)
     layers: list[LayerState] = field(default_factory=default_layers)
 
     # -- utilità ---------------------------------------------------------
@@ -663,6 +682,7 @@ class Page:
             "balloons": [b.to_dict() for b in self.balloons],
             "texts": [t.to_dict() for t in self.texts],
             "title": self.title.to_dict(),
+            "groups": [group.to_dict() for group in self.groups],
             "layers": [lay.to_dict() for lay in self.layers],
         }
 
@@ -676,6 +696,7 @@ class Page:
         out.balloons = [Balloon.from_dict(b) for b in d.get("balloons", [])]
         out.texts = [TextBox.from_dict(t) for t in d.get("texts", [])]
         out.title = TitleStyle.from_dict(d.get("title", {}))
+        out.groups = [ElementGroup.from_dict(group) for group in d.get("groups", [])]
         layers = [LayerState.from_dict(lay) for lay in d.get("layers", [])]
         out.layers = layers or default_layers()
         # Assicura che tutti i livelli noti esistano.
@@ -687,12 +708,19 @@ class Page:
         """Duplica la pagina con nuovi id per tutti gli elementi."""
         clone = Page.from_dict(copy.deepcopy(self.to_dict()))
         clone.id = new_id("page")
+        id_map: dict[str, str] = {}
         for p in clone.panels:
-            p.id = new_id("pnl")
+            id_map[p.id] = new_id("pnl")
+            p.id = id_map[p.id]
         for b in clone.balloons:
-            b.id = new_id("bal")
+            id_map[b.id] = new_id("bal")
+            b.id = id_map[b.id]
         for t in clone.texts:
-            t.id = new_id("txt")
+            id_map[t.id] = new_id("txt")
+            t.id = id_map[t.id]
+        id_map["title"] = "title"
+        for group in clone.groups:
+            group.members = [id_map[member] for member in group.members if member in id_map]
         return clone
 
 

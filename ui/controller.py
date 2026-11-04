@@ -6,6 +6,7 @@ comando annullabile (``ui.undo``) e poi da ``refresh()`` che riallinea la scena.
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 
@@ -19,6 +20,7 @@ from core.templates import library as template_library
 from models.document import (
     Balloon,
     ComicDocument,
+    ElementGroup,
     Page,
     PageSettings,
     Panel,
@@ -59,9 +61,13 @@ class EditorController(QObject):
         self.preview: PhotoPreviewManager | None = None
         self._drag_state: dict | None = None
         self.selection: object | None = None
+        self._syncing_group_selection = False
         self.crop_mode = False
         self._crop_before: dict | None = None
         self._crop_group: list[tuple] = []
+        self._crop_resize_handle: str | None = None
+        self._crop_group_state: tuple[list, dict] | None = None
+        self._crop_before_bounds: tuple[float, float, float, float] | None = None
         self._pan_before: dict | None = None
         # debounce per l'anteprima della foto (evita una richiesta per ogni pixel)
         from PySide6.QtCore import QTimer
@@ -146,22 +152,31 @@ class EditorController(QObject):
 
     # ------------------------------------------------------------ selezione
     def _on_selection_changed(self) -> None:
+        if self._syncing_group_selection:
+            return
         items = self.scene.selectedItems()
-        element = None
-        if items:
-            item = items[0]
-            # Usa accesso diretto per evitare di ottenere metodi Qt invece di attributi
+        selected = [element for item in items if (element := self._element_for_item(item)) is not None]
+        selected_ids = {self._group_member_id(element) for element in selected}
+        expanded_ids = set(selected_ids)
+        for group in self.page.groups:
+            if selected_ids.intersection(group.members):
+                expanded_ids.update(group.members)
+        if expanded_ids != selected_ids:
+            self._syncing_group_selection = True
             try:
-                if hasattr(item, "panel") and not callable(item.panel):
-                    element = item.panel
-                elif hasattr(item, "balloon") and not callable(item.balloon):
-                    element = item.balloon
-                elif hasattr(item, "box") and not callable(item.box):
-                    element = item.box
-                elif hasattr(item, "title") and not callable(item.title):
-                    element = item.title
-            except Exception:
-                element = None
+                for member_id in expanded_ids:
+                    member = self._element_by_group_id(member_id)
+                    member_item = self.scene.item_for(member) if member is not None else None
+                    if member_item is not None:
+                        member_item.setSelected(True)
+            finally:
+                self._syncing_group_selection = False
+            selected = [
+                element
+                for item in self.scene.selectedItems()
+                if (element := self._element_for_item(item)) is not None
+            ]
+        element = selected[0] if selected else None
         self.selection = element
         if self.crop_mode:
             for item in self.scene.items_by_id.values():
@@ -171,41 +186,235 @@ class EditorController(QObject):
 
     def select(self, element) -> None:
         """Seleziona un elemento del modello nella scena."""
-        item = self.scene.item_for(element)
-        if item is not None:
+        element_ids = {self._group_member_id(element)}
+        for group in self.page.groups:
+            if element_ids.intersection(group.members):
+                element_ids.update(group.members)
+        items = [
+            item
+            for member_id in element_ids
+            if (member := self._element_by_group_id(member_id)) is not None
+            and (item := self.scene.item_for(member)) is not None
+        ]
+        if items:
             self.scene.clearSelection()
-            item.setSelected(True)
+            for item in items:
+                item.setSelected(True)
             self.view and self.view.ensureVisible(item)
             self._on_selection_changed()
             # Forza l'aggiornamento del pannello proprietà
-            self.selection_changed.emit(element)
+            self.selection_changed.emit(self.selection)
+
+    @staticmethod
+    def _element_for_item(item):
+        for attr in ("panel", "balloon", "box", "title"):
+            element = getattr(item, attr, None)
+            if element is not None and not callable(element):
+                return element
+        return None
+
+    @staticmethod
+    def _group_member_id(element) -> str:
+        return "title" if isinstance(element, TitleStyle) else str(getattr(element, "id", ""))
+
+    def _element_by_group_id(self, member_id: str):
+        if member_id == "title":
+            return self.page.title
+        return self.page.find_element(member_id)
+
+    def selected_elements(self) -> list:
+        elements = [
+            element
+            for item in self.scene.selectedItems()
+            if (element := self._element_for_item(item)) is not None
+        ]
+        unique = []
+        seen: set[int] = set()
+        for element in elements:
+            if id(element) not in seen:
+                unique.append(element)
+                seen.add(id(element))
+        return unique
+
+    def can_group_selection(self) -> bool:
+        selected = self.selected_elements()
+        return len(selected) > 1 and not self.crop_mode
+
+    def can_ungroup_selection(self) -> bool:
+        selected_ids = {self._group_member_id(element) for element in self.selected_elements()}
+        return any(selected_ids.intersection(group.members) for group in self.page.groups)
+
+    def group_selection(self) -> None:
+        selected = self.selected_elements()
+        if len(selected) < 2 or self.crop_mode:
+            self.status_message.emit("Seleziona almeno due oggetti con Ctrl prima di raggrupparli.")
+            return
+        member_ids = {self._group_member_id(element) for element in selected}
+        groups = []
+        for group in self.page.groups:
+            if member_ids.intersection(group.members):
+                member_ids.update(group.members)
+            else:
+                groups.append(group)
+        groups = [group for group in groups if not member_ids.intersection(group.members)]
+        groups.append(ElementGroup(members=sorted(member_ids)))
+        old_state = [group.to_dict() for group in self.page.groups]
+        new_state = [group.to_dict() for group in groups]
+        self._apply_groups(new_state)
+        self.undo.push(_PageGroupsCommand(self, old_state, new_state))
+
+    def ungroup_selection(self) -> None:
+        selected_ids = {self._group_member_id(element) for element in self.selected_elements()}
+        remove = [group for group in self.page.groups if selected_ids.intersection(group.members)]
+        if not remove:
+            self.status_message.emit("La selezione non contiene gruppi da separare.")
+            return
+        old_state = [group.to_dict() for group in self.page.groups]
+        new_state = [group.to_dict() for group in self.page.groups if group not in remove]
+        self._apply_groups(new_state)
+        self.undo.push(_PageGroupsCommand(self, old_state, new_state))
+
+    def _apply_groups(self, state: list[dict]) -> None:
+        self.page.groups = [ElementGroup.from_dict(group) for group in state]
+        self.scene.refresh_from_models()
+        self._on_selection_changed()
+        self.document_changed.emit()
 
     # ------------------------------------------------------------ drag (undo)
-    def begin_crop(self, panel: Panel) -> None:
+    def begin_crop(self, panel: Panel, resize_handle: str | None = None) -> None:
         """Registra lo stato prima di un ridimensionamento in modalità ritaglio."""
         self._crop_before = _pack_panel(panel)
+        self._crop_resize_handle = resize_handle
+        self._crop_group_state = None
+        bounds = panel.bounds()
+        self._crop_before_bounds = (bounds.x, bounds.y, bounds.w, bounds.h)
+        if resize_handle and (group := self._group_for_element(panel)) is not None:
+            elements = [
+                member
+                for member_id in group.members
+                if (member := self._element_by_group_id(member_id)) is not None
+            ]
+            self._crop_group_state = (elements, {id(member): _pack_element(member) for member in elements})
 
     def begin_photo_pan(self, panel: Panel) -> None:
         """Registra lo stato prima di trascinare la foto."""
         self._pan_before = _pack_panel(panel)
 
-    def begin_drag(self, element) -> None:
+    def begin_drag(self, element, resize_handle: str | None = None) -> None:
         """Registra lo stato prima di un trascinamento."""
         if getattr(element, "locked", False):
             return
-        self._drag_state = {"element": element, "state": snapshot(element)}
+        elements = self.selected_elements()
+        if element not in elements:
+            elements.append(element)
+        element_id = self._group_member_id(element)
+        for group in self.page.groups:
+            if element_id in group.members:
+                for member_id in group.members:
+                    member = self._element_by_group_id(member_id)
+                    if member is not None and member not in elements:
+                        elements.append(member)
+        states = {id(member): _pack_element(member) for member in elements}
+        positions = {}
+        for member in elements:
+            item = self.scene.item_for(member)
+            if item is not None:
+                positions[id(member)] = (item.pos().x(), item.pos().y())
+        self._drag_state = {
+            "element": element,
+            "elements": elements,
+            "states": states,
+            "positions": positions,
+            "resize_handle": resize_handle,
+        }
 
     def end_drag(self, element) -> None:
         """Crea il comando di spostamento se qualcosa è cambiato."""
         if not self._drag_state or self._drag_state.get("element") is not element:
             self._drag_state = None
             return
-        old = self._drag_state["state"]
-        new = snapshot(element)
+        drag_state = self._drag_state
         self._drag_state = None
-        if old != new:
-            self._push_state("Sposta elemento", element, old, new)
+        elements = drag_state["elements"]
+        old_states = drag_state["states"]
+        resize_handle = drag_state["resize_handle"]
+        initial = old_states[id(element)]
+        if (
+            resize_handle
+            and len(elements) > 1
+            and self._group_for_element(element) is not None
+            and initial.get("w")
+            and initial.get("h")
+        ):
+            scale_x = element.w / initial["w"] if "w" in resize_handle or "e" in resize_handle else 1.0
+            scale_y = element.h / initial["h"] if "n" in resize_handle or "s" in resize_handle else 1.0
+            anchor_x = initial["x"] + initial["w"] if "w" in resize_handle else initial["x"]
+            anchor_y = initial["y"] + initial["h"] if "n" in resize_handle else initial["y"]
+            if not ("w" in resize_handle or "e" in resize_handle):
+                anchor_x += initial["w"] / 2.0
+            if not ("n" in resize_handle or "s" in resize_handle):
+                anchor_y += initial["h"] / 2.0
+            new_states = self._scale_group_from_states(
+                elements,
+                old_states,
+                scale_x,
+                scale_y,
+                anchor_x,
+                anchor_y,
+                preserve_current=element,
+            )
+            self._invalidate_group_photos(elements)
+            self.scene.refresh_from_models()
+            self.undo.push(
+                _ObjectStatesCommand(
+                    self,
+                    elements,
+                    old_states,
+                    new_states,
+                    "Ridimensiona gruppo",
+                    refresh_photos=True,
+                )
+            )
+            self.document_changed.emit()
+            return
+        if len(elements) > 1:
+            for member in elements:
+                if member is element:
+                    continue
+                item = self.scene.item_for(member)
+                start = drag_state["positions"].get(id(member))
+                if item is None or start is None:
+                    continue
+                dx = item.pos().x() - start[0]
+                dy = item.pos().y() - start[1]
+                if abs(dx) < 1e-8 and abs(dy) < 1e-8:
+                    continue
+                self._translate_from_snapshot(member, old_states[id(member)], dx, dy)
+            new_states = {id(member): _pack_element(member) for member in elements}
+            if any(old_states[id(member)] != new_states[id(member)] for member in elements):
+                self.scene.refresh_from_models()
+                self.undo.push(_ObjectStatesCommand(self, elements, old_states, new_states))
+        else:
+            old = old_states[id(element)]
+            new = _pack_element(element)
+            if old != new:
+                self._push_state("Sposta elemento", element, old, new)
         self.document_changed.emit()
+
+    @staticmethod
+    def _translate_from_snapshot(element, state: dict, dx: float, dy: float) -> None:
+        if isinstance(element, Panel):
+            if element.shape == "polygon" and state.get("polygon"):
+                element.polygon = [(x + dx, y + dy) for x, y in state["polygon"]]
+            else:
+                element.x = state["x"] + dx
+                element.y = state["y"] + dy
+        else:
+            element.x = state["x"] + dx
+            element.y = state["y"] + dy
+            if isinstance(element, Balloon):
+                element.tail_x = state["tail_x"] + dx
+                element.tail_y = state["tail_y"] + dy
 
     def on_panel_moved(self, item) -> None:  # compatibilità
         pass
@@ -241,6 +450,46 @@ class EditorController(QObject):
 
     def set_property(self, element, attr: str, value, text: str = "Modifica proprietà", merge: bool = False) -> None:
         """Cambia una proprietà con undo (e merge per gli slider)."""
+        if attr in ("w", "h") and (group := self._group_for_element(element)) is not None:
+            elements = [
+                member
+                for member_id in group.members
+                if (member := self._element_by_group_id(member_id)) is not None
+            ]
+            old_states = {id(member): _pack_element(member) for member in elements}
+            old = old_states[id(element)]
+            current_width = old.get("w", 0.0)
+            current_height = old.get("h", 0.0)
+            scale_x = float(value) / current_width if attr == "w" and current_width else 1.0
+            scale_y = float(value) / current_height if attr == "h" and current_height else 1.0
+            anchor_x = old.get("x", 0.0) + current_width / 2.0
+            anchor_y = old.get("y", 0.0) + current_height / 2.0
+            new_states = self._scale_group_from_states(
+                elements,
+                old_states,
+                scale_x,
+                scale_y,
+                anchor_x,
+                anchor_y,
+            )
+            self._invalidate_group_photos(elements)
+            merge_key = f"{group.id}:size:{attr}" if merge else None
+            self.undo.push(
+                _ObjectStatesCommand(
+                    self,
+                    elements,
+                    old_states,
+                    new_states,
+                    text="Ridimensiona gruppo",
+                    merge_key=merge_key,
+                    refresh_photos=True,
+                )
+            )
+            self.scene.refresh_from_models()
+            if not merge:
+                self.refresh()
+            return
+
         if isinstance(element, TextBox) and attr in ("w", "h"):
             old = snapshot(element)
             center_x = element.x + element.w / 2.0
@@ -321,33 +570,44 @@ class EditorController(QObject):
 
     # ------------------------------------------------------------ impostazioni pagina
     def undo_push_settings(self, text: str, old: dict, new: dict) -> None:
-        """Modifica annullabile delle impostazioni e del titolo della pagina."""
+        """Modifica annullabile delle impostazioni e geometrie della pagina."""
         page = self.page
-        old_title = page.title.to_dict()
         old_page_settings = PageSettings.from_dict(old)
         old_width, old_height = old_page_settings.size()
         new_width, new_height = page.settings.size()
+        elements = page.panels + page.balloons + page.texts + [page.title]
+        old_elements = {id(element): _pack_element(element) for element in elements}
+        new_elements = old_elements
         if (old_width, old_height) != (new_width, new_height):
             scale_x = new_width / old_width
             scale_y = new_height / old_height
-            page.title.x *= scale_x
-            page.title.y *= scale_y
-            page.title.w *= scale_x
-            page.title.h *= scale_y
-            page.title.font_size_pt *= math.sqrt(scale_x * scale_y)
-        new_title = page.title.to_dict()
+            new_elements = self._scale_group_from_states(
+                elements,
+                old_elements,
+                scale_x,
+                scale_y,
+                0.0,
+                0.0,
+            )
 
         def apply(state: dict) -> None:
             page.settings = PageSettings.from_dict(state["settings"])
-            restore(page.title, state["title"])
+            for element in elements:
+                _apply_multi(element, state["elements"][str(id(element))])
             self.page_settings_changed()
 
         self.undo.push(
             EditorCommand(
                 text,
                 apply,
-                {"settings": old, "title": old_title},
-                {"settings": new, "title": new_title},
+                {
+                    "settings": old,
+                    "elements": {str(key): value for key, value in old_elements.items()},
+                },
+                {
+                    "settings": new,
+                    "elements": {str(key): value for key, value in new_elements.items()},
+                },
             )
         )
         # il primo redo non serve: lo stato è già applicato dal pannello
@@ -543,23 +803,36 @@ class EditorController(QObject):
             self.selection_changed.emit(element)
 
     def delete_selection(self) -> None:
-        """Cancella l'elemento selezionato (non il titolo)."""
-        el = self.selection
-        if el is None:
+        """Cancella la selezione, trattando ogni gruppo come un unico oggetto."""
+        elements = self.selected_elements()
+        if not elements:
             return
-        from models.document import TitleStyle
-
-        if isinstance(el, TitleStyle):
+        if any(isinstance(element, TitleStyle) for element in elements):
             self.status_message.emit("Il titolo non si elimina: si può disattivare.")
             return
-        if isinstance(el, Panel) and self.crop_mode:
+        if self.crop_mode:
             self.set_crop_mode(False)
+        old_groups = [group.to_dict() for group in self.page.groups]
+        for element in elements:
+            self._remove_element(element)
+        deleted_ids = {self._group_member_id(element) for element in elements}
+        new_groups = [
+            ElementGroup(group.id, [member for member in group.members if member not in deleted_ids])
+            for group in self.page.groups
+            if len([member for member in group.members if member not in deleted_ids]) > 1
+        ]
+        self.page.groups = new_groups
         self.scene.clearSelection()
         self.selection = None
-        self._remove_element(el)
         self.selection_changed.emit(None)
-        # La rimozione è già stata eseguita; il comando gestisce annulla/ripeti.
-        self.undo.push(RemoveElementCommand("Elimina elemento", self._add_element, self._remove_element, el))
+        self.undo.push(
+            _DeleteObjectsCommand(
+                self,
+                elements,
+                old_groups,
+                [group.to_dict() for group in new_groups],
+            )
+        )
 
     def duplicate_selection(self) -> None:
         """Duplica l'elemento selezionato con un piccolo scostamento."""
@@ -574,48 +847,133 @@ class EditorController(QObject):
 
     def bring_to_front(self, element) -> None:
         """Porta l'elemento in primo piano fra i suoi elementi sovrapposti."""
-        coll = self._collection_for(element)
-        if not coll:
+        targets = self._depth_targets(element)
+        candidates = self._depth_candidates(targets)
+        if not candidates:
             return
-        old = snapshot(element)
-        base_z = self._element_layer_z(element)
-        front_z = max(self._element_scene_z(candidate) for candidate in coll) + 1.0
-        element.z = front_z - base_z
-        new = snapshot(element)
-        self._push_state("Porta in primo piano", element, old, new)
-        self.refresh()
+        delta = max(self._element_scene_z(candidate) for candidate in candidates) + 1.0
+        delta -= min(self._element_scene_z(target) for target in targets)
+        self._shift_depth_targets(targets, delta, "Porta in primo piano")
+
+    def move_forward(self, element) -> None:
+        """Sposta l'elemento/gruppo sopra il successivo nella pila."""
+        targets = self._depth_targets(element)
+        ordered = self._ordered_depth_items(targets)
+        target_ids = {id(target) for target in targets}
+        target_indexes = [i for i, candidate in enumerate(ordered) if id(candidate) in target_ids]
+        if not target_indexes:
+            return
+        next_item = next(
+            (candidate for candidate in ordered[max(target_indexes) + 1 :] if id(candidate) not in target_ids),
+            None,
+        )
+        if next_item is None:
+            return
+        target_z = [self._element_scene_z(target) for target in targets]
+        delta = self._element_scene_z(next_item) - min(target_z) + 1e-3
+        self._shift_depth_targets(targets, delta, "Sposta in avanti")
 
     def send_to_back(self, element) -> None:
-        coll = self._collection_for(element)
-        if not coll:
+        targets = self._depth_targets(element)
+        candidates = self._depth_candidates(targets)
+        if not candidates:
             return
-        old = snapshot(element)
-        base_z = self._element_layer_z(element)
-        back_z = min(self._element_scene_z(candidate) for candidate in coll) - 1.0
-        element.z = back_z - base_z
-        new = snapshot(element)
-        self._push_state("Manda in fondo", element, old, new)
-        self.refresh()
+        delta = min(self._element_scene_z(candidate) for candidate in candidates) - 1.0
+        delta -= max(self._element_scene_z(target) for target in targets)
+        self._shift_depth_targets(targets, delta, "Manda in fondo")
 
     def move_behind(self, element) -> None:
-        """Sposta l'elemento dietro quello precedente nel suo livello."""
-        coll = self._collection_for(element)
-        if not coll:
+        """Sposta l'elemento/gruppo dietro il precedente nella pila."""
+        targets = self._depth_targets(element)
+        ordered = self._ordered_depth_items(targets)
+        target_ids = {id(target) for target in targets}
+        target_indexes = [i for i, candidate in enumerate(ordered) if id(candidate) in target_ids]
+        if not target_indexes:
             return
-        ordered = sorted(coll, key=self._element_scene_z)
-        index = next((i for i, candidate in enumerate(ordered) if candidate is element), None)
-        if index is None or index == 0:
+        previous_item = next(
+            (candidate for candidate in reversed(ordered[: min(target_indexes)]) if id(candidate) not in target_ids),
+            None,
+        )
+        if previous_item is None:
             return
+        target_z = [self._element_scene_z(target) for target in targets]
+        delta = self._element_scene_z(previous_item) - max(target_z) - 1e-3
+        self._shift_depth_targets(targets, delta, "Sposta dietro")
 
-        previous_z = self._element_scene_z(ordered[index - 1])
-        lower_z = self._element_scene_z(ordered[index - 2]) if index > 1 else previous_z - 1.0
-        new_z = (lower_z + previous_z) / 2.0
-        if new_z == previous_z:
-            new_z = previous_z - 1e-3
+    def _depth_targets(self, element) -> list:
+        group = self._group_for_element(element)
+        if group is None:
+            return [element]
+        return [
+            member
+            for member_id in group.members
+            if (member := self._element_by_group_id(member_id)) is not None
+        ]
 
-        old = snapshot(element)
-        element.z = new_z - self._element_layer_z(element)
-        self._push_state("Sposta dietro", element, old, snapshot(element))
+    def _group_for_element(self, element) -> ElementGroup | None:
+        member_id = self._group_member_id(element)
+        return next((group for group in self.page.groups if member_id in group.members), None)
+
+    def _scale_group_from_states(
+        self,
+        elements: list,
+        old_states: dict[int, dict],
+        scale_x: float,
+        scale_y: float,
+        anchor_x: float,
+        anchor_y: float,
+        preserve_current=None,
+    ) -> dict[int, dict]:
+        new_states = {}
+        for element in elements:
+            if element is preserve_current:
+                new_states[id(element)] = _pack_element(element)
+                continue
+            scaled = _scale_element_state(
+                element,
+                old_states[id(element)],
+                scale_x,
+                scale_y,
+                anchor_x,
+                anchor_y,
+            )
+            _apply_multi(element, scaled)
+            new_states[id(element)] = scaled
+        return new_states
+
+    def _invalidate_group_photos(self, elements: list) -> None:
+        if self.preview is None:
+            return
+        for element in elements:
+            if isinstance(element, Panel) and element.photo is not None:
+                self.preview.invalidate(element)
+
+    def _depth_candidates(self, targets: list) -> list:
+        candidates = []
+        seen: set[int] = set()
+        target_ids = {id(target) for target in targets}
+        for target in targets:
+            for candidate in self._collection_for(target):
+                if id(candidate) not in seen and id(candidate) not in target_ids:
+                    candidates.append(candidate)
+                    seen.add(id(candidate))
+        return candidates
+
+    def _ordered_depth_items(self, targets: list) -> list:
+        items = self.page.panels + self.page.balloons + self.page.texts
+        for target in targets:
+            if all(target is not item for item in items):
+                items.append(target)
+        return sorted(items, key=self._element_scene_z)
+
+    def _shift_depth_targets(self, targets: list, delta: float, command_text: str) -> None:
+        if abs(delta) < 1e-9:
+            return
+        old_states = {id(target): _pack_element(target) for target in targets}
+        for target in targets:
+            target.z += delta
+        new_states = {id(target): _pack_element(target) for target in targets}
+        self.undo.push(_ObjectStatesCommand(self, targets, old_states, new_states, command_text))
         self.refresh()
 
     def toggle_lock(self, element) -> None:
@@ -632,14 +990,54 @@ class EditorController(QObject):
 
     def _collection_for(self, element) -> list:
         page = self.page
-        if any(candidate is element for candidate in page.panels):
-            return page.panels + page.balloons
-        if any(candidate is element for candidate in page.balloons):
-            return page.panels + page.balloons
-        for coll in (page.texts,):
-            if any(candidate is element for candidate in coll):
-                return coll
+        if any(
+            candidate is element
+            for collection in (page.panels, page.balloons, page.texts)
+            for candidate in collection
+        ):
+            return page.panels + page.balloons + page.texts
         return []
+
+    def _set_deleted_objects(self, elements: list, groups: list[dict], deleted: bool) -> None:
+        """Ripristina gli oggetti eliminati e i gruppi per undo/redo."""
+        for element in elements:
+            if isinstance(element, Panel):
+                collection = self.page.panels
+            elif isinstance(element, Balloon):
+                collection = self.page.balloons
+            elif isinstance(element, TextBox):
+                collection = self.page.texts
+            else:
+                continue
+            if deleted:
+                if element in collection:
+                    collection.remove(element)
+            elif element not in collection:
+                if isinstance(element, Panel):
+                    self.page.panels.append(element)
+                elif isinstance(element, Balloon):
+                    self.page.balloons.append(element)
+                elif isinstance(element, TextBox):
+                    self.page.texts.append(element)
+        self.page.groups = [ElementGroup.from_dict(group) for group in groups]
+        self.scene.set_page(self.doc, self.page)
+        self.selection = None
+        if not deleted:
+            self._syncing_group_selection = True
+            try:
+                for element in elements:
+                    item = self.scene.item_for(element)
+                    if item is not None:
+                        item.setSelected(True)
+            finally:
+                self._syncing_group_selection = False
+            self._on_selection_changed()
+        else:
+            self.scene.clearSelection()
+            self.selection_changed.emit(None)
+        self.document_changed.emit()
+        self.layers_changed.emit()
+        self.refresh_photos()
 
     def _element_layer_z(self, element) -> float:
         if isinstance(element, Panel):
@@ -879,9 +1277,50 @@ class EditorController(QObject):
         """
         old = self._crop_before
         self._crop_before = None
+        resize_handle = self._crop_resize_handle
+        self._crop_resize_handle = None
+        old_bounds = self._crop_before_bounds
+        self._crop_before_bounds = None
+        group_state = self._crop_group_state
+        self._crop_group_state = None
         group = group if group is not None else list(self._crop_group)
         self._crop_group = []
         if old is None and not group:
+            return
+        if old is not None and resize_handle and group_state is not None:
+            elements, old_states = group_state
+            bounds = panel.bounds()
+            old_x, old_y, old_w, old_h = old_bounds or (old["x"], old["y"], old["w"], old["h"])
+            scale_x = bounds.w / old_w if resize_handle in ("left", "right") else 1.0
+            scale_y = bounds.h / old_h if resize_handle in ("top", "bottom") else 1.0
+            anchor_x = old_x + old_w if resize_handle == "left" else old_x
+            anchor_y = old_y + old_h if resize_handle == "top" else old_y
+            if resize_handle in ("top", "bottom"):
+                anchor_x += old_w / 2.0
+            if resize_handle in ("left", "right"):
+                anchor_y += old_h / 2.0
+            new_states = self._scale_group_from_states(
+                elements,
+                old_states,
+                scale_x,
+                scale_y,
+                anchor_x,
+                anchor_y,
+                preserve_current=panel,
+            )
+            self._invalidate_group_photos(elements)
+            self.scene.refresh_from_models()
+            self.undo.push(
+                _ObjectStatesCommand(
+                    self,
+                    elements,
+                    old_states,
+                    new_states,
+                    "Ridimensiona gruppo",
+                    refresh_photos=True,
+                )
+            )
+            self.document_changed.emit()
             return
         states = [(panel, old)] if old is not None else []
         states.extend(group)
@@ -952,7 +1391,8 @@ class EditorController(QObject):
             else:
                 element = None
             if element is not None:
-                self.select(element)
+                if not item.isSelected():
+                    self.select(element)
             if isinstance(item, PanelItem) and element is not None:
                 menu.addAction("Scegli foto…", lambda: self.choose_photo_for(item.panel))
                 if item.panel.photo is not None:
@@ -962,8 +1402,13 @@ class EditorController(QObject):
                 menu.addAction("Duplica", self.duplicate_selection)
                 if self._collection_for(element):
                     menu.addAction("Porta in primo piano", lambda: self.bring_to_front(element))
+                    menu.addAction("Sposta in avanti", lambda: self.move_forward(element))
                     menu.addAction("Sposta dietro", lambda: self.move_behind(element))
                     menu.addAction("Sposta sul fondo", lambda: self.send_to_back(element))
+                menu.addSeparator()
+                menu.addAction("Raggruppa selezione", self.group_selection).setEnabled(self.can_group_selection())
+                menu.addAction("Separa gruppo", self.ungroup_selection).setEnabled(self.can_ungroup_selection())
+                menu.addSeparator()
                 lock_text = "Sblocca posizione" if getattr(element, "locked", False) else "Blocca in posizione"
                 menu.addAction(lock_text, lambda: self.toggle_lock(element))
                 if not hasattr(element, "caption") and not hasattr(element, "enabled"):
@@ -999,6 +1444,107 @@ class _PanelsCommand(QUndoCommand):
         self._controller.replace_panels_snapshot(self._old, self._old_title)
 
 
+class _PageGroupsCommand(QUndoCommand):
+    """Comando annullabile per la composizione dei gruppi della pagina."""
+
+    def __init__(self, controller: EditorController, old: list[dict], new: list[dict]) -> None:
+        super().__init__("Raggruppa/separa oggetti")
+        self._controller = controller
+        self._old = old
+        self._new = new
+        self._skip_first_redo = True
+
+    def redo(self) -> None:
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
+        self._controller._apply_groups(self._new)
+
+    def undo(self) -> None:
+        self._controller._apply_groups(self._old)
+
+
+class _ObjectStatesCommand(QUndoCommand):
+    """Comando annullabile per modifiche simultanee a più elementi."""
+
+    def __init__(
+        self,
+        controller: EditorController,
+        elements: list,
+        old_states: dict[int, dict],
+        new_states: dict[int, dict],
+        text: str = "Sposta oggetti",
+        merge_key: str | None = None,
+        refresh_photos: bool = False,
+    ) -> None:
+        super().__init__(text)
+        self._controller = controller
+        self._old = [(element, old_states[id(element)]) for element in elements]
+        self._new = [(element, new_states[id(element)]) for element in elements]
+        self._merge_key = merge_key
+        self._refresh_photos = refresh_photos
+        self._skip_first_redo = True
+
+    def id(self) -> int:
+        return 2 if self._merge_key else -1
+
+    def mergeWith(self, other: QUndoCommand) -> bool:
+        if not isinstance(other, _ObjectStatesCommand) or not self._merge_key:
+            return False
+        if self._merge_key != other._merge_key:
+            return False
+        if [id(element) for element, _ in self._new] != [id(element) for element, _ in other._new]:
+            return False
+        self._new = [(element, copy.deepcopy(state)) for element, state in other._new]
+        return True
+
+    def _apply(self, states: list[tuple]) -> None:
+        for element, state in states:
+            _apply_multi(element, state)
+        self._controller.scene.refresh_from_models()
+        if self._refresh_photos and self._controller.preview is not None:
+            for element, _state in states:
+                if isinstance(element, Panel) and element.photo is not None:
+                    self._controller.preview.invalidate(element)
+        self._controller.document_changed.emit()
+
+    def redo(self) -> None:
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
+        self._apply(self._new)
+
+    def undo(self) -> None:
+        self._apply(self._old)
+
+
+class _DeleteObjectsCommand(QUndoCommand):
+    """Undo/redo della cancellazione di uno o più elementi e dei relativi gruppi."""
+
+    def __init__(
+        self,
+        controller: EditorController,
+        elements: list,
+        old_groups: list[dict],
+        new_groups: list[dict],
+    ) -> None:
+        super().__init__("Elimina oggetti")
+        self._controller = controller
+        self._elements = elements
+        self._old_groups = old_groups
+        self._new_groups = new_groups
+        self._skip_first_redo = True
+
+    def redo(self) -> None:
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
+        self._controller._set_deleted_objects(self._elements, self._new_groups, True)
+
+    def undo(self) -> None:
+        self._controller._set_deleted_objects(self._elements, self._old_groups, False)
+
+
 class _MultiStateCommand(QUndoCommand):
     """Comando che salva/ripristina lo stato di più elementi insieme.
 
@@ -1031,13 +1577,74 @@ def _pack_element(element) -> dict:
     if hasattr(element, "photo"):
         state["photo_data"] = element.photo.to_dict() if element.photo else None
     if hasattr(element, "caption"):
-        state["caption"] = {"text": element.caption.text}
+        state["caption_text"] = element.caption.text
+        state["caption_data"] = element.caption.to_dict()
     return state
+
+
+def _scale_element_state(
+    element,
+    state: dict,
+    scale_x: float,
+    scale_y: float,
+    anchor_x: float,
+    anchor_y: float,
+) -> dict:
+    """Scala geometria e misure tipografiche nel sistema della pagina."""
+    scaled = copy.deepcopy(state)
+    if "x" in scaled:
+        scaled["x"] = anchor_x + (scaled["x"] - anchor_x) * scale_x
+    if "y" in scaled:
+        scaled["y"] = anchor_y + (scaled["y"] - anchor_y) * scale_y
+    if "w" in scaled:
+        scaled["w"] *= scale_x
+    if "h" in scaled:
+        scaled["h"] *= scale_y
+    if "polygon" in scaled:
+        scaled["polygon"] = [
+            (
+                anchor_x + (x - anchor_x) * scale_x,
+                anchor_y + (y - anchor_y) * scale_y,
+            )
+            for x, y in scaled["polygon"]
+        ]
+    for attr in ("skew_top_mm", "skew_bottom_mm"):
+        if attr in scaled:
+            scaled[attr] *= scale_x
+    if "tail_x" in scaled:
+        scaled["tail_x"] = anchor_x + (scaled["tail_x"] - anchor_x) * scale_x
+        scaled["tail_y"] = anchor_y + (scaled["tail_y"] - anchor_y) * scale_y
+
+    scale_measure = math.sqrt(scale_x * scale_y)
+    for attr in (
+        "font_size_pt",
+        "border_pt",
+        "outline_pt",
+        "banner_border_pt",
+        "corner_radius_mm",
+        "padding_mm",
+        "tail_base_mm",
+        "shadow_offset_mm",
+    ):
+        if attr in scaled:
+            scaled[attr] *= scale_measure
+    photo_data = scaled.get("photo_data")
+    if photo_data:
+        photo_data["offset_x_mm"] *= scale_x
+        photo_data["offset_y_mm"] *= scale_y
+    caption_data = scaled.get("caption_data")
+    if caption_data:
+        caption_data["font_size_pt"] *= scale_measure
+        caption_data["border_pt"] *= scale_measure
+        caption_data["height_mm"] *= scale_y
+        caption_data["padding_mm"] *= scale_measure
+    return scaled
 
 
 def _pack_panel(panel: Panel) -> dict:
     state = snapshot(panel)
     state["photo_data"] = panel.photo.to_dict() if panel.photo else None
+    state["caption_data"] = panel.caption.to_dict()
     return state
 
 
@@ -1050,6 +1657,11 @@ def _apply_multi(element, state: dict) -> None:
     if "photo_data" in state and hasattr(element, "photo"):
         data = state.get("photo_data")
         element.photo = PhotoState.from_dict(data) if data else None
+    if "caption_data" in state and hasattr(element, "caption"):
+        from models.document import CaptionStyle
+
+        element.caption = CaptionStyle.from_dict(state["caption_data"])
+    _unpack_caption(element, state)
     restore(element, state)
 
 

@@ -17,6 +17,7 @@ import os
 import sys
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
@@ -301,9 +302,17 @@ class MainWindow(QMainWindow):
         self.act_front = self._act(
             "Primo piano", lambda: self._with_selection(self.controller.bring_to_front), "Ctrl+Shift+]"
         )
+        self.act_forward = self._act(
+            "Sposta in avanti", lambda: self._with_selection(self.controller.move_forward), "Ctrl+]"
+        )
+        self.act_behind = self._act(
+            "Sposta dietro", lambda: self._with_selection(self.controller.move_behind), "Ctrl+["
+        )
         self.act_back = self._act(
             "In fondo", lambda: self._with_selection(self.controller.send_to_back), "Ctrl+Shift+["
         )
+        self.act_group = self._act("Raggruppa", self.controller.group_selection, "Ctrl+G")
+        self.act_ungroup = self._act("Separa gruppo", self.controller.ungroup_selection, "Ctrl+Alt+G")
         self.act_lock = self._act("Blocca/sblocca", lambda: self._with_selection(self.controller.toggle_lock), "Ctrl+L")
         self.act_crop = self._act(
             "Ritaglia foto", self.controller.toggle_crop_mode, "R", tip="Maniglie sui bordi e trascinamento della foto"
@@ -514,7 +523,11 @@ class MainWindow(QMainWindow):
             self.act_dup,
             self.act_cut,
             self.act_front,
+            self.act_forward,
+            self.act_behind,
             self.act_back,
+            self.act_group,
+            self.act_ungroup,
             self.act_lock,
         ):
             m.addAction(a)
@@ -746,9 +759,21 @@ class MainWindow(QMainWindow):
             self._status(f"Selezionato: {kind}")
 
     def _update_actions(self, *_args) -> None:
+        if not shiboken6.isValid(self.controller.scene):
+            return
         has_sel = self.controller.selection is not None
-        for a in (self.act_dup, self.act_front, self.act_back, self.act_lock, self.act_cut):
+        for a in (
+            self.act_dup,
+            self.act_front,
+            self.act_forward,
+            self.act_behind,
+            self.act_back,
+            self.act_lock,
+            self.act_cut,
+        ):
             a.setEnabled(has_sel)
+        self.act_group.setEnabled(self.controller.can_group_selection())
+        self.act_ungroup.setEnabled(self.controller.can_ungroup_selection())
         self._update_font_toolbar()
 
     # ------------------------------------------------------------------ inserimento
