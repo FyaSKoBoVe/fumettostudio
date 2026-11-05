@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,6 +37,16 @@ def _assets_dir() -> Path:
 ASSETS_DIR = _assets_dir()
 FONTS_DIR = ASSETS_DIR / "fonts"
 MANIFEST_PATH = FONTS_DIR / "fonts.json"
+
+
+def user_fonts_dir() -> Path:
+    """Cartella scrivibile dell'utente in cui installare i font aggiuntivi."""
+    from PySide6.QtCore import QStandardPaths
+
+    location = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
+    if not location:
+        location = str(Path.home() / ".local" / "share" / "FumettoStudio")
+    return Path(location) / "fonts"
 
 
 @dataclass
@@ -210,6 +222,9 @@ class FontRegistry:
         for p in self.fonts_dir.rglob("*.*"):
             if p.suffix.lower() in {".ttf", ".otf"}:
                 self._file_index[p.name.lower()] = p
+        for p in user_fonts_dir().rglob("*.*"):
+            if p.suffix.lower() in {".ttf", ".otf"}:
+                self._file_index[p.name.lower()] = p
         # Scan optional override directory.
         custom_dir = env_font_override()
         if custom_dir and custom_dir.is_dir():
@@ -222,6 +237,21 @@ class FontRegistry:
         """Riscansiona la cartella dei font (dopo un download)."""
         self._file_index.clear()
         self._scan()
+
+    def add_user_font(self, family: str, path: Path, style: str = "regular") -> None:
+        """Aggiunge una famiglia importata al registro e all'indice dei file."""
+        self._file_index[path.name.lower()] = path
+        existing = self.specs.get(family)
+        files = dict(existing.files) if existing is not None else {}
+        files[style] = path.name
+        self.specs[family] = FontSpec(
+            family,
+            files,
+            license=existing.license if existing is not None else "Font installato dall'utente",
+            source=existing.source if existing is not None else str(path),
+            fallback_family=existing.fallback_family if existing is not None else family,
+            fallback_pdf=existing.fallback_pdf if existing is not None else "Helvetica",
+        )
 
     # -------------------------------------------------------------- families
     def families(self) -> list[str]:
@@ -336,6 +366,16 @@ def register_qt_fonts() -> list[str]:
             if fid != -1:
                 families = QFontDatabase.applicationFontFamilies(fid)
                 registered.extend(families)
+    custom_fonts_dir = user_fonts_dir()
+    if custom_fonts_dir.is_dir():
+        for path in custom_fonts_dir.rglob("*.*"):
+            if path.suffix.lower() in {".ttf", ".otf"}:
+                fid = QFontDatabase.addApplicationFont(str(path))
+                if fid != -1:
+                    families = QFontDatabase.applicationFontFamilies(fid)
+                    registered.extend(families)
+                    for family in families:
+                        reg.add_user_font(family, path, _font_style(path))
     # Also register fonts from an optional override directory (environment variable)
     custom_dir = env_font_override()
     if custom_dir and custom_dir.is_dir():
@@ -347,6 +387,63 @@ def register_qt_fonts() -> list[str]:
                     registered.extend(families)
     # Ensure uniqueness and sort for stable UI order
     return sorted(set(registered))
+
+
+def install_font_file(source: Path, destination_dir: Path | None = None) -> list[str]:
+    """Installa un font TTF/OTF per l'utente e lo rende disponibile subito in Qt."""
+    from PySide6.QtGui import QFontDatabase
+
+    source = Path(source)
+    if not source.is_file() or source.suffix.lower() not in {".ttf", ".otf"}:
+        raise ValueError("Seleziona un file font valido in formato TTF o OTF.")
+
+    probe_id = QFontDatabase.addApplicationFont(str(source))
+    if probe_id == -1:
+        raise ValueError(f"Qt non riesce a leggere il font: {source.name}")
+    families = QFontDatabase.applicationFontFamilies(probe_id)
+    QFontDatabase.removeApplicationFont(probe_id)
+    if not families:
+        raise ValueError(f"Il file non contiene una famiglia font utilizzabile: {source.name}")
+
+    target_dir = Path(destination_dir) if destination_dir is not None else user_fonts_dir()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / source.name
+    if target.exists() and target.read_bytes() != source.read_bytes():
+        stem, suffix = source.stem, source.suffix
+        index = 2
+        while target.exists():
+            target = target_dir / f"{stem}-{index}{suffix}"
+            index += 1
+    copied_new = not target.exists()
+    if not target.exists():
+        shutil.copy2(source, target)
+
+    font_id = QFontDatabase.addApplicationFont(str(target))
+    if font_id == -1:
+        if copied_new:
+            target.unlink()
+        raise ValueError(f"Il font copiato non è stato caricato da Qt: {target.name}")
+
+    if destination_dir is None:
+        reg = registry()
+        reg.reload()
+        for family in QFontDatabase.applicationFontFamilies(font_id):
+            reg.add_user_font(family, target, _font_style(target))
+    return families
+
+
+def _font_style(path: Path) -> str:
+    """Ricava lo stile dai nomi file convenzionali dei font importati."""
+    parts = set(re.findall(r"[a-z]+", path.stem.lower()))
+    bold = "bold" in parts
+    italic = "italic" in parts or "oblique" in parts
+    if bold and italic:
+        return "bolditalic"
+    if bold:
+        return "bold"
+    if italic:
+        return "italic"
+    return "regular"
 
 
 def ensure_fonts_dir() -> Path:

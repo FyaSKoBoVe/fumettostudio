@@ -32,8 +32,6 @@ TEMPLATES: dict[str, str] = {
     "2x3": "2 × 3 (sei vignette)",
     "3x3": "3 × 3 (nove vignette)",
     "big_small": "Una grande + due piccole",
-    "strips": "Strisce orizzontali",
-    "manga": "Manga (diagonali)",
     "splash": "Pagina intera (splash)",
 }
 
@@ -229,6 +227,19 @@ class EditorView(QGraphicsView):
             self.setDragMode(QGraphicsView.ScrollHandDrag)
             event.accept()
             return
+        modifiers = event.modifiers()
+        blocked_modifiers = Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier
+        if self.controller is not None and not (modifiers & blocked_modifiers):
+            distance = 10.0 if modifiers & Qt.ShiftModifier else 1.0
+            movement = {
+                Qt.Key_Left: (-distance, 0.0),
+                Qt.Key_Right: (distance, 0.0),
+                Qt.Key_Up: (0.0, -distance),
+                Qt.Key_Down: (0.0, distance),
+            }.get(event.key())
+            if movement is not None and self.controller.nudge_selection(*movement):
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event) -> None:

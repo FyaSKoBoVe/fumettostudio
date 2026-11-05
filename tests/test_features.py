@@ -81,40 +81,42 @@ class TestTemplates(unittest.TestCase):
 
     def test_predefiniti_presenti(self) -> None:
         names = [t.name for t in self.lib.all()]
-        self.assertGreaterEqual(len(names), 7)
+        self.assertGreaterEqual(len(names), 6)
         self.assertTrue(any("splash" in n.lower() for n in names))
 
-    def test_template_estratti_dalla_reference_e_adattabili(self) -> None:
-        expected = {
-            "builtin_reference_classic": 8,
-            "builtin_reference_symmetric": 9,
-            "builtin_reference_action": 6,
-            "builtin_reference_horizontal": 3,
-            "builtin_reference_manga": 8,
-            "builtin_reference_narrative": 9,
-            "builtin_reference_offset": 5,
-            "builtin_reference_webcomic": 5,
-            "builtin_reference_asymmetric": 7,
-            "builtin_reference_open": 4,
+    def test_template_richiesti_non_compaiono_piu_nei_predefiniti(self) -> None:
+        removed = {
+            "builtin_strips",
+            "builtin_manga",
+            "builtin_reference_classic",
+            "builtin_reference_symmetric",
+            "builtin_reference_action",
+            "builtin_reference_horizontal",
+            "builtin_reference_manga",
+            "builtin_reference_narrative",
+            "builtin_reference_offset",
+            "builtin_reference_webcomic",
+            "builtin_reference_asymmetric",
         }
+        self.assertTrue(removed.isdisjoint({template.id for template in self.lib.all()}))
+
+    def test_template_predefinito_mantenuto_si_applica(self) -> None:
         page = Page()
         page.settings.format_key = "manga_b6"
         page_width, page_height = page.settings.size()
 
-        for template_id, panel_count in expected.items():
-            with self.subTest(template_id=template_id):
-                template = self.lib.get(template_id)
-                self.assertIsNotNone(template)
-                created = apply_template_to_page(page, template)
-                self.assertEqual(len(created), panel_count)
-                for panel in created:
-                    bounds = panel.bounds()
-                    self.assertGreater(bounds.w, 5.0)
-                    self.assertGreater(bounds.h, 5.0)
-                    self.assertGreaterEqual(bounds.x, -0.01)
-                    self.assertGreaterEqual(bounds.y, -0.01)
-                    self.assertLessEqual(bounds.right, page_width + 0.01)
-                    self.assertLessEqual(bounds.bottom, page_height + 0.01)
+        template = self.lib.get("builtin_3x3")
+        self.assertIsNotNone(template)
+        created = apply_template_to_page(page, template)
+        self.assertEqual(len(created), 9)
+        for panel in created:
+            bounds = panel.bounds()
+            self.assertGreater(bounds.w, 5.0)
+            self.assertGreater(bounds.h, 5.0)
+            self.assertGreaterEqual(bounds.x, -0.01)
+            self.assertGreaterEqual(bounds.y, -0.01)
+            self.assertLessEqual(bounds.right, page_width + 0.01)
+            self.assertLessEqual(bounds.bottom, page_height + 0.01)
 
     def test_salva_e_ricarica(self) -> None:
         page = Page()
@@ -141,6 +143,45 @@ class TestTemplates(unittest.TestCase):
             self.assertLessEqual(p.bounds().right, w2 + 0.01)
             self.assertLessEqual(p.bounds().bottom, h2 + 0.01)
 
+    def test_template_personalizzato_preserva_geometria_e_gutter(self) -> None:
+        page = Page()
+        page.settings.gutter_mm = 7.0
+        rect_panel = Panel(
+            x=22,
+            y=34,
+            w=73,
+            h=58,
+            skew_top_mm=9,
+            skew_bottom_mm=-4,
+            corner_radius_mm=3,
+        )
+        polygon_panel = Panel(
+            shape="polygon",
+            polygon=[(108.0, 40.0), (157.0, 45.0), (150.0, 102.0), (101.0, 91.0)],
+        )
+        page.panels = [rect_panel, polygon_panel]
+        original_geometry = [
+            (panel.bounds().x, panel.bounds().y, panel.bounds().w, panel.bounds().h, panel.outline())
+            for panel in page.panels
+        ]
+
+        template = template_from_page(page, "Il mio layout")
+        self.lib.add(template)
+        loaded_template = TemplateLibrary(self.lib.path).user_templates()[0]
+        apply_template_to_page(page, loaded_template)
+
+        restored_geometry = [
+            (panel.bounds().x, panel.bounds().y, panel.bounds().w, panel.bounds().h, panel.outline())
+            for panel in page.panels
+        ]
+        self.assertEqual(len(restored_geometry), len(original_geometry))
+        for expected, actual in zip(original_geometry, restored_geometry):
+            for expected_value, actual_value in zip(expected[:4], actual[:4]):
+                self.assertAlmostEqual(expected_value, actual_value, places=6)
+            for expected_point, actual_point in zip(expected[4], actual[4]):
+                self.assertAlmostEqual(expected_point[0], actual_point[0], places=6)
+                self.assertAlmostEqual(expected_point[1], actual_point[1], places=6)
+
     def test_sovrascrittura_per_nome(self) -> None:
         page = Page()
         apply_template_to_page(page, self.lib.get("builtin_2x2"))
@@ -153,7 +194,7 @@ class TestTemplates(unittest.TestCase):
 
     def test_export_import(self) -> None:
         page = Page()
-        apply_template_to_page(page, self.lib.get("builtin_strips"))
+        apply_template_to_page(page, self.lib.get("builtin_2x2"))
         tpl = self.lib.add(template_from_page(page, "Strisce mie"))
         out = Path(self.tmp.name) / "t.fumtpl"
         self.lib.export_file(tpl.id, str(out))

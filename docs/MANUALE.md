@@ -17,7 +17,11 @@ tipografia. Ogni sezione corrisponde a un pannello dell'interfaccia.
 | macOS | `python main.py` oppure `dist/FumettoStudio.app` |
 | Linux | `python main.py` oppure `dist/FumettoStudio/FumettoStudio` |
 
-All'avvio l'app cerca i font in `assets/fonts` (se mancano: `python tools/download_fonts.py`).
+All'avvio l'app cerca i font in `assets/fonts` e carica anche i font aggiunti
+dall'utente. Per installare altri font TTF/OTF usa **Testo → Installa font…**:
+seleziona uno o più file e li troverai subito nelle scelte font. L'installazione
+rimane disponibile anche ai prossimi avvii. Per i font predefiniti mancanti puoi
+eseguire `python tools/download_fonts.py`.
 
 **La finestra** è divisa in quattro zone:
 
@@ -65,6 +69,9 @@ adattano al formato della pagina e rispettano gutter e margini.
    **Gestione template** (`Ctrl+Alt+T`), dove puoi rinominarlo, duplicarlo,
    eliminarlo ed **esportarlo/importarlo** come file `.fumtpl` da passare a un
    collaboratore.
+   Il template conserva le posizioni, le dimensioni, le inclinazioni e le forme
+   poligonali; quando lo applichi a un altro formato, il layout viene adattato
+   proporzionalmente all'area utile della pagina.
 
 ### Vignette manuali
 * **▭ Vignetta** (Strumenti o `Ctrl+Shift+V`): aggiunge un riquadro.
@@ -212,6 +219,7 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 | `Ctrl+Z` / `Ctrl+Y` | annulla / ripeti |
 | `Ctrl+D` / `Del` | duplica / elimina elemento |
 | `Ctrl+A` / `Ctrl+Shift+A` | seleziona tutto / deseleziona |
+| **`← ↑ → ↓`** / `Maiusc` + freccia | sposta gli elementi selezionati di 1 mm / 10 mm |
 | **`R`** | ritaglio e ridimensionamento (lati, vertici poligonali, foto) |
 | **`G`** / `Ctrl+Shift+G` | aggiungi guida / elimina tutte le guide |
 | `Ctrl+B` / `Ctrl+M` / `Ctrl+Shift+U` | guide bleed / safe area / guide personalizzate |
@@ -226,7 +234,7 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 
 | Problema | Soluzione |
 |---|---|
-| I font "da fumetto" non compaiono | `python tools/download_fonts.py`, poi riavvia |
+| I font "da fumetto" non compaiono | `python tools/download_fonts.py`; per aggiungerne altri usa **Testo → Installa font…** |
 | La foto è sfocata in stampa | è a risoluzione troppo bassa: l'avviso indica i DPI effettivi; usa una foto più grande o una vignetta più piccola |
 | Il PDF pesa troppo | abbassa la qualità JPEG (80–88) o passa a 300 DPI |
 | I colori stampati sono diversi | scegli il profilo ICC giusto per la carta; chiedi una prova al tipografo |
@@ -241,6 +249,7 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 |---|---|
 | Progetto | dove lo hai salvato, estensione `.fum` (con cartella `.assets` accanto) |
 | Template personalizzati | `~/.config/FumettoStudio/templates.json` (Windows: `%APPDATA%\FumettoStudio`) |
-| Font | `assets/fonts` (accanto all'app o nel bundle) |
+| Font predefiniti | `assets/fonts` (accanto all'app o nel bundle) |
+| Font aggiunti dall'utente | Cartella dati utente di Fumetto Studio (tramite **Testo → Installa font…**) |
 | Profili ICC | `assets/icc` oppure le cartelle di sistema |
 | Esempi e prove | `examples/` (progetto, PNG, PDF generati da `tools/rendering_test.py`) |

@@ -62,6 +62,12 @@ l'anteprima e per il PDF (i font base PDF Helvetica/Times non richiedono
 incorporamento). **Komika** e **Anime Ace** (Blambot) vanno copiati a mano in
 `assets/fonts/` se se ne possiedono i diritti d'uso.
 
+Puoi aggiungere altri font TTF/OTF dall'app: apri **Testo → Installa font…** e
+seleziona uno o più file. I font vengono copiati nella cartella dati utente di
+Fumetto Studio, sono disponibili subito nei menu e restano installati per gli
+avvii successivi. Verifica di avere i diritti necessari per usarli e incorporarli
+nei PDF.
+
 ### Verifica dell'installazione
 ```bash
 python -m unittest discover -s tests        # 41 test (unità, rendering, funzionalità)
@@ -196,6 +202,7 @@ python tools/rendering_test.py # demo headless: crea examples/esempio.fum + PNG 
 | Ctrl+N / Ctrl+O / Ctrl+S | nuovo, apri, salva progetto `.fum` |
 | Ctrl+Z / Ctrl+Y | annulla / ripeti (illimitato) |
 | Ctrl+D / Del | duplica / elimina elemento |
+| **← ↑ → ↓** / **Maiusc + freccia** | sposta la selezione di 1 mm / 10 mm |
 | **R** | **modalità ritaglio** (maniglie sui lati, vertici delle vignette poligonali, trascina la foto) — Invio/Esc per uscire |
 | **G** / Ctrl+Shift+G | modalità guida: clic sul foglio per aggiungere una guida trascinabile / elimina tutte le guide |
 | Ctrl+Shift+T / Ctrl+Alt+T | salva layout come template con nome / gestione template (rinomina, duplica, elimina, import/export) |

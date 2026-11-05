@@ -8,8 +8,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -51,19 +51,30 @@ def template_thumbnail(template: PageTemplate, width: int = 120, ratio: float = 
     for spec in template.panels:
         p.setBrush(QColor("#e9edf2"))
         p.setPen(QPen(QColor("#3a3f46"), 1))
-        rect = (int(spec.x * width), int(spec.y * h), int(spec.w * width), int(spec.h * h))
-        if abs(spec.skew) > 1e-4:
-            from PySide6.QtCore import QPointF
-            from PySide6.QtGui import QPolygonF
-
-            x, y, w, hh = rect
-            shift = spec.skew * w
-            poly = QPolygonF(
-                [QPointF(x + shift, y), QPointF(x + w - shift, y), QPointF(x + w, y + hh), QPointF(x, y + hh)]
+        x, y, panel_w, panel_h = spec.x * width, spec.y * h, spec.w * width, spec.h * h
+        if spec.polygon:
+            p.drawPolygon(
+                QPolygonF([QPointF(x + px * panel_w, y + py * panel_h) for px, py in spec.polygon])
             )
-            p.drawPolygon(poly)
+        elif (
+            abs(spec.skew) > 1e-4
+            or abs(spec.skew_top or 0.0) > 1e-4
+            or abs(spec.skew_bottom or 0.0) > 1e-4
+        ):
+            skew_top = spec.skew_top if spec.skew_top is not None else spec.skew
+            skew_bottom = spec.skew_bottom if spec.skew_bottom is not None else -spec.skew
+            p.drawPolygon(
+                QPolygonF(
+                    [
+                        QPointF(x + skew_top * panel_w, y),
+                        QPointF(x + panel_w + skew_top * panel_w, y),
+                        QPointF(x + panel_w + skew_bottom * panel_w, y + panel_h),
+                        QPointF(x + skew_bottom * panel_w, y + panel_h),
+                    ]
+                )
+            )
         else:
-            p.drawRect(*rect)
+            p.drawRect(int(x), int(y), int(panel_w), int(panel_h))
     p.end()
     return pix
 

@@ -564,6 +564,8 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _c=False, f=fam: self._set_font_family(f))
             sub_fam.addAction(act)
             self.font_menu_actions[fam] = act
+        self.font_family_menu = sub_fam
+        m_text.addAction(self._act("Installa font…", self.install_fonts))
 
         sub_size = m_text.addMenu("Dimensione font")
         for sz in (6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72):
@@ -1031,6 +1033,63 @@ class MainWindow(QMainWindow):
         self._mark_dirty()
         self._status(f"Font impostato: {family}")
 
+    def install_fonts(self) -> None:
+        """Importa font TTF/OTF nella cartella utente e aggiorna le scelte."""
+        from core.fonts import install_font_file
+
+        paths, _ = QFileDialog.getOpenFileNames(
+            self,
+            "Installa font",
+            "",
+            "Font TrueType/OpenType (*.ttf *.otf)",
+        )
+        if not paths:
+            return
+
+        installed: list[str] = []
+        errors: list[str] = []
+        for path in paths:
+            try:
+                installed.extend(install_font_file(Path(path)))
+            except (OSError, ValueError) as exc:
+                errors.append(f"{Path(path).name}: {exc}")
+
+        if installed:
+            self._refresh_font_choices()
+        if errors:
+            QMessageBox.warning(self, "Problemi durante l'installazione", "\n".join(errors))
+        if installed:
+            names = ", ".join(sorted(set(installed)))
+            QMessageBox.information(self, "Font installati", f"Disponibili da subito:\n{names}")
+
+    def _refresh_font_choices(self) -> None:
+        """Aggiorna toolbar, menu e proprietà dopo l'importazione di font."""
+        from core.fonts import registry
+
+        families = registry().families()
+        current_family = self.font_combo.currentText()
+        self.font_combo.blockSignals(True)
+        self.font_combo.clear()
+        self.font_combo.addItems(families)
+        index = self.font_combo.findText(current_family)
+        if index >= 0:
+            self.font_combo.setCurrentIndex(index)
+        self.font_combo.blockSignals(False)
+
+        for action in self.font_menu_actions.values():
+            action.deleteLater()
+        self.font_family_menu.clear()
+        self.font_menu_actions.clear()
+        for family in families:
+            action = QAction(family, self)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _checked=False, name=family: self._set_font_family(name))
+            self.font_family_menu.addAction(action)
+            self.font_menu_actions[family] = action
+
+        self.properties.show_element(self.controller.selection, preserve_scroll=True)
+        self._update_font_toolbar()
+
     def _set_font_size(self, size: float) -> None:
         target = self._current_text_target()
         if target is None:
@@ -1141,6 +1200,7 @@ class MainWindow(QMainWindow):
             "<tr><td><b>Ctrl+S / Ctrl+Shift+S</b></td><td>Salva / Salva con nome</td></tr>"
             "<tr><td><b>Ctrl+D</b></td><td>Duplica elemento</td></tr>"
             "<tr><td><b>Del</b></td><td>Elimina selezione</td></tr>"
+            "<tr><td><b>← ↑ → ↓</b></td><td>Sposta selezione di 1 mm (Maiusc: 10 mm)</td></tr>"
             "<tr><td><b>Ctrl+Shift+] / [</b></td><td>Porta avanti / In fondo</td></tr>"
             "<tr><td><b>Ctrl+L</b></td><td>Blocca / Sblocca elemento</td></tr>"
             "<tr><td><b>Ctrl+P</b></td><td>Anteprima di stampa</td></tr>"

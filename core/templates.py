@@ -88,12 +88,16 @@ class PanelSpec:
     skew: float = 0.0  # inclinazione (frazione della larghezza, 0 = rettangolo)
     border_pt: float = 2.0
     radius: float = 0.0  # raggio angoli in frazione della larghezza
+    skew_top: float | None = None
+    skew_bottom: float | None = None
+    polygon: list[tuple[float, float]] | None = None
 
-    def to_dict(self) -> dict[str, float]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> PanelSpec:
+        polygon = d.get("polygon")
         return PanelSpec(
             x=_f(d.get("x"), 0.0),
             y=_f(d.get("y"), 0.0),
@@ -102,6 +106,15 @@ class PanelSpec:
             skew=_f(d.get("skew"), 0.0),
             border_pt=_f(d.get("border_pt"), 2.0),
             radius=_f(d.get("radius"), 0.0),
+            skew_top=_f(d.get("skew_top"), 0.0) if d.get("skew_top") is not None else None,
+            skew_bottom=_f(d.get("skew_bottom"), 0.0) if d.get("skew_bottom") is not None else None,
+            polygon=[
+                (_f(point[0], 0.0), _f(point[1], 0.0))
+                for point in polygon
+                if isinstance(point, (list, tuple)) and len(point) >= 2
+            ]
+            if isinstance(polygon, list)
+            else None,
         )
 
 
@@ -141,6 +154,7 @@ class PageTemplate:
     title: TitleSpec = field(default_factory=TitleSpec)
     builtin: bool = False
     description: str = ""
+    apply_gutter: bool = True
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -150,6 +164,7 @@ class PageTemplate:
             "description": self.description,
             "title": self.title.to_dict(),
             "panels": [p.to_dict() for p in self.panels],
+            "apply_gutter": self.apply_gutter,
         }
 
     @staticmethod
@@ -161,6 +176,7 @@ class PageTemplate:
             title=TitleSpec.from_dict(d.get("title", {})),  # type: ignore[arg-type]
             builtin=bool(d.get("builtin", False)),
             description=str(d.get("description", "")),
+            apply_gutter=bool(d.get("apply_gutter", d.get("builtin", False))),
         )
 
 
@@ -202,159 +218,11 @@ BUILTIN_TEMPLATES: list[PageTemplate] = [
         description="Vignetta principale con testata e due riquadri sotto.",
     ),
     PageTemplate(
-        "builtin_strips",
-        "Strisce orizzontali",
-        [
-            PanelSpec(0.0, 0.00, 1.0, 0.22),
-            PanelSpec(0.0, 0.27, 0.5, 0.23),
-            PanelSpec(0.5, 0.27, 0.5, 0.23),
-            PanelSpec(0.0, 0.55, 1.0, 0.23),
-            PanelSpec(0.0, 0.83, 1.0, 0.17),
-        ],
-        builtin=True,
-        description="Cinque strisce: ritmo da striscia quotidiana.",
-    ),
-    PageTemplate(
-        "builtin_manga",
-        "Manga (diagonali)",
-        [
-            PanelSpec(0.0, 0.00, 0.48, 0.30, skew=0.05),
-            PanelSpec(0.52, 0.00, 0.48, 0.30, skew=-0.05),
-            PanelSpec(0.0, 0.32, 0.62, 0.34, skew=0.03),
-            PanelSpec(0.66, 0.32, 0.34, 0.34),
-            PanelSpec(0.15, 0.68, 0.85, 0.32, skew=-0.04),
-        ],
-        builtin=True,
-        description="Vignette inclinate per tavole dinamiche.",
-    ),
-    PageTemplate(
         "builtin_splash",
         "Pagina intera (splash)",
         [PanelSpec(0, 0, 1, 1)],
         builtin=True,
         description="Una sola vignetta a pagina piena.",
-    ),
-    PageTemplate(
-        "builtin_reference_classic",
-        "Classico a griglia mista",
-        [
-            PanelSpec(0.00, 0.00, 1 / 3, 0.32),
-            PanelSpec(1 / 3, 0.00, 1 / 3, 0.32),
-            PanelSpec(2 / 3, 0.00, 1 / 3, 0.32),
-            PanelSpec(0.00, 0.34, 0.50, 0.32),
-            PanelSpec(0.50, 0.34, 0.50, 0.32),
-            PanelSpec(0.00, 0.68, 1 / 3, 0.32),
-            PanelSpec(1 / 3, 0.68, 1 / 3, 0.32),
-            PanelSpec(2 / 3, 0.68, 1 / 3, 0.32),
-        ],
-        builtin=True,
-        description="Layout dell'immagine di riferimento: tre vignette, due e tre.",
-    ),
-    PageTemplate(
-        "builtin_reference_symmetric",
-        "Simmetrico 3 × 3",
-        _grid(3, 3),
-        builtin=True,
-        description="Nove vignette regolari in una griglia simmetrica.",
-    ),
-    PageTemplate(
-        "builtin_reference_action",
-        "Azione dinamica",
-        [
-            PanelSpec(0.00, 0.00, 0.52, 0.31, skew=0.07),
-            PanelSpec(0.52, 0.00, 0.48, 0.31, skew=-0.06),
-            PanelSpec(0.00, 0.34, 0.54, 0.30, skew=-0.05),
-            PanelSpec(0.54, 0.34, 0.46, 0.30, skew=0.06),
-            PanelSpec(0.00, 0.67, 0.52, 0.33, skew=0.07),
-            PanelSpec(0.52, 0.67, 0.48, 0.33, skew=-0.06),
-        ],
-        builtin=True,
-        description="Sei vignette con diagonali alternate per una pagina dinamica.",
-    ),
-    PageTemplate(
-        "builtin_reference_horizontal",
-        "Flusso orizzontale",
-        [
-            PanelSpec(0.00, 0.00, 1.00, 0.32),
-            PanelSpec(0.00, 0.34, 1.00, 0.32),
-            PanelSpec(0.00, 0.68, 1.00, 0.32),
-        ],
-        builtin=True,
-        description="Tre larghe strisce orizzontali.",
-    ),
-    PageTemplate(
-        "builtin_reference_manga",
-        "Manga inclinato",
-        [
-            PanelSpec(0.00, 0.00, 0.34, 0.31, skew=0.07),
-            PanelSpec(0.34, 0.00, 0.33, 0.31, skew=0.07),
-            PanelSpec(0.67, 0.00, 0.33, 0.31, skew=0.07),
-            PanelSpec(0.00, 0.34, 0.34, 0.31, skew=-0.05),
-            PanelSpec(0.34, 0.34, 0.33, 0.31, skew=-0.05),
-            PanelSpec(0.67, 0.34, 0.33, 0.31, skew=-0.05),
-            PanelSpec(0.00, 0.68, 0.62, 0.32, skew=0.04),
-            PanelSpec(0.62, 0.68, 0.38, 0.32, skew=0.04),
-        ],
-        builtin=True,
-        description="Vignette inclinate con ritmo e larghezze variabili.",
-    ),
-    PageTemplate(
-        "builtin_reference_narrative",
-        "Struttura narrativa",
-        [
-            PanelSpec(0.00, 0.00, 0.50, 0.31),
-            PanelSpec(0.50, 0.00, 0.50, 0.31),
-            PanelSpec(0.00, 0.34, 0.32, 0.32),
-            PanelSpec(0.34, 0.34, 0.32, 0.15),
-            PanelSpec(0.34, 0.51, 0.32, 0.15),
-            PanelSpec(0.68, 0.34, 0.32, 0.32),
-            PanelSpec(0.00, 0.68, 0.50, 0.32),
-            PanelSpec(0.50, 0.68, 0.50, 0.15),
-            PanelSpec(0.50, 0.85, 0.50, 0.15),
-        ],
-        builtin=True,
-        description="Nove vignette con riquadri centrali e laterali sfalsati.",
-    ),
-    PageTemplate(
-        "builtin_reference_offset",
-        "Griglia sfalsata",
-        [
-            PanelSpec(0.00, 0.00, 1.00, 0.32),
-            PanelSpec(0.00, 0.34, 1 / 3, 0.32),
-            PanelSpec(1 / 3, 0.34, 1 / 3, 0.32),
-            PanelSpec(2 / 3, 0.34, 1 / 3, 0.32),
-            PanelSpec(0.00, 0.68, 1.00, 0.32),
-        ],
-        builtin=True,
-        description="Una striscia grande, tre vignette e una chiusura larga.",
-    ),
-    PageTemplate(
-        "builtin_reference_webcomic",
-        "Webcomic verticale",
-        [
-            PanelSpec(0.00, 0.00, 0.18, 1.00),
-            PanelSpec(0.205, 0.00, 0.18, 1.00),
-            PanelSpec(0.41, 0.00, 0.18, 1.00),
-            PanelSpec(0.615, 0.00, 0.18, 1.00),
-            PanelSpec(0.82, 0.00, 0.18, 1.00),
-        ],
-        builtin=True,
-        description="Cinque colonne verticali strette, pensate per letture lunghe.",
-    ),
-    PageTemplate(
-        "builtin_reference_asymmetric",
-        "Flusso asimmetrico",
-        [
-            PanelSpec(0.00, 0.00, 0.55, 0.31, skew=0.06),
-            PanelSpec(0.57, 0.00, 0.43, 0.31, skew=-0.04),
-            PanelSpec(0.00, 0.34, 0.32, 0.32, skew=-0.04),
-            PanelSpec(0.34, 0.34, 0.32, 0.32, skew=0.05),
-            PanelSpec(0.68, 0.34, 0.32, 0.32, skew=-0.04),
-            PanelSpec(0.00, 0.68, 0.55, 0.32, skew=0.05),
-            PanelSpec(0.57, 0.68, 0.43, 0.32, skew=-0.04),
-        ],
-        builtin=True,
-        description="Sette vignette diseguali con diagonali e ritmo irregolare.",
     ),
     PageTemplate(
         "builtin_reference_open",
@@ -394,7 +262,7 @@ def apply_template_to_page(
     """
     s: PageSettings = page.settings
     content = s.content_rect()
-    gutter = s.gutter_mm
+    gutter = s.gutter_mm if template.apply_gutter else 0.0
     if replace:
         page.panels.clear()
     created: list[Panel] = []
@@ -415,11 +283,17 @@ def apply_template_to_page(
             y=top,
             w=pw,
             h=ph,
+            skew_top_mm=(spec.skew_top or 0.0) * pw,
+            skew_bottom_mm=(spec.skew_bottom or 0.0) * pw,
             border_pt=spec.border_pt,
             corner_radius_mm=spec.radius * pw,
             z=float(len(created)),
         )
-        if abs(spec.skew) > 1e-4:
+        if spec.polygon:
+            panel.set_outline(
+                [(left + x * pw, top + y * ph) for x, y in spec.polygon]
+            )
+        elif spec.skew_top is None and spec.skew_bottom is None and abs(spec.skew) > 1e-4:
             shift = spec.skew * pw
             panel.set_outline(shear_polygon(rect_to_polygon(RectMM(left, top, pw, ph)), shift, -shift))
         created.append(panel)
@@ -454,22 +328,24 @@ def template_from_page(page: Page, name: str, include_title: bool = True) -> Pag
     h = max(1.0, content.h)
     specs: list[PanelSpec] = []
     for panel in page.panels:
-        b = panel.bounds()
-        skew = 0.0
-        if panel.shape == "polygon" and len(panel.polygon) >= 3:
-            top = min(p[1] for p in panel.polygon)
-            top_xs = [p[0] for p in panel.polygon if abs(p[1] - top) < 1e-6]
-            if top_xs and b.w > 0:
-                skew = ((max(top_xs) - b.right) if max(top_xs) > b.right else (min(top_xs) - b.x)) / b.w
+        is_polygon = panel.shape == "polygon" and len(panel.polygon) >= 3
+        b = panel.bounds() if is_polygon else RectMM(panel.x, panel.y, panel.w, panel.h)
+        polygon = (
+            [((x - b.x) / b.w, (y - b.y) / b.h) for x, y in panel.polygon]
+            if is_polygon and b.w > 0 and b.h > 0
+            else None
+        )
         specs.append(
             PanelSpec(
-                x=max(0.0, (b.x - content.x) / w),
-                y=max(0.0, (b.y - content.y) / h),
-                w=max(0.02, b.w / w),
-                h=max(0.02, b.h / h),
-                skew=skew,
+                x=(b.x - content.x) / w,
+                y=(b.y - content.y) / h,
+                w=b.w / w,
+                h=b.h / h,
                 border_pt=panel.border_pt,
                 radius=(panel.corner_radius_mm / b.w) if b.w > 0 else 0.0,
+                skew_top=panel.skew_top_mm / panel.w if not is_polygon and panel.w else 0.0,
+                skew_bottom=panel.skew_bottom_mm / panel.w if not is_polygon and panel.w else 0.0,
+                polygon=polygon,
             )
         )
     title_spec = TitleSpec()
@@ -478,10 +354,10 @@ def template_from_page(page: Page, name: str, include_title: bool = True) -> Pag
         title_spec = TitleSpec(
             enabled=True,
             banner=t.banner,
-            x=max(0.0, (t.x - content.x) / w),
-            y=max(0.0, (t.y - content.y) / h),
-            w=max(0.05, t.w / w),
-            h=max(0.03, t.h / h),
+            x=(t.x - content.x) / w,
+            y=(t.y - content.y) / h,
+            w=t.w / w,
+            h=t.h / h,
         )
     return PageTemplate(
         id=f"usr_{uuid.uuid4().hex[:8]}",
@@ -489,6 +365,7 @@ def template_from_page(page: Page, name: str, include_title: bool = True) -> Pag
         panels=specs,
         title=title_spec,
         builtin=False,
+        apply_gutter=False,
     )
 
 

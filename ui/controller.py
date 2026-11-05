@@ -236,6 +236,37 @@ class EditorController(QObject):
                 seen.add(id(element))
         return unique
 
+    def nudge_selection(self, dx: float, dy: float) -> bool:
+        """Sposta gli elementi selezionati di una distanza in millimetri."""
+        if self.crop_mode:
+            return False
+        elements = [element for element in self.selected_elements() if not getattr(element, "locked", False)]
+        if not elements:
+            return False
+
+        old_states = {id(element): _pack_element(element) for element in elements}
+        for element in elements:
+            self._translate_from_snapshot(element, old_states[id(element)], dx, dy)
+        new_states = {id(element): _pack_element(element) for element in elements}
+        if all(old_states[id(element)] == new_states[id(element)] for element in elements):
+            return False
+
+        direction_key = f"{dx:g}:{dy:g}"
+        selection_key = ",".join(sorted(self._group_member_id(element) for element in elements))
+        self.scene.refresh_from_models()
+        self.undo.push(
+            _ObjectStatesCommand(
+                self,
+                elements,
+                old_states,
+                new_states,
+                text="Sposta selezione",
+                merge_key=f"nudge:{selection_key}:{direction_key}",
+            )
+        )
+        self.document_changed.emit()
+        return True
+
     def can_group_selection(self) -> bool:
         selected = self.selected_elements()
         return len(selected) > 1 and not self.crop_mode

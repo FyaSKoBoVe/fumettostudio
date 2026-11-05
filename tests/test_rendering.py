@@ -268,6 +268,21 @@ class TestRendering(unittest.TestCase):
         self.assertIn("Bubble Sans", registered)
         self.assertGreaterEqual(combo.findText("Bubble Sans"), 0)
 
+    def test_importazione_font_ttf_otf_per_uso_nell_app(self) -> None:
+        from core.fonts import FontRegistry, install_font_file
+
+        source = ROOT / "assets" / "fonts" / "BubbleSans-Regular.otf"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            fonts_dir = Path(temp_dir)
+            families = install_font_file(source, fonts_dir)
+
+            self.assertTrue(families)
+            self.assertTrue((fonts_dir / source.name).is_file())
+            reg = FontRegistry(fonts_dir)
+            for family in families:
+                reg.add_user_font(family, fonts_dir / source.name)
+                self.assertEqual(reg.path_for(family), fonts_dir / source.name)
+
     def test_modalita_adatta_foto_cover_contain_stretch(self) -> None:
         from ui.photo_pipeline import render_photo
 

@@ -475,7 +475,7 @@ class TextBox:
     bold: bool = False
     italic: bool = False
     outline_pt: float = 0.0
-    outline_color: str = "#ffffff"
+    outline_color: str = "#000000"
     shadow: bool = False
     shadow_color: str = "#000000"
     shadow_offset_mm: float = 0.8

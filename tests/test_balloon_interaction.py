@@ -603,6 +603,34 @@ class TestBalloonInteraction(unittest.TestCase):
         self.c.undo.undo()
         self.assertEqual((box.x, box.y, box.w, box.h), (40.0, 50.0, 80.0, 30.0))
 
+    def test_frecce_spostano_selezione_multipla_e_undo(self) -> None:
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from models.document import Balloon, TextBox
+
+        box = TextBox(x=20, y=30, w=40, h=20)
+        balloon = Balloon(x=80, y=50, w=50, h=30, tail_x=105, tail_y=100)
+        self.c.add_element(box)
+        self.c.add_element(balloon)
+        self.c.scene.clearSelection()
+        self.c.scene.item_for(box).setSelected(True)
+        self.c.scene.item_for(balloon).setSelected(True)
+        self.c._on_selection_changed()
+
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier)
+        self.w.view.keyPressEvent(event)
+
+        self.assertTrue(event.isAccepted())
+        self.assertEqual(box.x, 21.0)
+        self.assertEqual(balloon.x, 81.0)
+        self.assertEqual(balloon.tail_x, 106.0)
+        self.c.undo.undo()
+        self.assertEqual((box.x, balloon.x, balloon.tail_x), (20.0, 80.0, 105.0))
+
+        shifted = QKeyEvent(QEvent.KeyPress, Qt.Key_Down, Qt.ShiftModifier)
+        self.w.view.keyPressEvent(shifted)
+        self.assertEqual((box.y, balloon.y, balloon.tail_y), (40.0, 60.0, 110.0))
+
     def test_offset_ombra_testo_libero_aggiorna_anteprima_live(self) -> None:
         from unittest.mock import patch
         from models.document import TextBox
@@ -618,6 +646,49 @@ class TestBalloonInteraction(unittest.TestCase):
 
         sync.assert_called()
         self.assertEqual(box.shadow_offset_mm, 6.0)
+
+    def test_contorno_testo_libero_visibile_su_pagina_bianca(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage, QPainter
+        from models.document import TextBox
+        from ui.properties import PropertiesPanel
+        from ui.widgets import SliderRow
+
+        box = TextBox(
+            x=20,
+            y=20,
+            w=100,
+            h=40,
+            text="TEST",
+            font_size_pt=36,
+            color="#ff0000",
+            shadow=False,
+        )
+        self.c.add_element(box)
+        properties = PropertiesPanel(self.c)
+        properties.show_element(box)
+        outline = next(
+            row for row in properties.findChildren(SliderRow) if row.label.text() == "Contorno"
+        )
+
+        def count_black_pixels() -> int:
+            image = QImage(450, 270, QImage.Format_ARGB32)
+            image.fill(Qt.white)
+            painter = QPainter(image)
+            self.c.scene.render(painter, QRectF(0, 0, 450, 270), QRectF(0, 0, 150, 90))
+            painter.end()
+            return sum(
+                1
+                for y in range(image.height())
+                for x in range(image.width())
+                if (color := image.pixelColor(x, y)).red() < 80
+                and color.green() < 80
+                and color.blue() < 80
+            )
+
+        before = count_black_pixels()
+        outline.spin.setValue(4.0)
+        self.assertGreater(count_black_pixels(), before + 20)
 
     def test_limiti_testo_libero_contengono_i_glifi_renderizzati(self) -> None:
         from PySide6.QtGui import QImage, QPainter

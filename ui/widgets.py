@@ -209,13 +209,20 @@ class FontPreviewCombo(QComboBox):
     def __init__(self, registry, parent=None) -> None:
         super().__init__(parent)
         self.registry = registry
-        for family in registry.families():
+        self.reload_fonts()
+        self.setMaxVisibleItems(14)
+
+    def reload_fonts(self) -> None:
+        current_family = self.current_family() if self.count() else ""
+        self.clear()
+        for family in self.registry.families():
             self.addItem(family)
             idx = self.count() - 1
-            disp = registry.display_family(family)
+            disp = self.registry.display_family(family)
             self.setItemData(idx, QFont(disp, 11), Qt.FontRole)
             self.setItemData(idx, disp, Qt.ToolTipRole)
-        self.setMaxVisibleItems(14)
+        if current_family:
+            self.setCurrentIndex(max(0, self.findText(current_family)))
 
     def current_family(self) -> str:
         return self.currentText()
