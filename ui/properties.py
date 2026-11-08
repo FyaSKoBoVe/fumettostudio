@@ -13,7 +13,6 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -40,7 +39,7 @@ from models.document import (
     TextBox,
     TitleStyle,
 )
-from ui.widgets import ColorButton, FontPreviewCombo, SliderRow
+from ui.widgets import ColorButton, FontPreviewCombo, NumericSpinBox, SliderRow
 
 
 class PropertiesPanel(QScrollArea):
@@ -183,8 +182,8 @@ class PropertiesPanel(QScrollArea):
         parent_layout.addWidget(row)
         return row
 
-    def _unbounded_number(self, parent_layout, label: str, obj, attr: str, step: float = 0.05) -> QDoubleSpinBox:
-        spin = QDoubleSpinBox()
+    def _unbounded_number(self, parent_layout, label: str, obj, attr, step: float = 0.05) -> NumericSpinBox:
+        spin = NumericSpinBox()
         spin.setObjectName("balloonTailCurve")
         spin.setDecimals(2)
         spin.setRange(-sys.float_info.max, sys.float_info.max)
@@ -253,6 +252,7 @@ class PropertiesPanel(QScrollArea):
 
         lay = self._group("Formato pagina")
         combo = QComboBox()
+        combo.setObjectName("pageFormat")
         for key, fmt in PAGE_FORMATS.items():
             combo.addItem(fmt.label, key)
         idx = combo.findData(s.format_key)
@@ -262,6 +262,7 @@ class PropertiesPanel(QScrollArea):
         )
         lay.addWidget(self._row("Formato", combo))
         orient = QComboBox()
+        orient.setObjectName("pageOrientation")
         for key, lab in ORIENTATIONS.items():
             orient.addItem(lab, key)
         orient.setCurrentIndex(max(0, orient.findData(s.orientation)))
@@ -269,11 +270,14 @@ class PropertiesPanel(QScrollArea):
             lambda i: self._change_settings("orientation", orient.itemData(i), "Cambia orientamento")
         )
         lay.addWidget(self._row("Orientamento", orient))
-        for attr, label in (("custom_w_mm", "Largh. mm"), ("custom_h_mm", "Alt. mm")):
+        page_width, page_height = s.size()
+        for axis, label, value in (("width", "Largh. mm", page_width), ("height", "Alt. mm", page_height)):
             spin = QSpinBox()
+            spin.setObjectName(f"page{axis.title()}Mm")
             spin.setRange(20, 2000)
-            spin.setValue(int(getattr(s, attr)))
-            spin.valueChanged.connect(lambda v, a=attr: self._change_settings(a, float(v), "Cambia formato"))
+            spin.setValue(int(round(value)))
+            spin.setEnabled(s.format_key == "custom")
+            spin.valueChanged.connect(lambda v, a=axis: self._change_custom_dimension(a, float(v)))
             lay.addWidget(self._row(label, spin))
 
         lay = self._group("Guide e stampa (mm)")
@@ -350,10 +354,29 @@ class PropertiesPanel(QScrollArea):
         import copy
 
         old = copy.deepcopy(page.settings.to_dict())
-        setattr(page.settings, attr, value)
+        settings = page.settings
+        if attr == "format_key" and value == "custom":
+            width, height = settings.size()
+            if settings.orientation == "landscape":
+                settings.custom_w_mm, settings.custom_h_mm = height, width
+            else:
+                settings.custom_w_mm, settings.custom_h_mm = width, height
+        elif attr == "format_key" and value in PAGE_FORMATS:
+            page_format = PAGE_FORMATS[value]
+            settings.custom_w_mm = page_format.width_mm
+            settings.custom_h_mm = page_format.height_mm
+        setattr(settings, attr, value)
         new = copy.deepcopy(page.settings.to_dict())
         if old != new:
             self.controller.undo_push_settings(text, old, new)
+
+    def _change_custom_dimension(self, axis: str, value: float) -> None:
+        """Aggiorna una dimensione personalizzata espressa nell'orientamento visibile."""
+        if self._building:
+            return
+        landscape = self.controller.page.settings.orientation == "landscape"
+        attr = "custom_w_mm" if (axis == "width") != landscape else "custom_h_mm"
+        self._change_settings(attr, value, "Cambia formato")
 
     def _choose_page_background_image(self, current_path: str) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -445,8 +468,8 @@ class PropertiesPanel(QScrollArea):
         else:
             self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
             self._slider(lay, "Zoom", panel.photo, "zoom", 0.2, 4.0, 0.05, 2, "×", "Zoom foto")
-            self._slider(lay, "Offset X", panel.photo, "offset_x_mm", -500, 500, 0.5, 1, " mm", "Sposta foto")
-            self._slider(lay, "Offset Y", panel.photo, "offset_y_mm", -500, 500, 0.5, 1, " mm", "Sposta foto")
+            self._slider(lay, "Offset X", panel.photo, "offset_x_mm", -1000, 1000, 0.5, 1, " mm", "Sposta foto")
+            self._slider(lay, "Offset Y", panel.photo, "offset_y_mm", -1000, 1000, 0.5, 1, " mm", "Sposta foto")
             self._slider(lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto")
             self._check(lay, "Specchia", panel.photo, "flip_h", "Specchia foto")
             b = QPushButton("✂  Ritaglia / ridimensiona")
@@ -570,7 +593,7 @@ class PropertiesPanel(QScrollArea):
     # ------------------------------------------------------------------ titolo
     def _on_document_changed(self):
         """Refresh properties panel when the document changes (e.g., after undo/redo)."""
-        if self._element is not None and not self._building:
+        if not self._building:
             self.show_element(self._element, preserve_scroll=True)
 
     def _build_title(self, t: TitleStyle) -> None:

@@ -322,7 +322,7 @@ class TestRendering(unittest.TestCase):
         controller.undo.undo()
         self.assertEqual(panel.photo.fit, "cover")
 
-    def test_offset_foto_arriva_a_piu_meno_500_mm_su_entrambi_gli_assi(self) -> None:
+    def test_offset_foto_arriva_a_piu_meno_1000_mm_su_entrambi_gli_assi(self) -> None:
         from ui.controller import EditorController
         from ui.properties import PropertiesPanel
         from ui.widgets import SliderRow
@@ -341,15 +341,15 @@ class TestRendering(unittest.TestCase):
         self.assertEqual(set(offset_rows), {"Offset X", "Offset Y"})
         for axis, row in offset_rows.items():
             with self.subTest(axis=axis):
-                self.assertEqual(row.spin.minimum(), -500)
-                self.assertEqual(row.spin.maximum(), 500)
+                self.assertEqual(row.spin.minimum(), -1000)
+                self.assertEqual(row.spin.maximum(), 1000)
                 attr = f"offset_{axis[-1].lower()}_mm"
-                row.spin.setValue(500)
-                self.assertEqual(getattr(panel.photo, attr), 500)
-                self.assertEqual(row.slider.value(), 5000)
-                row.spin.setValue(-500)
-                self.assertEqual(getattr(panel.photo, attr), -500)
-                self.assertEqual(row.slider.value(), -5000)
+                row.spin.setValue(1000)
+                self.assertEqual(getattr(panel.photo, attr), 1000)
+                self.assertEqual(row.slider.value(), 10000)
+                row.spin.setValue(-1000)
+                self.assertEqual(getattr(panel.photo, attr), -1000)
+                self.assertEqual(row.slider.value(), -10000)
 
     def test_offset_ombra_testo_libero_richiede_ombra_attiva(self) -> None:
         from PySide6.QtCore import QRectF, Qt

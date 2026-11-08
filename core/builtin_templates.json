@@ -1,0 +1,629 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "builtin_saved_classico_1",
+      "name": "Classico 1",
+      "builtin": true,
+      "description": "Template personalizzato promosso tra i predefiniti.",
+      "title": {
+        "enabled": false,
+        "banner": false,
+        "x": 0.05,
+        "y": 0.03,
+        "w": 0.9,
+        "h": 0.1
+      },
+      "panels": [
+        {
+          "x": 0.0,
+          "y": 0.0011351058949384217,
+          "w": 0.3157894736842105,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.0,
+          "y": 0.34296028880866425,
+          "w": 0.4842105263157895,
+          "h": 0.31401518918500876,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.5136279075925897,
+          "y": 0.34296028880866425,
+          "w": 0.4868421052631579,
+          "h": 0.3143845657811104,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.34210526315789475,
+          "y": 0.0017928519317265664,
+          "w": 0.3157894736842105,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.6842105263157895,
+          "y": 0.002659039378497418,
+          "w": 0.3157894736842105,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.0,
+          "y": 0.6746147182452054,
+          "w": 0.3157894736842105,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.34210526315789475,
+          "y": 0.6746147182452054,
+          "w": 0.3157894736842105,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.6842105263157895,
+          "y": 0.6746147182452055,
+          "w": 0.3157894736842105,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        }
+      ],
+      "apply_gutter": false
+    },
+    {
+      "id": "builtin_saved_layout_open",
+      "name": "Layout open",
+      "builtin": true,
+      "description": "Template personalizzato promosso tra i predefiniti.",
+      "title": {
+        "enabled": false,
+        "banner": false,
+        "x": 0.05,
+        "y": 0.03,
+        "w": 0.9,
+        "h": 0.1
+      },
+      "panels": [
+        {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 0.39292791077236033,
+          "h": 0.48656977665408996,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.42105263157894735,
+          "y": 0.0,
+          "w": 0.574729087833964,
+          "h": 0.48615449386375875,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.0,
+          "y": 0.5054151624548736,
+          "w": 0.6050975307058284,
+          "h": 0.49313325068797254,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.631578947368421,
+          "y": 0.5054151624548736,
+          "w": 0.36809704884289934,
+          "h": 0.4936626111575126,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        }
+      ],
+      "apply_gutter": false
+    },
+    {
+      "id": "builtin_saved_azione_dinamica",
+      "name": "Azione dinamica",
+      "builtin": true,
+      "description": "Template personalizzato promosso tra i predefiniti.",
+      "title": {
+        "enabled": false,
+        "banner": false,
+        "x": 0.05,
+        "y": 0.03,
+        "w": 0.9,
+        "h": 0.1
+      },
+      "panels": [
+        {
+          "x": 0.0,
+          "y": 0.6871450205502945,
+          "w": 0.5999660988219341,
+          "h": 0.31614353523198313,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": [
+            [
+              0.0,
+              0.17128809706325487
+            ],
+            [
+              1.0,
+              0.0
+            ],
+            [
+              0.692965108066111,
+              0.9910862134440003
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "x": 0.431991058564285,
+          "y": 0.6508114023613947,
+          "w": 0.5685916179337234,
+          "h": 0.3508499478061349,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": [
+            [
+              0.32397685879580007,
+              0.10006891970619229
+            ],
+            [
+              1.0,
+              0.0
+            ],
+            [
+              0.9989752284774687,
+              1.0
+            ],
+            [
+              0.0,
+              0.9931159365209031
+            ]
+          ]
+        },
+        {
+          "x": 0.4782221751198171,
+          "y": 0.30924934708392693,
+          "w": 0.5195723735098455,
+          "h": 0.35635424963956386,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": [
+            [
+              0.0,
+              0.17535344615910958
+            ],
+            [
+              0.9999661504886976,
+              0.0
+            ],
+            [
+              1.0,
+              0.9220303598739537
+            ],
+            [
+              0.39981872834154863,
+              1.0
+            ]
+          ]
+        },
+        {
+          "x": -0.00026821643817324394,
+          "y": 0.3753880430422577,
+          "w": 0.6738942820281756,
+          "h": 0.3555541942887907,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": [
+            [
+              0.005277910080127042,
+              0.15230202714119312
+            ],
+            [
+              0.688359870887536,
+              0.0
+            ],
+            [
+              1.0,
+              0.8262875478133211
+            ],
+            [
+              0.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "x": 0.0014380287417762958,
+          "y": 0.0006522522751202923,
+          "w": 0.41739513508566656,
+          "h": 0.41674141307718915,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": [
+            [
+              0.0,
+              0.001002183907048302
+            ],
+            [
+              0.7614745789990861,
+              0.0
+            ],
+            [
+              1.0,
+              0.8777482602833603
+            ],
+            [
+              0.0005485030527249536,
+              1.0
+            ]
+          ]
+        },
+        {
+          "x": 0.332431708244243,
+          "y": 0.0004016613525683963,
+          "w": 0.6667208857759401,
+          "h": 0.3659611109315666,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.001534755833614862
+            ],
+            [
+              0.9982545883756256,
+              0.8129574270150942
+            ],
+            [
+              0.14896157544706926,
+              1.0
+            ]
+          ]
+        }
+      ],
+      "apply_gutter": false
+    },
+    {
+      "id": "builtin_saved_struttura_narrativa",
+      "name": "Struttura narrativa",
+      "builtin": true,
+      "description": "Template personalizzato promosso tra i predefiniti.",
+      "title": {
+        "enabled": false,
+        "banner": false,
+        "x": 0.05,
+        "y": 0.03,
+        "w": 0.9,
+        "h": 0.1
+      },
+      "panels": [
+        {
+          "x": -0.0009563840155945364,
+          "y": 0.0,
+          "w": 0.49473684210526314,
+          "h": 0.2888086642599278,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.5043067738791424,
+          "y": 0.0,
+          "w": 0.49473684210526314,
+          "h": 0.2888086642599278,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.0,
+          "y": 0.703524497004564,
+          "w": 0.49473684210526314,
+          "h": 0.2951980351866618,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.5052631578947369,
+          "y": 0.8592057761732852,
+          "w": 0.49473684210526314,
+          "h": 0.13898916967509026,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.5052631578947369,
+          "y": 0.703971119133574,
+          "w": 0.49473684210526314,
+          "h": 0.14620938628158844,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.3157894736842105,
+          "y": 0.5013241633866514,
+          "w": 0.3631578947368421,
+          "h": 0.19133574007220217,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.3157894736842105,
+          "y": 0.29783393501805056,
+          "w": 0.3631578947368421,
+          "h": 0.19133574007220217,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": -0.002631578947368421,
+          "y": 0.29783393501805056,
+          "w": 0.30526315789473685,
+          "h": 0.3935018050541516,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.6921052631578948,
+          "y": 0.29783393501805056,
+          "w": 0.3078947368421053,
+          "h": 0.3935018050541516,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        }
+      ],
+      "apply_gutter": false
+    },
+    {
+      "id": "builtin_saved_flusso_orizzontale",
+      "name": "Flusso orizzontale",
+      "builtin": true,
+      "description": "Template personalizzato promosso tra i predefiniti.",
+      "title": {
+        "enabled": false,
+        "banner": false,
+        "x": 0.05,
+        "y": 0.03,
+        "w": 0.9,
+        "h": 0.1
+      },
+      "panels": [
+        {
+          "x": 0.0,
+          "y": 0.33574007220216606,
+          "w": 1.0,
+          "h": 0.3249097472924189,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": -0.0008680237178311538,
+          "y": 0.6727291682535113,
+          "w": 1.0,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 1.0,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        }
+      ],
+      "apply_gutter": false
+    },
+    {
+      "id": "builtin_saved_griglia_sfalsata",
+      "name": "Griglia sfalsata",
+      "builtin": true,
+      "description": "Template personalizzato promosso tra i predefiniti.",
+      "title": {
+        "enabled": false,
+        "banner": false,
+        "x": 0.05,
+        "y": 0.03,
+        "w": 0.9,
+        "h": 0.1
+      },
+      "panels": [
+        {
+          "x": 0.0,
+          "y": 0.33393501805054154,
+          "w": 0.32105263157894737,
+          "h": 0.3249097472924189,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": -0.0008680237178311538,
+          "y": 0.6727291682535113,
+          "w": 1.0,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 1.0,
+          "h": 0.3249097472924188,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.33693347953216385,
+          "y": 0.33393501805054154,
+          "w": 0.3263157894736842,
+          "h": 0.3249097472924189,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        },
+        {
+          "x": 0.6798732943469785,
+          "y": 0.33393501805054154,
+          "w": 0.32105263157894737,
+          "h": 0.3249097472924189,
+          "skew": 0.0,
+          "border_pt": 2.0,
+          "radius": 0.0,
+          "skew_top": 0.0,
+          "skew_bottom": 0.0,
+          "polygon": null
+        }
+      ],
+      "apply_gutter": false
+    }
+  ]
+}

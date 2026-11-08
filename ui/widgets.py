@@ -58,6 +58,21 @@ class ColorButton(QPushButton):
             self.set_color(dlg.currentColor().name(), emit=True)
 
 
+class NumericSpinBox(QDoubleSpinBox):
+    """Campo decimale che accetta sia il punto sia la virgola come separatore."""
+
+    def _localized_text(self, text: str) -> str:
+        decimal_point = self.locale().decimalPoint()
+        alternate_point = "," if decimal_point == "." else "."
+        return text.replace(alternate_point, decimal_point)
+
+    def validate(self, text: str, position: int):
+        return super().validate(self._localized_text(text), position)
+
+    def valueFromText(self, text: str) -> float:
+        return super().valueFromText(self._localized_text(text))
+
+
 class _DraggableSlider(QSlider):
     """Slider che permette di iniziare il trascinamento anche dalla barra."""
 
@@ -159,7 +174,7 @@ class SliderRow(QWidget):
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         self.label = QLabel(label)
-        self.spin = QDoubleSpinBox()
+        self.spin = NumericSpinBox()
         self.spin.setDecimals(decimals)
         self.spin.setRange(minimum, maximum)
         self.spin.setSingleStep(step)

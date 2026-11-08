@@ -41,7 +41,7 @@ py-modules = ["main"]
 packages = ["core", "effects", "export", "models", "ui"]
 
 [tool.setuptools.package-data]
-core = ["../assets/fonts/*", "../assets/icc/*"]
+core = ["builtin_templates.json", "../assets/fonts/*", "../assets/icc/*"]
 
 # ---------------------------------------------------------------------------
 # Ruff: linter + formatter

@@ -224,19 +224,21 @@ BUILTIN_TEMPLATES: list[PageTemplate] = [
         builtin=True,
         description="Una sola vignetta a pagina piena.",
     ),
-    PageTemplate(
-        "builtin_reference_open",
-        "Layout aperto",
-        [
-            PanelSpec(0.00, 0.00, 0.40, 0.48),
-            PanelSpec(0.42, 0.00, 0.58, 0.48),
-            PanelSpec(0.00, 0.52, 0.62, 0.48),
-            PanelSpec(0.64, 0.52, 0.36, 0.48),
-        ],
-        builtin=True,
-        description="Quattro vignette ampie, con pesi visivi non simmetrici.",
-    ),
 ]
+
+_PROMOTED_USER_TEMPLATE_IDS = {
+    "usr_e887a8e8",
+    "usr_6cef8a90",
+    "usr_adff47ec",
+    "usr_e1a6d94c",
+    "usr_65b60640",
+    "usr_d6323b38",
+}
+_BUILTIN_TEMPLATE_DATA = json.loads(Path(__file__).with_name("builtin_templates.json").read_text(encoding="utf-8"))
+for _item in _as_list(_BUILTIN_TEMPLATE_DATA.get("templates")):
+    _template = PageTemplate.from_dict(_item)
+    _template.builtin = True
+    BUILTIN_TEMPLATES.append(_template)
 
 BUILTIN_BY_ID: dict[str, PageTemplate] = {t.id: t for t in BUILTIN_TEMPLATES}
 
@@ -389,6 +391,8 @@ class TemplateLibrary:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             for item in data.get("templates", []):
+                if item.get("id") in _PROMOTED_USER_TEMPLATE_IDS:
+                    continue
                 tpl = PageTemplate.from_dict(item)
                 tpl.builtin = False
                 self._user.append(tpl)

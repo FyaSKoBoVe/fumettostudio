@@ -179,9 +179,19 @@ class EditorController(QObject):
         element = selected[0] if selected else None
         self.selection = element
         if self.crop_mode:
-            for item in self.scene.items_by_id.values():
-                if isinstance(item, PanelItem):
-                    item.set_crop_mode(item.panel is element)
+            crop_panel = next(
+                (
+                    item.panel
+                    for item in self.scene.items_by_id.values()
+                    if isinstance(item, PanelItem) and item.crop_mode
+                ),
+                None,
+            )
+            if element is not crop_panel:
+                self.crop_mode = False
+                for item in self.scene.items_by_id.values():
+                    if isinstance(item, PanelItem):
+                        item.set_crop_mode(False)
         self.selection_changed.emit(element)
 
     def select(self, element) -> None:

@@ -80,6 +80,24 @@ class TestBalloonInteraction(unittest.TestCase):
         self.item._update_handle_cursor(body)
         self.assertEqual(self.item.cursor().shape(), Qt.ArrowCursor)
 
+    def test_griglia_visibile_all_avvio_e_sui_nuovi_fumetti(self) -> None:
+        from PySide6.QtWidgets import QToolButton
+
+        self.assertTrue(self.c.scene.show_grid)
+        grid_button = next(
+            button
+            for button in self.w.tools_panel.findChildren(QToolButton)
+            if button.text() == "Griglia"
+        )
+        self.assertTrue(grid_button.isChecked())
+
+        self.w.toggle_guide("show_grid", False)
+        self.assertFalse(self.c.scene.show_grid)
+        self.w.new_document()
+
+        self.assertTrue(self.c.scene.show_grid)
+        self.assertTrue(grid_button.isChecked())
+
     def test_otto_maniglie(self) -> None:
         self.assertEqual(set(self.item._handle_rects()), {"nw", "n", "ne", "e", "se", "s", "sw", "w"})
         self.assertFalse(self.item.tail_handle_rect().isEmpty())

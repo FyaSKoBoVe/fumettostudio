@@ -70,6 +70,7 @@ def build(onefile: bool = False, clean: bool = False, console: bool = False) -> 
     add_data = [
         f"{ROOT / 'assets' / 'fonts'}{separator}assets/fonts",
         f"{ROOT / 'assets'}{separator}assets",
+        f"{ROOT / 'core' / 'builtin_templates.json'}{separator}core",
     ]
     icc = ROOT / "assets" / "icc"
     if icc.exists():

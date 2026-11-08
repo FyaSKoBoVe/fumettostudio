@@ -81,8 +81,17 @@ class TestTemplates(unittest.TestCase):
 
     def test_predefiniti_presenti(self) -> None:
         names = [t.name for t in self.lib.all()]
-        self.assertGreaterEqual(len(names), 6)
+        self.assertEqual(len(names), 11)
         self.assertTrue(any("splash" in n.lower() for n in names))
+        for name in (
+            "Classico 1",
+            "Layout open",
+            "Azione dinamica",
+            "Struttura narrativa",
+            "Flusso orizzontale",
+            "Griglia sfalsata",
+        ):
+            self.assertIn(name, names)
 
     def test_template_richiesti_non_compaiono_piu_nei_predefiniti(self) -> None:
         removed = {
@@ -97,6 +106,7 @@ class TestTemplates(unittest.TestCase):
             "builtin_reference_offset",
             "builtin_reference_webcomic",
             "builtin_reference_asymmetric",
+            "builtin_reference_open",
         }
         self.assertTrue(removed.isdisjoint({template.id for template in self.lib.all()}))
 
@@ -252,6 +262,7 @@ class TestGuides(unittest.TestCase):
         scene = self._scene()
         scene.add_guide("v", 100)
         scene.add_guide("o", 120)
+        scene.grid_mm = 0
 
         snapped = scene.snap_point(QPointF(99.2, 119.3))
         self.assertAlmostEqual(snapped.x(), 100)
@@ -270,12 +281,22 @@ class TestGuides(unittest.TestCase):
         from PySide6.QtCore import QPointF
 
         scene = self._scene()
-        scene.show_grid = True
+        scene.show_grid = False
         scene.grid_mm = 5.0
         snapped = scene.snap_point(QPointF(14.2, 17.2), axes=("x",))
 
         self.assertAlmostEqual(snapped.x(), 15)
         self.assertAlmostEqual(snapped.y(), 17.2)
+
+    def test_snap_ai_margini_pagina(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.grid_mm = 0
+        snapped = scene.snap_point(QPointF(9.2, 9.5))
+
+        self.assertAlmostEqual(snapped.x(), 10.0)
+        self.assertAlmostEqual(snapped.y(), 10.0)
 
     def test_snap_oggetti_alla_guida_durante_trascinamento(self) -> None:
         from PySide6.QtCore import QPointF
@@ -380,6 +401,48 @@ class TestPageTitleFormat(unittest.TestCase):
         controller.undo.redo()
         self.assertEqual(page.settings.to_dict(), new_settings)
         self.assertEqual(page.title.to_dict(), new_title)
+
+    def test_dimensioni_millimetri_mostrano_il_formato_selezionato(self) -> None:
+        from PySide6.QtCore import QCoreApplication, QEvent
+        from PySide6.QtWidgets import QComboBox, QSpinBox
+
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        def refreshed_widgets():
+            QCoreApplication.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+            QCoreApplication.processEvents()
+            return (
+                window.properties.findChild(QComboBox, "pageFormat"),
+                window.properties.findChild(QSpinBox, "pageWidthMm"),
+                window.properties.findChild(QSpinBox, "pageHeightMm"),
+            )
+
+        format_combo = window.properties.findChild(QComboBox, "pageFormat")
+        width_spin = window.properties.findChild(QSpinBox, "pageWidthMm")
+        height_spin = window.properties.findChild(QSpinBox, "pageHeightMm")
+        self.assertIsNotNone(format_combo)
+        self.assertIsNotNone(width_spin)
+        self.assertIsNotNone(height_spin)
+        self.assertEqual((width_spin.value(), height_spin.value()), (210, 297))
+        self.assertFalse(width_spin.isEnabled())
+        self.assertFalse(height_spin.isEnabled())
+
+        format_combo.setCurrentIndex(format_combo.findData("a5"))
+        format_combo, width_spin, height_spin = refreshed_widgets()
+        self.assertEqual((width_spin.value(), height_spin.value()), (148, 210))
+
+        format_combo.setCurrentIndex(format_combo.findData("custom"))
+        format_combo, width_spin, height_spin = refreshed_widgets()
+        self.assertTrue(width_spin.isEnabled())
+        self.assertTrue(height_spin.isEnabled())
+        orientation = window.properties.findChild(QComboBox, "pageOrientation")
+        orientation.setCurrentIndex(orientation.findData("landscape"))
+        _format_combo, width_spin, height_spin = refreshed_widgets()
+        self.assertEqual((width_spin.value(), height_spin.value()), (210, 148))
+        width_spin.setValue(230)
+        self.assertEqual(window.controller.page.settings.size(), (230.0, 148.0))
 
     def test_cambio_formato_scala_tutti_gli_elementi_con_undo_redo(self) -> None:
         from models.document import Balloon, TextBox
@@ -721,6 +784,38 @@ class TestPolygon(unittest.TestCase):
         c.undo.undo()
         self.assertEqual(len(p.polygon), 4)
         self.assertEqual(p.polygon[1], before[1])
+
+    def test_altre_vignette_restano_spostabili_dopo_conversione_poligonale(self) -> None:
+        from PySide6.QtCore import QPointF
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QGraphicsItem
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        polygon_panel = Panel(x=20, y=20, w=60, h=45)
+        movable_panel = Panel(x=100, y=80, w=60, h=45)
+        controller.add_element(polygon_panel)
+        controller.add_element(movable_panel)
+        controller.select(polygon_panel)
+        controller.polygon_from_rect(polygon_panel)
+        self.assertTrue(controller.crop_mode)
+
+        controller.select(movable_panel)
+        self.assertFalse(controller.crop_mode)
+        item = controller.scene.item_for(movable_panel)
+        self.assertTrue(item.flags() & QGraphicsItem.ItemIsMovable)
+        controller.begin_drag(movable_panel)
+        item._move_start = (item.pos().x(), item.pos().y())
+        item.setPos(item.pos() + QPointF(5, 7))
+        item._commit_move()
+        self.assertAlmostEqual(movable_panel.x, 105)
+        self.assertAlmostEqual(movable_panel.y, 87)
+
+        event = QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier)
+        window.view.keyPressEvent(event)
+        self.assertEqual(movable_panel.x, 106)
 
     def test_conversione_poligono_rettangolo_ripristina_spostamento_e_cancellazione(self) -> None:
         from PySide6.QtCore import QPointF

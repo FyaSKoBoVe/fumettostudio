@@ -40,12 +40,14 @@ In basso: posizione del cursore in mm, zoom, messaggi.
 2. Nel pannello **Proprietà** (senza selezioni si vedono le proprietà della pagina) scegli:
    * **Formato**: A4, A5, A3, Comic USA (6,625 × 10,25 in), Manga B6, Quadrato o *Personalizzato* (larghezza/altezza in mm).
    * **Orientamento**: verticale o orizzontale.
+   * **Largh. mm / Alt. mm**: mostrano le dimensioni effettive del formato; si
+     possono modificare quando è selezionato *Personalizzato*.
    * **Margine**: distanza dal taglio per il contenuto (tipico 10 mm).
    * **Safe area**: quanto stare lontani dal bordo con testi e fumetti (8 mm).
    * **Bleed (abbondanza)**: quanto il disegno esce dal taglio (3 mm).
    * **Gutter**: spazio fra le vignette (4 mm).
 3. Nel gruppo **Sfondo** puoi scegliere un'immagine per riempire la pagina; l'immagine viene salvata insieme al progetto. Guide, griglia e margini restano visualizzati sopra lo sfondo.
-4. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**; lo **Snap** aggancia gli elementi alle guide.
+4. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**. Con **Snap** attivo gli elementi si agganciano a guide, margini, bordi degli oggetti e griglia; lo snap alla griglia funziona anche quando la griglia non è visualizzata.
 
 **Consiglio:** imposta margini e bleed *prima* del layout: i template li usano.
 
@@ -54,12 +56,11 @@ In basso: posizione del cursore in mm, zoom, messaggi.
 ## 3. Layout delle vignette
 
 ### Template pronti
-Nel pannello Strumenti scegli un template e premi **Applica**. Oltre ai layout
-rapidi (2×2, 2×3, 3×3, una grande + due piccole, strisce, manga e splash) sono
-disponibili i nuovi schemi: classico a griglia mista, simmetrico 3×3, azione
-dinamica, flusso orizzontale, manga inclinato, struttura narrativa, griglia
-sfalsata, webcomic verticale, flusso asimmetrico e layout aperto. I template si
-adattano al formato della pagina e rispettano gutter e margini.
+Nel pannello Strumenti scegli un template e premi **Applica**. Sono disponibili
+i layout predefiniti e sei schemi aggiuntivi promossi dalla libreria personale:
+Classico 1, Layout open, Azione dinamica, Struttura narrativa, Flusso
+orizzontale e Griglia sfalsata. I template si adattano al formato della pagina
+e rispettano gutter e margini.
 
 ### Salvare il tuo template con un nome
 1. Componi le vignette come vuoi (sposta, ridimensiona, inclina).

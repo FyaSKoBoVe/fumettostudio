@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDockWidget,
-    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -46,7 +45,7 @@ from ui.panels import LayersPanel, PagesPanel
 from ui.print_preview import PrintPreviewDialog
 from ui.properties import PropertiesPanel
 from ui.template_dialogs import SaveTemplateDialog, TemplateManagerDialog
-from ui.widgets import section_label
+from ui.widgets import NumericSpinBox, section_label
 
 DARK_STYLE = """
 QMainWindow, QWidget { background: #2b2d31; color: #e4e6eb; }
@@ -172,6 +171,7 @@ class ToolsPanel(QWidget):
 
         lay.addWidget(section_label("Evidenzia"))
         row = QHBoxLayout()
+        self.guide_buttons: dict[str, QToolButton] = {}
         for text, attr in (
             ("Bleed", "show_bleed"),
             ("Safe", "show_safe"),
@@ -184,6 +184,7 @@ class ToolsPanel(QWidget):
             tb.setChecked(bool(getattr(self.controller.scene, attr)))
             tb.toggled.connect(lambda v, a=attr: self.window.toggle_guide(a, v))
             row.addWidget(tb)
+            self.guide_buttons[attr] = tb
         lay.addLayout(row)
         snap = QToolButton()
         snap.setText("Snap alle guide")
@@ -451,7 +452,7 @@ class MainWindow(QMainWindow):
 
         tb_font.addSeparator()
 
-        self.font_size_spin = QDoubleSpinBox()
+        self.font_size_spin = NumericSpinBox()
         self.font_size_spin.setToolTip("Dimensione carattere in punti tipografici (pt)")
         self.font_size_spin.setRange(4.0, 120.0)
         self.font_size_spin.setSingleStep(0.5)
@@ -846,6 +847,8 @@ class MainWindow(QMainWindow):
         self.doc = ComicDocument()
         self.controller.doc = self.doc
         self.controller.undo.clear()
+        self.toggle_guide("show_grid", True)
+        self.tools_panel.guide_buttons["show_grid"].setChecked(True)
         self.controller.load_page(0)
         self.pages_panel.refresh()
         self._dirty = False

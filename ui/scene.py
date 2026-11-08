@@ -93,7 +93,7 @@ class PageScene(QGraphicsScene):
         self.show_bleed = True
         self.show_safe = True
         self.show_margins = True
-        self.show_grid = False
+        self.show_grid = True
         # guide personalizzate: posizioni in mm dal rifilo
         self.guides_x: list[float] = []
         self.guides_y: list[float] = []
@@ -410,7 +410,7 @@ class PageScene(QGraphicsScene):
         threshold = 1.6  # mm
         best = QPointF(point)
         candidates_x, candidates_y = self._snap_candidates(exclude)
-        if self.show_grid and self.grid_mm > 0:
+        if self.grid_mm > 0:
             candidates_x.append(round(point.x() / self.grid_mm) * self.grid_mm)
             candidates_y.append(round(point.y() / self.grid_mm) * self.grid_mm)
         if "x" in axes:
@@ -443,7 +443,7 @@ class PageScene(QGraphicsScene):
         anchors_x = (bounds.left() + delta.x(), bounds.center().x() + delta.x(), bounds.right() + delta.x())
         anchors_y = (bounds.top() + delta.y(), bounds.center().y() + delta.y(), bounds.bottom() + delta.y())
         candidates_x, candidates_y = self._snap_candidates(item)
-        if self.show_grid and self.grid_mm > 0:
+        if self.grid_mm > 0:
             candidates_x.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_x)
             candidates_y.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_y)
         correction_x = self._nearest_snap_correction(anchors_x, candidates_x, threshold)
@@ -462,6 +462,9 @@ class PageScene(QGraphicsScene):
             return [], []
         candidates_x = [0.0, self.page.settings.size()[0]]
         candidates_y = [0.0, self.page.settings.size()[1]]
+        content = self.page.settings.content_rect()
+        candidates_x += [content.x, content.right]
+        candidates_y += [content.y, content.bottom]
         safe = self.page.settings.safe_rect()
         candidates_x += [safe.x, safe.right]
         candidates_y += [safe.y, safe.bottom]

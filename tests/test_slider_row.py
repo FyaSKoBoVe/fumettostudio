@@ -10,12 +10,12 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QLocale, QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionSlider
 
-from ui.widgets import SliderRow
+from ui.widgets import NumericSpinBox, SliderRow
 
 
 class TestSliderRow(unittest.TestCase):
@@ -46,6 +46,18 @@ class TestSliderRow(unittest.TestCase):
 
         self.assertGreater(self.row.value(), 70)
         self.assertEqual(slider.value(), round(self.row.value()))
+
+    def test_campo_decimale_accetta_punto_e_virgola_in_locale_italiano(self) -> None:
+        spin = NumericSpinBox()
+        spin.setLocale(QLocale("it_IT"))
+        spin.setDecimals(2)
+
+        for value_text in ("1.25", "1,25"):
+            with self.subTest(value_text=value_text):
+                spin.lineEdit().setText(value_text)
+                spin.interpretText()
+                self.assertEqual(spin.value(), 1.25)
+                self.assertEqual(spin.text(), "1,25")
 
     def test_drag_dalla_maniglia_segue_il_mouse(self) -> None:
         slider = self.row.slider
