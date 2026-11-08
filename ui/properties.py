@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -402,6 +403,20 @@ class PropertiesPanel(QScrollArea):
         self._fill_panel_body(panel)
 
     def _fill_panel_body(self, panel: Panel) -> None:
+        lay = self._group("Vignetta")
+        name = QLineEdit(panel.name)
+        name.setPlaceholderText("Nome della vignetta")
+        name.editingFinished.connect(
+            lambda: self._change(
+                panel,
+                "name",
+                name.text().strip() or f"Vignetta {self._panel_number(panel)}",
+                "Rinomina vignetta",
+            )
+        )
+        lay.addWidget(self._row("Nome", name))
+        self._check(lay, "Vignetta bloccata", panel, "locked", "Blocca/sblocca vignetta")
+
         lay = self._group("Geometria (mm)")
         for attr, label in (("x", "X"), ("y", "Y"), ("w", "Larghezza"), ("h", "Altezza")):
             row = SliderRow(label, -50, 500, float(getattr(panel, attr)), 0.5, 1, " mm")
@@ -483,6 +498,12 @@ class PropertiesPanel(QScrollArea):
             b.clicked.connect(lambda: self.controller.remove_photo(panel))
             lay.addWidget(b)
             self._build_effect(panel)
+
+    def _panel_number(self, panel: Panel) -> int:
+        try:
+            return self.controller.page.panels.index(panel) + 1
+        except ValueError:
+            return 1
 
     def _build_effect(self, panel: Panel) -> None:
         """Rimanda al pannello Effetti dedicato (anteprima live e preset)."""

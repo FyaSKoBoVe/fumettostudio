@@ -56,11 +56,14 @@ In basso: posizione del cursore in mm, zoom, messaggi.
 ## 3. Layout delle vignette
 
 ### Template pronti
-Nel pannello Strumenti scegli un template e premi **Applica**. Sono disponibili
-i layout predefiniti e sei schemi aggiuntivi promossi dalla libreria personale:
-Classico 1, Layout open, Azione dinamica, Struttura narrativa, Flusso
-orizzontale e Griglia sfalsata. I template si adattano al formato della pagina
-e rispettano gutter e margini.
+Nel pannello Strumenti scegli un template e premi **Applica**. Le vignette
+inserite dal template sono bloccate per evitare spostamenti accidentali; puoi
+sbloccarle dal pannello Proprietà, dal pannello Livelli o con `Ctrl+L`. Sono
+disponibili i layout originali e quelli creati nella libreria personale:
+Classico 1–4, Classica 5–9, Layout open, Azione dinamica, Struttura narrativa,
+Flusso orizzontale, Griglia sfalsata, Manga style, Manga style 2, Oblique x3 e
+Obliquo x4. I template si adattano al formato della pagina e rispettano gutter
+e margini.
 
 ### Salvare il tuo template con un nome
 1. Componi le vignette come vuoi (sposta, ridimensiona, inclina).
@@ -76,6 +79,9 @@ e rispettano gutter e margini.
 
 ### Vignette manuali
 * **▭ Vignetta** (Strumenti o `Ctrl+Shift+V`): aggiunge un riquadro.
+  Le vignette vuote mostrano il proprio nome come segnaposto; puoi rinominarle
+  dal pannello Proprietà. Il segnaposto è solo un aiuto nell'editor e non viene
+  incluso nell'esportazione o nella stampa.
 * Trascina per spostare, usa le maniglie laterali in **modalità R** per ridimensionare.
 * **Inclinazione alto/basso** (Proprietà) rende la vignetta obliqua.
 * **Rendi poligonale (vertici trascinabili)**: con **R** compaiono maniglie

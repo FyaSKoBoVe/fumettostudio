@@ -283,6 +283,7 @@ class Panel:
     locked: bool = False
     photo: PhotoState | None = None
     caption: CaptionStyle = field(default_factory=CaptionStyle)
+    name: str = ""
 
     # -- geometria -------------------------------------------------------
     def bounds(self) -> RectMM:
@@ -344,6 +345,7 @@ class Panel:
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
+            "name": self.name,
             "x": self.x,
             "y": self.y,
             "w": self.w,

@@ -53,6 +53,10 @@ QDockWidget::title { background: #34373c; padding: 4px; }
 QGroupBox { border: 1px solid #45484e; border-radius: 4px; margin-top: 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #cfd3d9; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit { background: #1f2125; color: #e4e6eb; border: 1px solid #4a4d53; border-radius: 3px; padding: 2px; }
+QPushButton { background: #3a3d43; color: #f0f1f3; border: 1px solid #565a62; border-radius: 3px; padding: 4px 8px; }
+QPushButton:hover { background: #484c54; }
+QPushButton:pressed { background: #292b30; }
+QPushButton:disabled { background: #303238; color: #858991; border-color: #3d4046; }
 QToolBar { background: #34373c; border: 0; spacing: 3px; }
 QStatusBar { background: #34373c; }
 QLabel { background: transparent; }
@@ -64,6 +68,10 @@ QDockWidget::title { background: #e3e5e8; padding: 4px; }
 QGroupBox { border: 1px solid #cfd2d6; border-radius: 4px; margin-top: 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #3a3a3a; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit { background: #ffffff; color: #1e1e1e; border: 1px solid #c3c7cc; border-radius: 3px; padding: 2px; }
+QPushButton { background: #e8eaed; color: #202124; border: 1px solid #b7bbc1; border-radius: 3px; padding: 4px 8px; }
+QPushButton:hover { background: #dce0e5; }
+QPushButton:pressed { background: #cfd3d8; }
+QPushButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9dc; }
 QToolBar { background: #e3e5e8; border: 0; spacing: 3px; }
 QStatusBar { background: #e3e5e8; }
 QLabel { background: transparent; }
@@ -786,7 +794,15 @@ class MainWindow(QMainWindow):
 
     def add_panel(self) -> None:
         cx, cy = self._content_center()
-        panel = Panel(id=new_id("pnl"), x=cx - 30, y=cy - 40, w=60, h=80, z=self._next_z_panels())
+        panel = Panel(
+            id=new_id("pnl"),
+            name=f"Vignetta {len(self.controller.page.panels) + 1}",
+            x=cx - 30,
+            y=cy - 40,
+            w=60,
+            h=80,
+            z=self._next_z_panels(),
+        )
         self.controller.add_element(panel, "Aggiungi vignetta")
 
     def _next_z_panels(self) -> float:

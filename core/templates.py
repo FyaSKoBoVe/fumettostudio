@@ -226,15 +226,10 @@ BUILTIN_TEMPLATES: list[PageTemplate] = [
     ),
 ]
 
-_PROMOTED_USER_TEMPLATE_IDS = {
-    "usr_e887a8e8",
-    "usr_6cef8a90",
-    "usr_adff47ec",
-    "usr_e1a6d94c",
-    "usr_65b60640",
-    "usr_d6323b38",
-}
 _BUILTIN_TEMPLATE_DATA = json.loads(Path(__file__).with_name("builtin_templates.json").read_text(encoding="utf-8"))
+_PROMOTED_USER_TEMPLATE_IDS = {
+    item["id"] for item in _as_list(_BUILTIN_TEMPLATE_DATA.get("templates")) if isinstance(item.get("id"), str)
+}
 for _item in _as_list(_BUILTIN_TEMPLATE_DATA.get("templates")):
     _template = PageTemplate.from_dict(_item)
     _template.builtin = True
@@ -268,7 +263,7 @@ def apply_template_to_page(
     if replace:
         page.panels.clear()
     created: list[Panel] = []
-    for spec in template.panels:
+    for index, spec in enumerate(template.panels):
         x0 = content.x + spec.x * content.w
         y0 = content.y + spec.y * content.h
         x1 = content.x + (spec.x + spec.w) * content.w
@@ -281,6 +276,7 @@ def apply_template_to_page(
         pw, ph = max(5.0, right - left), max(5.0, bottom - top)
         panel = Panel(
             id=new_id("pnl"),
+            name=f"Vignetta {index + 1}",
             x=left,
             y=top,
             w=pw,
@@ -290,6 +286,7 @@ def apply_template_to_page(
             border_pt=spec.border_pt,
             corner_radius_mm=spec.radius * pw,
             z=float(len(created)),
+            locked=True,
         )
         if spec.polygon:
             panel.set_outline(

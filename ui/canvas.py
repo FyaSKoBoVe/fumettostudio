@@ -125,6 +125,7 @@ def apply_template(page: Page, name: str) -> None:
         x1, y1 = sp.x1 * w, sp.y1 * h
         panel = Panel(
             id=new_id("pnl"),
+            name=f"Vignetta {i + 1}",
             x=x0,
             y=y0,
             w=x1 - x0,
@@ -133,6 +134,7 @@ def apply_template(page: Page, name: str) -> None:
             skew_bottom_mm=sp.skew_bottom * (x1 - x0),
             border_pt=2.0,
             z=float(i),
+            locked=True,
         )
         if abs(sp.skew_top) > 0 or abs(sp.skew_bottom) > 0:
             # le diagonali sono poligoni inclinati

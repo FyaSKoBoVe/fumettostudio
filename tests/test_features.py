@@ -72,6 +72,12 @@ def _cursor_is_blue_hand(cursor) -> bool:
 class TestTemplates(unittest.TestCase):
     """Template personalizzati: salvataggio, normalizzazione, riuso su formati diversi."""
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.lib = TemplateLibrary(Path(self.tmp.name) / "templates.json")
@@ -81,7 +87,7 @@ class TestTemplates(unittest.TestCase):
 
     def test_predefiniti_presenti(self) -> None:
         names = [t.name for t in self.lib.all()]
-        self.assertEqual(len(names), 11)
+        self.assertEqual(len(names), 23)
         self.assertTrue(any("splash" in n.lower() for n in names))
         for name in (
             "Classico 1",
@@ -90,8 +96,63 @@ class TestTemplates(unittest.TestCase):
             "Struttura narrativa",
             "Flusso orizzontale",
             "Griglia sfalsata",
+            "Classico 2",
+            "Manga style",
+            "Manga style 2",
+            "Classico 3",
+            "Classico 4",
+            "Classica 5",
+            "Classica 6",
+            "Classica 7",
+            "Classica 8",
+            "Classica 9",
+            "Oblique x3",
+            "Obliquo x4",
         ):
             self.assertIn(name, names)
+
+    def test_template_crea_vignette_con_nome_e_bloccate_sbloccabili(self) -> None:
+        from PySide6.QtWidgets import QCheckBox
+
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+
+        controller = EditorController()
+        controller.apply_template("builtin_2x2")
+
+        self.assertEqual(
+            [panel.name for panel in controller.page.panels],
+            ["Vignetta 1", "Vignetta 2", "Vignetta 3", "Vignetta 4"],
+        )
+        self.assertTrue(all(panel.locked for panel in controller.page.panels))
+        panel = controller.page.panels[0]
+        properties = PropertiesPanel(controller)
+        properties.show_element(panel)
+        lock_box = next(
+            box for box in properties.findChildren(QCheckBox) if box.text() == "Vignetta bloccata"
+        )
+        lock_box.click()
+        self.assertFalse(panel.locked)
+        self.assertEqual(Panel.from_dict(panel.to_dict()).name, "Vignetta 1")
+
+    def test_tema_scuro_migliora_contrasto_dei_pulsanti(self) -> None:
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtWidgets import QPushButton
+
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        window.apply_theme("dark")
+        button = QPushButton(window)
+        button.resize(100, 32)
+        button.show()
+        self.app.processEvents()
+        image = QImage(button.size(), QImage.Format_ARGB32)
+        image.fill(QColor(0, 0, 0, 0))
+        button.render(image)
+        self.assertEqual(image.pixelColor(50, 16), QColor("#3a3d43"))
+        window.apply_theme("light")
+        window.close()
 
     def test_template_richiesti_non_compaiono_piu_nei_predefiniti(self) -> None:
         removed = {
@@ -297,6 +358,30 @@ class TestGuides(unittest.TestCase):
 
         self.assertAlmostEqual(snapped.x(), 10.0)
         self.assertAlmostEqual(snapped.y(), 10.0)
+
+    def test_segnaposto_nome_vignetta_visibile_nell_editor(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from ui.scene import PageScene
+
+        doc = ComicDocument()
+        page = doc.pages[0]
+        panel = Panel(x=20, y=20, w=60, h=40, name="Apertura")
+        page.panels.append(panel)
+        scene = PageScene(None)
+        scene.set_page(doc, page)
+        image = QImage(600, 400, QImage.Format_ARGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        scene.render(painter, QRectF(0, 0, 600, 400), QRectF(20, 20, 60, 40))
+        painter.end()
+
+        placeholder_pixels = sum(
+            image.pixelColor(x, y) == QColor("#73777d")
+            for x in range(image.width())
+            for y in range(image.height())
+        )
+        self.assertGreater(placeholder_pixels, 0)
 
     def test_snap_oggetti_alla_guida_durante_trascinamento(self) -> None:
         from PySide6.QtCore import QPointF

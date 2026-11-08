@@ -18,6 +18,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QCursor,
+    QFont,
     QImage,
     QPainter,
     QPainterPath,
@@ -403,6 +404,32 @@ class PanelItem(QGraphicsItem):
             R.draw_panel_border(painter, p)
         if p.caption.enabled and p.caption.text.strip():
             R.draw_caption(painter, p)
+        if self.pixmap is None or self.pixmap.isNull():
+            name = p.name.strip()
+            if not name and self.controller is not None:
+                try:
+                    name = f"Vignetta {self.controller.page.panels.index(p) + 1}"
+                except ValueError:
+                    name = "Vignetta"
+            name = name or "Vignetta"
+            caption_height = p.caption_height_mm()
+            placeholder_rect = QRectF(
+                b.x + 2,
+                b.y + max(2, (b.h - caption_height) * 0.35),
+                max(0, b.w - 4),
+                max(2, b.h - caption_height - 4),
+            )
+            placeholder_font = QFont()
+            placeholder_font.setPixelSize(4)
+            painter.setFont(placeholder_font)
+            painter.setPen(QColor("#73777d"))
+            placeholder_clip = QPainterPath()
+            placeholder_clip.addPolygon(QPolygonF([QPointF(x, y) for x, y in p.outline()]))
+            placeholder_clip.closeSubpath()
+            painter.save()
+            painter.setClipPath(placeholder_clip)
+            painter.drawText(placeholder_rect, Qt.AlignCenter | Qt.TextWordWrap, name)
+            painter.restore()
 
         # Le maniglie della vignetta selezionata sono sempre visibili; R aggiunge
         # l'overlay di ritaglio anche quando la selezione cambia.
