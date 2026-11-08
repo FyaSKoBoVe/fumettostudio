@@ -854,6 +854,7 @@ class EditorController(QObject):
         if self.crop_mode:
             self.set_crop_mode(False)
         old_groups = [group.to_dict() for group in self.page.groups]
+        self.scene.clearSelection()
         for element in elements:
             self._remove_element(element)
         deleted_ids = {self._group_member_id(element) for element in elements}
@@ -863,7 +864,6 @@ class EditorController(QObject):
             if len([member for member in group.members if member not in deleted_ids]) > 1
         ]
         self.page.groups = new_groups
-        self.scene.clearSelection()
         self.selection = None
         self.selection_changed.emit(None)
         self.undo.push(

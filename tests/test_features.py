@@ -681,6 +681,41 @@ class TestObjectGroups(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_cancellazione_batch_svuota_la_selezione_prima_di_rimuovere_gli_item(self) -> None:
+        from models.document import Balloon, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        elements = [
+            Panel(x=20, y=20, w=60, h=40),
+            Balloon(x=30, y=30, w=40, h=25),
+            TextBox(x=80, y=30, w=40, h=20),
+        ]
+        for element in elements:
+            controller.add_element(element)
+        controller.scene.clearSelection()
+        for element in elements:
+            controller.scene.item_for(element).setSelected(True)
+
+        selected_counts = []
+
+        def on_selection_changed() -> None:
+            selected_counts.append(len(controller.scene.selectedItems()))
+
+        controller.scene.selectionChanged.connect(on_selection_changed)
+        controller.delete_selection()
+        controller.scene.selectionChanged.disconnect(on_selection_changed)
+
+        self.assertEqual(selected_counts, [0])
+        self.assertEqual(controller.page.panels, [])
+        self.assertEqual(controller.page.balloons, [])
+        self.assertEqual(controller.page.texts, [])
+        controller.undo.undo()
+        self.assertEqual(len(controller.page.panels), 1)
+        self.assertEqual(len(controller.page.balloons), 1)
+        self.assertEqual(len(controller.page.texts), 1)
+
     def test_gruppa_separa_e_persistenza_su_duplicazione_pagina(self) -> None:
         from models.document import Balloon, ElementGroup, TitleStyle
         from ui.main_window import MainWindow

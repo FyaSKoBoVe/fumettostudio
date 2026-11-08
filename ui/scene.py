@@ -116,6 +116,7 @@ class PageScene(QGraphicsScene):
         Gli elementi precedenti vengono rimossi uno a uno (``clear``): è
         necessario perché la scena deve restare viva per i segnali di selezione.
         """
+        self.clearSelection()
         for item in list(self.items()):
             if item is getattr(self, "_guides_item", None):
                 continue  # le guide sono un elemento permanente della scena
