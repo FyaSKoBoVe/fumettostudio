@@ -543,6 +543,7 @@ class TestRendering(unittest.TestCase):
         self.assertEqual(balloon.tail_dots, 6)
 
     def test_pdf_pagina_e_dimensioni(self) -> None:
+        from export.image_export import RenderOptions, render_page
         from export.pdf_export import PdfOptions, export_pdf
         from models.document import CaptionStyle
 
@@ -554,16 +555,76 @@ class TestRendering(unittest.TestCase):
         doc.pages[0].panels[0].caption = CaptionStyle(text="Margine test", padding_mm=2.0)
         doc.pages[0].settings.background_image_path = str(self.photo)
         path = Path(self.tmp.name) / "albo.pdf"
-        export_pdf(doc, str(path), PdfOptions(dpi=150, pages=[0]))
+        options = PdfOptions(dpi=72, include_bleed=False, crop_marks=False, lossless=True, pages=[0])
+        export_pdf(doc, str(path), options)
         reader = PdfReader(str(path))
         self.assertEqual(len(reader.pages), 1)
-        self.assertIn("Margine test", reader.pages[0].extract_text())
+        resources = reader.pages[0]["/Resources"].get_object()
+        image_objects = resources["/XObject"].get_object()
+        image_obj = next(
+            obj.get_object() for obj in image_objects.values() if obj.get_object().get("/Subtype") == "/Image"
+        )
+        pdf_image = Image.frombytes(
+            "RGB",
+            (int(image_obj["/Width"]), int(image_obj["/Height"])),
+            image_obj.get_data(),
+        )
+        rendered = render_page(
+            doc.pages[0],
+            RenderOptions(dpi=72, include_bleed=False, crop_marks=False),
+        ).image
+        for x, y in ((100, 100), (rendered.width() // 2, rendered.height() // 2), (rendered.width() - 10, 10)):
+            self.assertEqual(pdf_image.getpixel((x, y)), rendered.pixelColor(x, y).getRgb()[:3])
         box = reader.pages[0].mediabox
         mm = (float(box.width) / 72 * 25.4, float(box.height) / 72 * 25.4)
-        # A4 + bleed 3 mm per lato + margine 10 mm per i segni di taglio
-        self.assertAlmostEqual(mm[0], 236.0, delta=0.6)
-        self.assertAlmostEqual(mm[1], 323.0, delta=0.6)
+        self.assertAlmostEqual(mm[0], 210.0, delta=0.6)
+        self.assertAlmostEqual(mm[1], 297.0, delta=0.6)
         self.assertGreater(path.stat().st_size, 5000)
+        jpeg_path = Path(self.tmp.name) / "albo_jpeg.pdf"
+        export_pdf(doc, str(jpeg_path), PdfOptions(dpi=72, include_bleed=False, crop_marks=False, pages=[0]))
+        jpeg_reader = PdfReader(str(jpeg_path))
+        jpeg_objects = jpeg_reader.pages[0]["/Resources"].get_object()["/XObject"].get_object()
+        jpeg_obj = next(obj.get_object() for obj in jpeg_objects.values())
+        filters = jpeg_obj["/Filter"]
+        filters = filters if isinstance(filters, list) else [filters]
+        self.assertIn("/DCTDecode", [str(filter_name) for filter_name in filters])
+
+    def test_anteprima_usa_dpi_selezionati_e_si_aggiorna(self) -> None:
+        from PySide6.QtCore import QEventLoop, QTimer
+        from export.image_export import RenderOptions, page_pixel_size
+        from ui.print_preview import PrintPreviewDialog
+
+        doc = ComicDocument()
+        settings = doc.pages[0].settings
+        settings.format_key = "custom"
+        settings.custom_w_mm = 40
+        settings.custom_h_mm = 50
+        dialog = PrintPreviewDialog(doc, 0)
+        self.addCleanup(dialog.reject)
+
+        def wait_for_width(width: int) -> None:
+            loop = QEventLoop()
+            timer = QTimer()
+            timer.setInterval(10)
+
+            def check() -> None:
+                if dialog._last_image is not None and dialog._last_image.width() == width:
+                    loop.quit()
+
+            timer.timeout.connect(check)
+            timer.start()
+            QTimer.singleShot(10000, loop.quit)
+            if dialog._last_image is None or dialog._last_image.width() != width:
+                loop.exec()
+            timer.stop()
+            self.assertIsNotNone(dialog._last_image)
+            self.assertEqual(dialog._last_image.width(), width)
+
+        preview_opts = RenderOptions(dpi=300, include_bleed=True, crop_marks=True)
+        wait_for_width(page_pixel_size(doc.pages[0], preview_opts)[0])
+        dialog.dpi.setCurrentIndex(0)
+        preview_opts.dpi = 150
+        wait_for_width(page_pixel_size(doc.pages[0], preview_opts)[0])
 
 
 if __name__ == "__main__":

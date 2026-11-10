@@ -167,6 +167,18 @@ prima o diverso su ciascuna.
   fumetti → testo → titolo. Le caselle attivano/disattivano **visibilità** e
   **blocco**; le frecce spostano il livello della selezione. Dal menu contestuale,
   i comandi di profondità ordinano vignette e fumetti anche l'uno rispetto agli altri.
+* **Modifica → Allinea vignette**: allinea a sinistra/destra/alto/basso, centra
+  orizzontalmente o verticalmente, oppure distribuisce in orizzontale o verticale.
+  Le vignette selezionate sono allineate o distribuite entro i margini dell'area
+  utile della pagina; senza selezione si applica il comando a tutte le vignette
+  sbloccate. La distribuzione usa i margini come estremi e calcola spazi uguali
+  fra i riquadri; richiede almeno tre vignette sbloccate. Le azioni si possono
+  annullare con `Ctrl+Z`.
+* **Allinea alla prima selezionata**: con almeno due vignette selezionate,
+  allinea bordi o centri delle altre alla prima vignetta scelta. **Distanza tra
+  vignette** imposta lo spazio libero in millimetri tra i bordi, in orizzontale
+  o verticale; mantiene ferma la prima selezionata e rispetta l'ordine spaziale.
+  I comandi sono disponibili anche nella seconda riga della barra strumenti.
 * **Annulla/Ripeti**: `Ctrl+Z` / `Ctrl+Y`, illimitati.
 
 ---
@@ -187,16 +199,16 @@ una copia.
 | Opzione | Consiglio |
 |---|---|
 | **Risoluzione** | 300 DPI per gli albi stampati; 600 DPI solo se richiesto; 150 DPI per bozze |
-| **Modalità colore** | RGB per la stampa digitale; Scala di grigi per gli albi B/N; CMYK con profilo per la tipografia |
-| **Profilo ICC** | es. FOGRA39 (patinata) — l'app converte in CMYK e mostra l'effetto reale di stampa |
+| **Modalità colore** | RGB o scala di grigi; CMYK è selezionabile come riferimento informativo |
+| **Profilo ICC** | profilo di riferimento; anteprima, PDF e stampa mantengono lo stesso rendering RGB/scala di grigi |
 | **Qualità JPEG** | 90–95 (o "senza perdita" per il B/N) |
 | **Bleed / segni di taglio** | attivi: il PDF è pronto per il rifilo |
 | **Solo la pagina corrente** | per correggere una tavola senza riesportare tutto |
 
 Sotto vedi **peso stimato** e **tempo stimato**. Poi:
 
-* **Esporta PDF…** → albo multipagina con dimensioni esatte in mm, foto alla
-  risoluzione scelta, testi, fumetti e bordi **vettoriali**, font incorporati.
+* **Esporta PDF…** → albo multipagina con dimensioni esatte in mm e la stessa
+  composizione della stampa, rasterizzata alla risoluzione scelta.
 * **Esporta pagina PNG…** → immagine singola (PNG/JPG/TIFF) con i **DPI scritti nei metadati**.
 
 **Da consegnare alla tipografia:** il PDF (o i TIFF CMYK) e una nota con formato
@@ -213,8 +225,8 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 * **Testi**: mai sotto i 6 pt; con i fumetti in bianco e nero usa il retino a 45°.
 * **Colore**: per il B/N esporta in grigi a 600 DPI senza perdita; per il colore
   chiedi al tipografo il profilo ICC giusto per la carta.
-* **PDF**: contiene vettori e foto; se il tipografo chiede CMYK separato,
-  esporta le pagine in TIFF CMYK.
+* **PDF**: riproduce la composizione di stampa alla risoluzione selezionata;
+  per la consegna CMYK separata esporta le pagine in TIFF CMYK.
 
 ---
 
@@ -245,7 +257,7 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 | La foto è sfocata in stampa | è a risoluzione troppo bassa: l'avviso indica i DPI effettivi; usa una foto più grande o una vignetta più piccola |
 | Il PDF pesa troppo | abbassa la qualità JPEG (80–88) o passa a 300 DPI |
 | I colori stampati sono diversi | scegli il profilo ICC giusto per la carta; chiedi una prova al tipografo |
-| Il testo nel PDF non è modificabile | è voluto: i testi sono **contorni vettoriali** per una resa perfetta |
+| Il PDF mostra dettagli poco definiti | aumenta i DPI di esportazione; il PDF riproduce la stampa come immagine raster |
 | L'app non parte su Linux | installa le librerie Qt: `libxcb-cursor0 libxkbcommon0 libegl1` |
 
 ---

@@ -51,6 +51,12 @@ class PrintPreviewDialog(QDialog):
         self._resize_timer.setInterval(80)
         self._resize_timer.timeout.connect(self._refresh_pixmap)
         lay.addWidget(self.preview, 1)
+        self._preview_revision = 0
+        self._preview_pending = False
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(150)
+        self._preview_timer.timeout.connect(self._load_preview)
 
         side_widget = QWidget()
         side_widget.setMaximumWidth(420)
@@ -81,6 +87,9 @@ class PrintPreviewDialog(QDialog):
         side.addStretch(1)
         lay.addWidget(side_widget)
         self._job: RenderJob | None = None
+        for control in (self.dpi, self.color, self.bleed, self.crops):
+            signal = control.currentIndexChanged if isinstance(control, QComboBox) else control.toggled
+            signal.connect(self._queue_preview)
         self._load_preview()
         self._update_estimate()
 
@@ -96,7 +105,7 @@ class PrintPreviewDialog(QDialog):
         self.color = QComboBox()
         self.color.addItem("RGB (colore)", "rgb")
         self.color.addItem("Scala di grigi", "gray")
-        self.color.addItem("CMYK (profilo di stampa)", "cmyk")
+        self.color.addItem("CMYK (profilo informativo)", "cmyk")
         form.addRow("Modalità colore", self.color)
         # profilo ICC per CMYK/grigio (cercato nel sistema e in assets/icc)
         from core import color as color_mod
@@ -105,7 +114,9 @@ class PrintPreviewDialog(QDialog):
         self.icc.addItem("Automatico (primo disponibile)", "")
         for prof in color_mod.profiles_by_kind("cmyk") + color_mod.profiles_by_kind("gray"):
             self.icc.addItem(prof.describe(), prof.name)
-        self.icc.setToolTip("Profilo ICC di destinazione per la stampa (es. FOGRA39 coated)")
+        self.icc.setToolTip(
+            "Profilo ICC di riferimento. Anteprima, PDF e stampa condividono il rendering RGB/scala di grigi."
+        )
         form.addRow("Profilo ICC", self.icc)
         self.icc_note = QLabel("")
         self.icc_note.setWordWrap(True)
@@ -157,11 +168,10 @@ class PrintPreviewDialog(QDialog):
 
             prof = color_mod.find_profile(opts.icc_profile, "cmyk")
             self.icc_note.setText(
-                f"Foto convertite con «{prof.name}» (ICC) e riportate in RGB per il PDF: "
-                "è una simulazione fedele della stampa (soft proof)."
+                f"Profilo selezionato: «{prof.name}». Anteprima, PDF e stampa usano la composizione RGB "
+                "per mantenere la stessa resa visiva."
                 if prof
-                else "Nessun profilo CMYK trovato: si usa una formula approssimata. "
-                "Metti i .icc in assets/icc o imposta FUMETTO_ICC_DIRS."
+                else "Anteprima, PDF e stampa usano la composizione RGB per mantenere la stessa resa visiva."
             )
         elif mode == "gray":
             self.icc_note.setText("Per gli albi in bianco e nero conviene 600 DPI e compressione senza perdita.")
@@ -175,34 +185,55 @@ class PrintPreviewDialog(QDialog):
             f"Risoluzione: <b>{opts.dpi} DPI</b><br>"
             f"Peso stimato: <b>{size_mb:.1f} MB</b><br>"
             f"Tempo stimato: <b>{secs:.0f} s</b><br><br>"
-            f"Le foto vengono ricomposte all'originale; bordi, fumetti e testi restano vettoriali."
+            f"Anteprima, PDF e stampa condividono la stessa composizione; il PDF è rasterizzato a {opts.dpi} DPI."
         )
 
     # ------------------------------------------------------------ anteprima
+    def _queue_preview(self, *_args) -> None:
+        self._preview_revision += 1
+        self._preview_timer.start()
+
     def _load_preview(self) -> None:
+        if self._job is not None:
+            self._preview_pending = True
+            return
+        self._preview_pending = False
         page = self.doc.pages[self.page_index]
-        # anteprima rapida a 96 DPI con lo stesso renderer dell'export PNG
         from export.image_export import RenderOptions
 
         preview_opts = RenderOptions(
-            dpi=96,
+            dpi=min(300, int(self.dpi.currentData())),
             include_bleed=self.bleed.isChecked(),
             crop_marks=self.crops.isChecked(),
-            color_mode="rgb",
+            color_mode="gray" if self.color.currentData() == "gray" else "rgb",
         )
-        self._job = RenderJob(page, preview_opts)
-        self._job.done.connect(self._remember_image)
-        self._job.done.connect(self._on_preview)
-        self._job.failed.connect(lambda m: self.preview.setText(f"Anteprima non disponibile:\n{m}"))
-        self._job.start()
+        revision = self._preview_revision
+        job = RenderJob(page, preview_opts, self)
+        self._job = job
+        job.done.connect(lambda image, version=revision: self._on_preview(image, version))
+        job.failed.connect(lambda message, version=revision: self._on_preview_failed(message, version))
+        job.finished.connect(lambda active_job=job, version=revision: self._preview_finished(active_job, version))
+        job.start()
 
-    def _remember_image(self, image: QImage) -> None:
-        self._last_image = image
-
-    def _on_preview(self, image: QImage) -> None:
+    def _on_preview(self, image: QImage, revision: int) -> None:
+        if revision != self._preview_revision:
+            return
         if image.isNull():
             return
+        self._last_image = image
         self._refresh_pixmap()
+
+    def _on_preview_failed(self, message: str, revision: int) -> None:
+        if revision == self._preview_revision:
+            self.preview.setText(f"Anteprima non disponibile:\n{message}")
+
+    def _preview_finished(self, job: RenderJob, revision: int) -> None:
+        if self._job is job:
+            self._job = None
+        job.deleteLater()
+        if self._preview_pending or revision != self._preview_revision:
+            self._preview_timer.stop()
+            self._load_preview()
 
     def _refresh_pixmap(self) -> None:
         """Scala l'immagine dell'anteprima nell'area disponibile."""

@@ -1,19 +1,4 @@
-"""Esportazione PDF multipagina con reportlab.
-
-Strategia per la qualità tipografica:
-
-* **Foto**: compresse in JPEG (qualità scelta) o PNG senza perdita, alla
-  risoluzione del DPI richiesto, ritagliate al poligono della vignetta;
-* **Bordi, fumetti, testi e titoli**: disegnati *come vettori* in un PDF
-  ''stato'' (una "pagina" per ogni pagina del fumetto) stampato su una pagina
-  trasparente, poi sovrapposto alle foto. Il testo viene emesso come **contorni
-  dei glifi** (``QPainterPath``): è vettoriale e identico all'anteprima, senza
-  dipendere dall'incorporamento del TTF (che cambierebbe le metriche di Qt).
-* **Segni di taglio**: vettoriali, fuori dall'area di bleed.
-
-Il risultato è un PDF stampabile: dimensioni pagina esatte in mm, bleed
-opzionale, testo/forme vettoriali, immagini alla risoluzione scelta.
-"""
+"""Esportazione PDF multipagina con la stessa composizione usata per la stampa."""
 
 from __future__ import annotations
 
@@ -21,12 +6,11 @@ import contextlib
 import io
 import os
 import tempfile
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QImage, QPageSize, QPainter, QPdfWriter
 from reportlab.lib.utils import ImageReader
 
@@ -387,112 +371,65 @@ def export_pdf(
     Returns:
         Il percorso del PDF creato.
     """
-    from pypdf import PdfReader, PdfWriter
     from reportlab.pdfgen import canvas as rl_canvas
+    from export.image_export import RenderOptions, render_page
 
     opts = opts or PdfOptions()
     indices = opts.pages if opts.pages is not None else list(range(len(doc.pages)))
     if not indices:
         raise ValueError("Nessuna pagina da esportare.")
-    tmpdir = tempfile.mkdtemp(prefix="fumetto_pdf_")
-    base_pdf = os.path.join(tmpdir, "base.pdf")
-    canvas = rl_canvas.Canvas(base_pdf, pagesize=(595, 842), pageCompression=1)
-    canvas.setTitle(opts.title or doc.title)
-    canvas.setAuthor(opts.author or doc.author)
-    canvas.setCreator("Fumetto Studio")
-    total = len(indices)
-    start = time.time()
-    layers: list[str] = []
+    output_dir = os.path.dirname(os.path.abspath(path))
+    descriptor, temporary_path = tempfile.mkstemp(prefix=".fumetto_pdf_", suffix=".pdf", dir=output_dir)
+    os.close(descriptor)
     try:
+        canvas = rl_canvas.Canvas(temporary_path, pagesize=(595, 842), pageCompression=1)
+        canvas.setTitle(opts.title or doc.title)
+        canvas.setAuthor(opts.author or doc.author)
+        canvas.setCreator("Fumetto Studio")
         for n, idx in enumerate(indices):
             page = doc.pages[idx]
             w_pt, h_pt = _page_size_pt(page, opts)
             canvas.setPageSize((w_pt, h_pt))
-            bleed = page.settings.bleed_mm if opts.include_bleed else 0.0
-            extra = page.settings.margin_mm if opts.crop_marks else 0.0
-            # 1) fondo della carta
-            if page.settings.paper != "white":
-                canvas.setFillColorRGB(*_revision_color(page))
-                canvas.rect(0, 0, w_pt, h_pt, stroke=0, fill=1)
-            if page.settings.background_image_path:
-                background_path = page.settings.background_image_path
-                if not os.path.isfile(background_path):
-                    raise FileNotFoundError(f"Immagine di sfondo non trovata: {background_path}")
-                canvas.drawImage(
-                    background_path,
-                    (bleed + extra) * PT_PER_MM,
-                    (bleed + extra) * PT_PER_MM,
-                    width=page.settings.width_mm * PT_PER_MM,
-                    height=page.settings.height_mm * PT_PER_MM,
-                    preserveAspectRatio=False,
-                    mask="auto",
-                )
-            # 2) foto, nell'ordine delle vignette (poi bordo e didascalia sopra)
-            for panel in sorted(page.panels, key=lambda p: p.z):
-                if not panel.visible or panel.photo is None:
-                    continue
-                if progress:
-                    progress((n + 0.4) / total, f"Pagina {n + 1}/{total}: foto")
-                try:
-                    blob = _photo_blob(panel, opts)
-                except Exception as exc:  # pragma: no cover
-                    print(f"[pdf] vignetta saltata: {exc}")
-                    continue
-                b = panel.bounds()
-                x = (b.x + bleed + extra) * PT_PER_MM
-                y = h_pt - (b.y + b.h + bleed + extra) * PT_PER_MM
-                # La foto è ritagliata al poligono della vignetta (clip PDF).
-                _clip_path(canvas, panel, bleed + extra, h_pt)
-                canvas.drawImage(
-                    ImageReader(io.BytesIO(blob)),
-                    x,
-                    y,
-                    width=b.w * PT_PER_MM,
-                    height=b.h * PT_PER_MM,
-                    preserveAspectRatio=False,
-                    mask=None,
-                )
-                canvas.restoreState()
-                _draw_panel_caption_searchable(canvas, panel, bleed + extra, h_pt)
-            canvas.showPage()
-            if progress:
-                progress((n + 0.6) / total, f"Pagina {n + 1}/{total}: testi e bordi")
-            # 3) livello vettoriale della pagina
-            layer_pdf = os.path.join(tmpdir, f"layer_{n}.pdf")
-            _vector_layer(page, opts, layer_pdf)
-            layers.append(layer_pdf)
-        canvas.save()
-
-        # 4) sovrapposizione dei livelli vettoriali
-        if progress:
-            progress(0.92, "Unione dei livelli")
-        writer = PdfWriter()
-        base_reader = PdfReader(base_pdf)
-        for i, base_page in enumerate(base_reader.pages):
-            layer_reader = PdfReader(layers[i]) if i < len(layers) else None
-            if layer_reader is not None and layer_reader.pages:
-                base_page.merge_page(layer_reader.pages[0])
-            writer.add_page(base_page)
-        if opts.color_mode == "cmyk":
-            from core import color as _color
-
-            prof = _color.find_profile(opts.icc_profile, "cmyk")
-            print(
-                f"[pdf] foto convertite in CMYK con «{prof.name if prof else 'formula approssimata'}» "
-                f"e riportate in RGB per il PDF (soft proof)."
+            render_options = RenderOptions(
+                dpi=opts.dpi,
+                include_bleed=opts.include_bleed,
+                crop_marks=opts.crop_marks,
+                color_mode="gray" if opts.color_mode == "gray" else "rgb",
+                max_megapixels=opts.max_megapixels,
+                jpeg_quality=opts.jpeg_quality,
             )
-        descriptor, tmp_out = tempfile.mkstemp(suffix=".pdf", dir=tmpdir)
-        os.close(descriptor)
-        with open(tmp_out, "wb") as fh:
-            writer.write(fh)
-        os.replace(tmp_out, path)
+
+            def report_progress(fraction: float, message: str) -> None:
+                if progress:
+                    progress((n + fraction) / len(indices), f"Pagina {n + 1}/{len(indices)}: {message}")
+
+            rendered = render_page(page, render_options, report_progress)
+            buffer = QBuffer()
+            if not buffer.open(QIODevice.WriteOnly):
+                raise RuntimeError("Impossibile preparare l'immagine della pagina PDF.")
+            image_format = "PNG" if opts.lossless else "JPEG"
+            quality = 100 if opts.lossless else max(40, min(100, opts.jpeg_quality))
+            if not rendered.image.save(buffer, image_format, quality):
+                buffer.close()
+                raise RuntimeError(f"Impossibile codificare la pagina PDF in {image_format}.")
+            image_data = bytes(buffer.data())
+            buffer.close()
+            canvas.drawImage(
+                ImageReader(io.BytesIO(image_data)),
+                0,
+                0,
+                width=w_pt,
+                height=h_pt,
+                preserveAspectRatio=False,
+                mask=None,
+            )
+            canvas.showPage()
+        canvas.save()
+        os.replace(temporary_path, path)
     finally:
-        for name in os.listdir(tmpdir):
-            with contextlib.suppress(OSError):
-                os.remove(os.path.join(tmpdir, name))
         with contextlib.suppress(OSError):
-            os.rmdir(tmpdir)
-    print(f"[pdf] {total} pagine in {time.time() - start:.1f}s → {path}")
+            os.remove(temporary_path)
+    print(f"[pdf] {len(indices)} pagine raster in {opts.dpi} DPI → {path}")
     return path
 
 
@@ -500,42 +437,36 @@ def export_pdf(
 SECONDS_PER_MEGAPIXEL = 1.35
 """Tempo misurato per ricomporre + applicare un effetto a 1 MP (300/600 DPI)."""
 SECONDS_PER_PAGE = 0.35
-"""Overhead per pagina (livello vettoriale + unione)."""
+"""Overhead per pagina (composizione e codifica PDF)."""
 
 
 def estimate_pdf_size(doc: ComicDocument, opts: PdfOptions | None = None, pages: list[int] | None = None) -> float:
-    """Stima in MB del PDF esportato (foto JPEG + vettori).
-
-    La stima usa megapixel delle vignette, bytes/pixel del JPEG alla qualità
-    scelta (o del PNG senza perdita) e una quota fissa per i vettori.
-    """
+    """Stima in MB del PDF raster alla risoluzione e qualità scelte."""
     opts = opts or PdfOptions()
     indices = pages if pages is not None else list(range(len(doc.pages)))
-    total_bytes = 0.0
+    from export.image_export import RenderOptions, page_pixel_size
+
+    render_options = RenderOptions(dpi=opts.dpi, include_bleed=opts.include_bleed, crop_marks=opts.crop_marks)
     q = max(40, min(100, opts.jpeg_quality)) / 100.0
     bytes_per_px = 0.06 + 0.55 * q**2  # JPEG: ~0,06–0,6 B/px
     if opts.lossless:
         bytes_per_px = 1.1
+    total_bytes = 0.0
     for idx in indices:
-        page = doc.pages[idx]
-        for panel in page.panels:
-            if panel.photo is None or not panel.visible:
-                continue
-            w_px, h_px = pp.photo_window_px(panel, opts.dpi, opts.max_megapixels * 1e6 * 0.5)
-            total_bytes += w_px * h_px * bytes_per_px
-        total_bytes += 120_000  # vettori, font, metadati per pagina
+        width, height = page_pixel_size(doc.pages[idx], render_options)
+        total_bytes += width * height * bytes_per_px + 20_000
     return total_bytes / (1024 * 1024)
 
 
 def estimate_time_seconds(doc: ComicDocument, opts: PdfOptions | None = None, pages: list[int] | None = None) -> float:
-    """Stima del tempo di esportazione (secondi) a partire dai megapixel."""
+    """Stima del tempo di esportazione (secondi) a partire dai pixel delle pagine."""
     opts = opts or PdfOptions()
     indices = pages if pages is not None else list(range(len(doc.pages)))
+    from export.image_export import RenderOptions, page_pixel_size
+
+    render_options = RenderOptions(dpi=opts.dpi, include_bleed=opts.include_bleed, crop_marks=opts.crop_marks)
     mp = 0.0
     for idx in indices:
-        for panel in doc.pages[idx].panels:
-            if panel.photo is None or not panel.visible:
-                continue
-            w_px, h_px = pp.photo_window_px(panel, opts.dpi, opts.max_megapixels * 1e6 * 0.5)
-            mp += w_px * h_px / 1e6
+        width, height = page_pixel_size(doc.pages[idx], render_options)
+        mp += width * height / 1e6
     return SECONDS_PER_PAGE * len(indices) + SECONDS_PER_MEGAPIXEL * mp

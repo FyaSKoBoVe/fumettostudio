@@ -185,7 +185,13 @@ class PageScene(QGraphicsScene):
         key = self._key_for(element)
         item = self.items_by_id.pop(key, None)
         if item is not None:
+            dirty_rect = item.sceneBoundingRect()
             self.removeItem(item)
+            self.invalidate(dirty_rect, QGraphicsScene.AllLayers)
+            self.update(dirty_rect)
+            view = getattr(self.controller, "view", None)
+            if view is not None:
+                view.viewport().update()
 
     def item_for(self, element) -> QGraphicsItem | None:
         return self.items_by_id.get(self._key_for(element))
@@ -304,6 +310,24 @@ class PageScene(QGraphicsScene):
         painter.translate(height_anchor)
         painter.rotate(-90)
         painter.drawText(QRectF(0, 0, h, PAGE_DIMENSION_LABEL_EXTENT_MM), Qt.AlignCenter, height_text)
+        painter.restore()
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
+        """Evidenzia il foglio quando non è selezionato un elemento."""
+        super().drawForeground(painter, rect)
+        if self.page is None or self.selectedItems():
+            return
+        width, height = self.page.settings.size()
+        painter.save()
+        transform = painter.worldTransform()
+        inset_x = 2.0 / abs(transform.m11())
+        inset_y = 2.0 / abs(transform.m22())
+        pen = QPen(QColor("#168cff"))
+        pen.setWidthF(0.35)
+        pen.setStyle(Qt.DashLine)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(QRectF(inset_x, inset_y, width - 2 * inset_x, height - 2 * inset_y))
         painter.restore()
 
     # ------------------------------------------------------------------ guide

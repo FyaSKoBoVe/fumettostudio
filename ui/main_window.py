@@ -57,6 +57,10 @@ QPushButton { background: #3a3d43; color: #f0f1f3; border: 1px solid #565a62; bo
 QPushButton:hover { background: #484c54; }
 QPushButton:pressed { background: #292b30; }
 QPushButton:disabled { background: #303238; color: #858991; border-color: #3d4046; }
+QToolButton { background: #3a3d43; color: #f0f1f3; border: 1px solid #565a62; border-radius: 3px; padding: 4px 8px; }
+QToolButton:hover { background: #484c54; }
+QToolButton:pressed { background: #292b30; }
+QToolButton:disabled { background: #303238; color: #858991; border-color: #3d4046; }
 QToolBar { background: #34373c; border: 0; spacing: 3px; }
 QStatusBar { background: #34373c; }
 QLabel { background: transparent; }
@@ -72,6 +76,10 @@ QPushButton { background: #e8eaed; color: #202124; border: 1px solid #b7bbc1; bo
 QPushButton:hover { background: #dce0e5; }
 QPushButton:pressed { background: #cfd3d8; }
 QPushButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9dc; }
+QToolButton { background: #e8eaed; color: #202124; border: 1px solid #b7bbc1; border-radius: 3px; padding: 4px 8px; }
+QToolButton:hover { background: #dce0e5; }
+QToolButton:pressed { background: #cfd3d8; }
+QToolButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9dc; }
 QToolBar { background: #e3e5e8; border: 0; spacing: 3px; }
 QStatusBar { background: #e3e5e8; }
 QLabel { background: transparent; }
@@ -101,6 +109,32 @@ def _icon(glyph: str, color: str = "#333333") -> QIcon:
     p.drawText(pix.rect(), Qt.AlignCenter, glyph)
     p.end()
     return QIcon(pix)
+
+
+ALIGNMENT_COMMANDS = (
+    ("left", "Allinea a sinistra", "⇤"),
+    ("center_h", "Centra orizzontalmente", "↔"),
+    ("right", "Allinea a destra", "⇥"),
+    ("top", "Allinea in alto", "⇡"),
+    ("center_v", "Centra verticalmente", "↕"),
+    ("bottom", "Allinea in basso", "⇣"),
+    ("distribute_h", "Distribuisci orizzontalmente", "⇔"),
+    ("distribute_v", "Distribuisci verticalmente", "⇕"),
+)
+
+ANCHOR_ALIGNMENT_COMMANDS = (
+    ("first_left", "Allinea a sinistra della prima selezionata", "⇤1"),
+    ("first_center_h", "Centra orizzontalmente sulla prima selezionata", "↔1"),
+    ("first_right", "Allinea a destra della prima selezionata", "⇥1"),
+    ("first_top", "Allinea in alto alla prima selezionata", "⇡1"),
+    ("first_center_v", "Centra verticalmente sulla prima selezionata", "↕1"),
+    ("first_bottom", "Allinea in basso alla prima selezionata", "⇣1"),
+)
+
+SPACING_COMMANDS = (
+    ("x", "Imposta distanza orizzontale tra vignette", "↔·"),
+    ("y", "Imposta distanza verticale tra vignette", "↕·"),
+)
 
 
 class ToolsPanel(QWidget):
@@ -306,6 +340,24 @@ class MainWindow(QMainWindow):
         self.act_quit = self._act("Esci", self.close, "Ctrl+Q")
         self.act_undo = self._act("Annulla", self.controller.undo.undo, "Ctrl+Z", "↶")
         self.act_redo = self._act("Ripeti", self.controller.undo.redo, "Ctrl+Y", "↷")
+        self.align_actions = {}
+        for mode, label, glyph in ALIGNMENT_COMMANDS:
+            action = QAction(_icon(glyph), label, self)
+            action.setToolTip("Allinea o distribuisce le vignette rispetto all'area utile della pagina.")
+            action.triggered.connect(lambda _checked=False, value=mode: self.controller.align_panels(value))
+            self.align_actions[mode] = action
+        self.anchor_align_actions = {}
+        for mode, label, glyph in ANCHOR_ALIGNMENT_COMMANDS:
+            action = QAction(_icon(glyph), label, self)
+            action.setToolTip("Allinea le vignette selezionate alla prima vignetta selezionata.")
+            action.triggered.connect(lambda _checked=False, value=mode: self.controller.align_panels(value))
+            self.anchor_align_actions[mode] = action
+        self.spacing_actions = {}
+        for axis, label, glyph in SPACING_COMMANDS:
+            action = QAction(_icon(glyph), label, self)
+            action.setToolTip("Imposta in millimetri lo spazio libero tra i bordi delle vignette selezionate.")
+            action.triggered.connect(lambda _checked=False, value=axis: self.set_selected_panel_spacing(value))
+            self.spacing_actions[axis] = action
         self.act_cut = self._act("Elimina", self.controller.delete_selection, "Del")
         self.act_dup = self._act("Duplica", self.controller.duplicate_selection, "Ctrl+D")
         self.act_front = self._act(
@@ -405,6 +457,22 @@ class MainWindow(QMainWindow):
         if self.controller.selection is not None:
             fn(self.controller.selection)
 
+    def set_selected_panel_spacing(self, axis: str) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        direction = "orizzontale" if axis == "x" else "verticale"
+        gap, accepted = QInputDialog.getDouble(
+            self,
+            f"Distanza {direction}",
+            "Spazio libero tra i bordi (mm):",
+            5.0,
+            0.0,
+            1000.0,
+            2,
+        )
+        if accepted:
+            self.controller.set_panel_spacing(axis, gap)
+
     # ------------------------------------------------------------------ toolbar
     def _build_toolbars(self) -> None:
         tb = QToolBar("Principale", self)
@@ -429,6 +497,41 @@ class MainWindow(QMainWindow):
         btn_doc.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         tb.addWidget(btn_doc)
         self.addToolBar(tb)
+        self.toolbar_main = tb
+        self.addToolBarBreak(Qt.TopToolBarArea)
+        tb_align = QToolBar("Allineamento vignette", self)
+        tb_align.setObjectName("toolbar_alignment")
+        tb_align.setIconSize(QSize(20, 20))
+        tb_align.setMovable(False)
+        for mode, _label, _glyph in ALIGNMENT_COMMANDS:
+            if mode == "top":
+                tb_align.addSeparator()
+            if mode == "distribute_h":
+                tb_align.addSeparator()
+            tb_align.addAction(self.align_actions[mode])
+        tb_align.addSeparator()
+        for index, (mode, _label, _glyph) in enumerate(ANCHOR_ALIGNMENT_COMMANDS):
+            if index == 3:
+                tb_align.addSeparator()
+            tb_align.addAction(self.anchor_align_actions[mode])
+        tb_align.addSeparator()
+        for axis, _label, _glyph in SPACING_COMMANDS:
+            tb_align.addAction(self.spacing_actions[axis])
+        self.addToolBar(tb_align)
+        self.toolbar_align = tb_align
+        for action in (self.act_undo, self.act_redo, self.act_print):
+            button = tb.widgetForAction(action)
+            if isinstance(button, QToolButton):
+                button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        for action in self.align_actions.values():
+            button = tb_align.widgetForAction(action)
+            if isinstance(button, QToolButton):
+                button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        for actions in (self.anchor_align_actions, self.spacing_actions):
+            for action in actions.values():
+                button = tb_align.widgetForAction(action)
+                if isinstance(button, QToolButton):
+                    button.setToolButtonStyle(Qt.ToolButtonIconOnly)
         # barra inserimento rapido
         tb2 = QToolBar("Inserimento", self)
         tb2.setObjectName("toolbar_insert")
@@ -444,9 +547,7 @@ class MainWindow(QMainWindow):
         tb_font.setIconSize(QSize(20, 20))
         tb_font.setMovable(False)
 
-        lbl_f = QLabel(" 💬 Font: ")
-        lbl_f.setStyleSheet("font-weight: bold; color: #777;")
-        tb_font.addWidget(lbl_f)
+        tb_font.addSeparator()
 
         from core.fonts import registry
 
@@ -456,7 +557,11 @@ class MainWindow(QMainWindow):
             self.font_combo.addItem(fam)
         self.font_combo.setMinimumWidth(130)
         self.font_combo.currentTextChanged.connect(self._on_toolbar_font_family_changed)
-        tb_font.addWidget(self.font_combo)
+        lbl_f = QLabel(" 💬 Font: ")
+        lbl_f.setStyleSheet("font-weight: bold; color: #777;")
+        self.toolbar_main.addSeparator()
+        self.toolbar_main.addWidget(lbl_f)
+        self.toolbar_main.addWidget(self.font_combo)
 
         tb_font.addSeparator()
 
@@ -507,6 +612,9 @@ class MainWindow(QMainWindow):
 
         self.addToolBar(tb_font)
         self.toolbar_font = tb_font
+        for toolbar in self.findChildren(QToolBar):
+            for button in toolbar.findChildren(QToolButton):
+                button.setFixedHeight(32)
 
     def _build_menus(self) -> None:
         mb = self.menuBar()
@@ -540,6 +648,17 @@ class MainWindow(QMainWindow):
             self.act_lock,
         ):
             m.addAction(a)
+        m.addSeparator()
+        align_menu = m.addMenu("Allinea vignette")
+        for mode, _label, _glyph in ALIGNMENT_COMMANDS:
+            align_menu.addAction(self.align_actions[mode])
+        self.align_menu = align_menu
+        anchor_menu = m.addMenu("Allinea alla prima selezionata")
+        for mode, _label, _glyph in ANCHOR_ALIGNMENT_COMMANDS:
+            anchor_menu.addAction(self.anchor_align_actions[mode])
+        spacing_menu = m.addMenu("Distanza tra vignette")
+        for axis, _label, _glyph in SPACING_COMMANDS:
+            spacing_menu.addAction(self.spacing_actions[axis])
         m.addSeparator()
         m.addAction(self.act_select_all)
         m.addAction(self.act_deselect)
@@ -728,7 +847,19 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ tema
     def apply_theme(self, name: str) -> None:
-        QApplication.instance().setStyleSheet(DARK_STYLE if name == "dark" else LIGHT_STYLE)
+        dark = name == "dark"
+        QApplication.instance().setStyleSheet(DARK_STYLE if dark else LIGHT_STYLE)
+        icon_color = "#f0f1f3" if dark else "#333333"
+        actions = [
+            (self.act_undo, "↶"),
+            (self.act_redo, "↷"),
+            (self.act_print, "🖨"),
+            *((self.align_actions[mode], icon) for mode, _label, icon in ALIGNMENT_COMMANDS),
+            *((self.anchor_align_actions[mode], icon) for mode, _label, icon in ANCHOR_ALIGNMENT_COMMANDS),
+            *((self.spacing_actions[axis], icon) for axis, _label, icon in SPACING_COMMANDS),
+        ]
+        for action, glyph in actions:
+            action.setIcon(_icon(glyph, icon_color))
         self.act_theme.setChecked(name == "dark")
 
     def toggle_guide(self, attr: str, value: bool) -> None:

@@ -61,6 +61,7 @@ class EditorController(QObject):
         self.preview: PhotoPreviewManager | None = None
         self._drag_state: dict | None = None
         self.selection: object | None = None
+        self._selection_order: list[str] = []
         self._syncing_group_selection = False
         self.crop_mode = False
         self._crop_before: dict | None = None
@@ -107,6 +108,7 @@ class EditorController(QObject):
         page = self.doc.pages[self.page_index]
         self.scene.set_page(self.doc, page)
         self.selection = None
+        self._selection_order.clear()
         self.selection_changed.emit(None)
         self.page_changed.emit(self.page_index)
         self.layers_changed.emit()
@@ -177,6 +179,12 @@ class EditorController(QObject):
                 if (element := self._element_for_item(item)) is not None
             ]
         element = selected[0] if selected else None
+        selected_ids = {self._group_member_id(item) for item in selected}
+        self._selection_order = [member_id for member_id in self._selection_order if member_id in selected_ids]
+        for item in selected:
+            member_id = self._group_member_id(item)
+            if member_id not in self._selection_order:
+                self._selection_order.append(member_id)
         self.selection = element
         if self.crop_mode:
             crop_panel = next(
@@ -274,6 +282,195 @@ class EditorController(QObject):
                 merge_key=f"nudge:{selection_key}:{direction_key}",
             )
         )
+        self.document_changed.emit()
+        return True
+
+    def align_panels(self, mode: str) -> bool:
+        """Allinea o distribuisce le vignette selezionate, o quelle della pagina.
+
+        Se non ci sono oggetti selezionati, opera su tutte le vignette sbloccate.
+        Selezionando delle vignette, opera solo su quelle. In entrambi i casi
+        l'area utile della pagina, delimitata dai margini, è il riferimento.
+        """
+        align_modes = {
+            "left": ("x", "left"),
+            "center_h": ("x", "center"),
+            "right": ("x", "right"),
+            "top": ("y", "top"),
+            "center_v": ("y", "center"),
+            "bottom": ("y", "bottom"),
+        }
+        anchor_align_modes = {
+            "first_left": ("x", "left"),
+            "first_center_h": ("x", "center"),
+            "first_right": ("x", "right"),
+            "first_top": ("y", "top"),
+            "first_center_v": ("y", "center"),
+            "first_bottom": ("y", "bottom"),
+        }
+        selected = self.selected_elements()
+        layer_locked = self.page.layer_locked("panels")
+        if selected:
+            panels = [element for element in selected if isinstance(element, Panel)]
+            panels = [panel for panel in panels if not panel.locked and panel.visible and not layer_locked]
+        else:
+            panels = [
+                panel for panel in self.page.panels if not panel.locked and panel.visible and not layer_locked
+            ]
+
+        if mode in anchor_align_modes:
+            ordered_selected = sorted(
+                panels,
+                key=lambda panel: (
+                    self._selection_order.index(panel.id) if panel.id in self._selection_order else len(panels)
+                ),
+            )
+            if len(ordered_selected) < 2:
+                self.status_message.emit("Seleziona almeno due vignette per allinearle tra loro.")
+                return False
+            anchor = ordered_selected[0].bounds()
+            axis, alignment = anchor_align_modes[mode]
+            position = getattr(anchor, axis)
+            edge = getattr(anchor, "right" if axis == "x" else "bottom")
+            target = (
+                position
+                if alignment in ("left", "top")
+                else edge
+                if alignment in ("right", "bottom")
+                else (position + edge) / 2
+            )
+            deltas = {}
+            for panel in ordered_selected[1:]:
+                rect = panel.bounds()
+                item_position = getattr(rect, axis)
+                item_edge = getattr(rect, "right" if axis == "x" else "bottom")
+                delta = (
+                    target - item_position
+                    if alignment in ("left", "top")
+                    else target - item_edge
+                    if alignment in ("right", "bottom")
+                    else target - (item_position + item_edge) / 2
+                )
+                deltas[id(panel)] = (delta, 0.0) if axis == "x" else (0.0, delta)
+            deltas[id(ordered_selected[0])] = (0.0, 0.0)
+            panels = ordered_selected
+            command = f"Allinea vignette alla prima: {mode.removeprefix('first_')}"
+        elif mode in ("distribute_h", "distribute_v"):
+            if len(panels) < 2:
+                self.status_message.emit("La distribuzione richiede almeno due vignette sbloccate.")
+                return False
+            horizontal = mode == "distribute_h"
+            axis = "x" if horizontal else "y"
+            area = self.page.settings.content_rect()
+            bounds = {id(panel): panel.bounds() for panel in panels}
+            ordered = sorted(panels, key=lambda panel: getattr(bounds[id(panel)], axis))
+            start = area.x if horizontal else area.y
+            end = area.right if horizontal else area.bottom
+            total_size = sum(getattr(bounds[id(panel)], "w" if horizontal else "h") for panel in ordered)
+            gap = (end - start - total_size) / (len(ordered) - 1)
+            cursor = start
+            targets = {}
+            for panel in ordered:
+                rect = bounds[id(panel)]
+                position = getattr(rect, axis)
+                targets[id(panel)] = cursor - position
+                cursor += getattr(rect, "w" if horizontal else "h") + gap
+            deltas = {
+                id(panel): (targets[id(panel)], 0.0) if horizontal else (0.0, targets[id(panel)])
+                for panel in ordered
+            }
+            command = "Distribuisci vignette orizzontalmente" if horizontal else "Distribuisci vignette verticalmente"
+        elif mode in align_modes:
+            axis, alignment = align_modes[mode]
+            area = self.page.settings.content_rect()
+            page_targets = {
+                "left": area.x,
+                "center_h": area.center[0],
+                "right": area.right,
+                "top": area.y,
+                "center_v": area.center[1],
+                "bottom": area.bottom,
+            }
+            target = page_targets[mode]
+            deltas = {}
+            for panel in panels:
+                rect = panel.bounds()
+                position = getattr(rect, axis)
+                edge = getattr(rect, "right" if axis == "x" else "bottom")
+                delta = (
+                    target - position
+                    if alignment in ("left", "top")
+                    else target - edge
+                    if alignment in ("right", "bottom")
+                    else target - (position + edge) / 2
+                )
+                deltas[id(panel)] = (delta, 0.0) if axis == "x" else (0.0, delta)
+            command = f"Allinea vignette: {mode}"
+        else:
+            raise ValueError(f"Comando di allineamento non riconosciuto: {mode}")
+
+        if not panels:
+            self.status_message.emit("Non ci sono vignette sbloccate da allineare.")
+            return False
+        return self._apply_panel_layout(panels, deltas, command)
+
+    def set_panel_spacing(self, axis: str, gap_mm: float) -> bool:
+        """Imposta il gap tra vignette selezionate, mantenendo ferma la prima selezionata."""
+        if axis not in ("x", "y"):
+            raise ValueError(f"Asse di spaziatura non riconosciuto: {axis}")
+        if gap_mm < 0:
+            raise ValueError("La distanza tra le vignette non può essere negativa.")
+        selected = self.selected_elements()
+        panels = [element for element in selected if isinstance(element, Panel)]
+        panels = [panel for panel in panels if not panel.locked and panel.visible and not self.page.layer_locked("panels")]
+        if len(panels) < 2:
+            self.status_message.emit("Seleziona almeno due vignette per impostare la distanza.")
+            return False
+        ordered = sorted(
+            panels,
+            key=lambda panel: getattr(panel.bounds(), axis),
+        )
+        anchor = min(
+            panels,
+            key=lambda panel: (
+                self._selection_order.index(panel.id) if panel.id in self._selection_order else len(panels)
+            ),
+        )
+        anchor_index = ordered.index(anchor)
+        size_key = "w" if axis == "x" else "h"
+        origin_key = "x" if axis == "x" else "y"
+        bounds = {id(panel): panel.bounds() for panel in ordered}
+        targets = {id(anchor): 0.0}
+        cursor = getattr(bounds[id(anchor)], origin_key) + getattr(bounds[id(anchor)], size_key) + gap_mm
+        for panel in ordered[anchor_index + 1 :]:
+            rect = bounds[id(panel)]
+            targets[id(panel)] = cursor - getattr(rect, origin_key)
+            cursor += getattr(rect, size_key) + gap_mm
+        cursor = getattr(bounds[id(anchor)], origin_key) - gap_mm
+        for panel in reversed(ordered[:anchor_index]):
+            rect = bounds[id(panel)]
+            cursor -= getattr(rect, size_key)
+            targets[id(panel)] = cursor - getattr(rect, origin_key)
+            cursor -= gap_mm
+        deltas = {
+            id(panel): (targets[id(panel)], 0.0) if axis == "x" else (0.0, targets[id(panel)])
+            for panel in ordered
+        }
+        direction = "orizzontale" if axis == "x" else "verticale"
+        return self._apply_panel_layout(ordered, deltas, f"Distanza {direction} {gap_mm:g} mm")
+
+    def _apply_panel_layout(self, panels: list[Panel], deltas: dict[int, tuple[float, float]], command: str) -> bool:
+        """Applica spostamenti di layout con snapshot e undo."""
+        old_states = {id(panel): _pack_panel(panel) for panel in panels}
+        for panel in panels:
+            dx, dy = deltas[id(panel)]
+            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+                self._translate_from_snapshot(panel, old_states[id(panel)], dx, dy)
+        new_states = {id(panel): _pack_panel(panel) for panel in panels}
+        if all(old_states[id(panel)] == new_states[id(panel)] for panel in panels):
+            return False
+        self.scene.refresh_from_models()
+        self.undo.push(_ObjectStatesCommand(self, panels, old_states, new_states, command))
         self.document_changed.emit()
         return True
 

@@ -136,13 +136,60 @@ class TestTemplates(unittest.TestCase):
         self.assertEqual(Panel.from_dict(panel.to_dict()).name, "Vignetta 1")
 
     def test_tema_scuro_migliora_contrasto_dei_pulsanti(self) -> None:
+        from PySide6.QtCore import Qt
         from PySide6.QtGui import QColor, QImage
-        from PySide6.QtWidgets import QPushButton
+        from PySide6.QtWidgets import QPushButton, QToolBar, QToolButton
 
-        from ui.main_window import MainWindow
+        from ui.main_window import (
+            ALIGNMENT_COMMANDS,
+            ANCHOR_ALIGNMENT_COMMANDS,
+            SPACING_COMMANDS,
+            MainWindow,
+        )
 
         window = MainWindow()
+        window.show()
+        self.app.processEvents()
         window.apply_theme("dark")
+        toolbar = window.findChild(QToolBar, "toolbar_main")
+        for action in (window.act_undo, window.act_redo, window.act_print):
+            button = toolbar.widgetForAction(action)
+            self.assertIsInstance(button, QToolButton)
+            self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonIconOnly)
+        for action in (window.act_undo, window.act_redo):
+            icon = action.icon().pixmap(24, 24).toImage()
+            self.assertTrue(
+                any(
+                    (color := icon.pixelColor(x, y)).alpha() > 0
+                    and color.red() > 220
+                    and color.green() > 220
+                    and color.blue() > 220
+                    for y in range(icon.height())
+                    for x in range(icon.width())
+                )
+            )
+        align_toolbar = window.findChild(QToolBar, "toolbar_alignment")
+        self.assertGreater(align_toolbar.geometry().top(), toolbar.geometry().bottom())
+        for mode, _label, _glyph in ALIGNMENT_COMMANDS:
+            button = align_toolbar.widgetForAction(window.align_actions[mode])
+            self.assertIsInstance(button, QToolButton)
+            self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonIconOnly)
+            self.assertEqual(button.height(), 32)
+        for mode, _label, _glyph in ANCHOR_ALIGNMENT_COMMANDS:
+            button = align_toolbar.widgetForAction(window.anchor_align_actions[mode])
+            self.assertIsInstance(button, QToolButton)
+            self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonIconOnly)
+            self.assertEqual(button.height(), 32)
+        for axis, _label, _glyph in SPACING_COMMANDS:
+            button = align_toolbar.widgetForAction(window.spacing_actions[axis])
+            self.assertIsInstance(button, QToolButton)
+            self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonIconOnly)
+            self.assertEqual(button.height(), 32)
+        self.assertIs(window.font_combo.parentWidget(), toolbar)
+        self.assertIs(toolbar.widgetForAction(toolbar.actions()[-1]), window.font_combo)
+        self.assertIsNot(window.font_combo.parentWidget(), window.toolbar_font)
+        toolbar_buttons = window.findChildren(QToolBar)
+        self.assertTrue(all(button.height() == 32 for bar in toolbar_buttons for button in bar.findChildren(QToolButton)))
         button = QPushButton(window)
         button.resize(100, 32)
         button.show()
@@ -153,6 +200,60 @@ class TestTemplates(unittest.TestCase):
         self.assertEqual(image.pixelColor(50, 16), QColor("#3a3d43"))
         window.apply_theme("light")
         window.close()
+
+    def test_eliminazione_rimuove_elemento_dalla_scena_e_aggiorna_canvas(self) -> None:
+        from ui.main_window import MainWindow
+
+        doc = ComicDocument()
+        panel = Panel(x=20, y=20, w=40, h=30)
+        doc.pages[0].panels.append(panel)
+        window = MainWindow(doc)
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        window.show()
+        self.app.processEvents()
+        item = window.controller.scene.item_for(panel)
+        self.assertIsNotNone(item)
+        item.setSelected(True)
+        self.app.processEvents()
+
+        window.controller.delete_selection()
+        self.app.processEvents()
+
+        self.assertNotIn(panel, window.controller.page.panels)
+        self.assertIsNone(window.controller.scene.item_for(panel))
+        self.assertIsNone(item.scene())
+        self.assertNotIn(item, window.controller.scene.items())
+
+    def test_pagina_selezionata_mostra_bordo_tratteggiato_blu(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from ui.controller import EditorController
+
+        doc = ComicDocument()
+        panel = Panel(x=30, y=40, w=50, h=40)
+        doc.pages[0].panels.append(panel)
+        controller = EditorController(doc)
+        controller.scene.set_page(doc, doc.pages[0])
+
+        def has_blue_border() -> bool:
+            image = QImage(420, 594, QImage.Format_ARGB32)
+            image.fill(QColor("#ffffff"))
+            painter = QPainter(image)
+            painter.scale(2.0, 2.0)
+            controller.scene.drawForeground(painter, QRectF(0, 0, 210, 297))
+            painter.end()
+            return any(
+                (color := image.pixelColor(x, y)).blue() > 180
+                and color.blue() > color.red() * 1.4
+                and color.blue() > color.green() * 1.2
+                for x in range(420)
+                for y in range(594)
+            )
+
+        self.assertTrue(has_blue_border())
+        controller.scene.item_for(panel).setSelected(True)
+        self.app.processEvents()
+        self.assertFalse(has_blue_border())
 
     def test_template_richiesti_non_compaiono_piu_nei_predefiniti(self) -> None:
         removed = {
@@ -670,6 +771,261 @@ class TestPanelBalloonOrdering(unittest.TestCase):
         self.assertLess(text_item.zValue(), balloon_item.zValue())
         controller.undo.redo()
         self.assertGreater(text_item.zValue(), balloon_item.zValue())
+
+
+class TestPanelAlignment(unittest.TestCase):
+    """Allineamento e distribuzione delle vignette sulla pagina o fra loro."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_pagina_allinea_tutte_le_vignette_all_area_utile_con_undo_redo(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        first = Panel(x=20, y=30, w=25, h=20)
+        locked = Panel(x=70, y=60, w=30, h=25, locked=True)
+        controller.add_element(first)
+        controller.add_element(locked)
+        controller.scene.clearSelection()
+        before = (first.x, first.y, locked.x, locked.y)
+
+        self.assertTrue(controller.align_panels("left"))
+        self.assertAlmostEqual(first.bounds().x, controller.page.settings.content_rect().x)
+        self.assertEqual((locked.x, locked.y), before[2:])
+
+        controller.undo.undo()
+        self.assertEqual((first.x, first.y, locked.x, locked.y), before)
+        controller.undo.redo()
+        self.assertAlmostEqual(first.bounds().x, controller.page.settings.content_rect().x)
+
+    def test_selezione_allinea_vignette_selezionate_alla_pagina(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        first = Panel(x=20, y=30, w=20, h=20)
+        second = Panel(x=60, y=50, w=30, h=15)
+        outside = Panel(x=120, y=80, w=20, h=20)
+        for panel in (first, second, outside):
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        controller.scene.item_for(first).setSelected(True)
+        controller.scene.item_for(second).setSelected(True)
+        original_outside = (outside.x, outside.y)
+
+        self.assertTrue(controller.align_panels("left"))
+        margin_left = controller.page.settings.content_rect().x
+        self.assertAlmostEqual(first.bounds().x, margin_left)
+        self.assertAlmostEqual(second.bounds().x, margin_left)
+        self.assertEqual((outside.x, outside.y), original_outside)
+        controller.undo.undo()
+        self.assertEqual((first.x, second.x), (20, 60))
+
+    def test_comandi_di_allineamento_selezione_sui_sei_assi(self) -> None:
+        from ui.controller import EditorController
+
+        expectations = {
+            "left": lambda r, p: self.assertAlmostEqual(r.x, p.x),
+            "center_h": lambda r, p: self.assertAlmostEqual(r.center[0], p.center[0]),
+            "right": lambda r, p: self.assertAlmostEqual(r.right, p.right),
+            "top": lambda r, p: self.assertAlmostEqual(r.y, p.y),
+            "center_v": lambda r, p: self.assertAlmostEqual(r.center[1], p.center[1]),
+            "bottom": lambda r, p: self.assertAlmostEqual(r.bottom, p.bottom),
+        }
+        for mode, check in expectations.items():
+            with self.subTest(mode=mode):
+                controller = EditorController()
+                first = Panel(x=20, y=30, w=20, h=10)
+                second = Panel(x=60, y=50, w=30, h=20)
+                controller.add_element(first)
+                controller.add_element(second)
+                controller.scene.clearSelection()
+                controller.scene.item_for(first).setSelected(True)
+                controller.scene.item_for(second).setSelected(True)
+
+                self.assertTrue(controller.align_panels(mode))
+                area = controller.page.settings.content_rect()
+                check(first.bounds(), area)
+                check(second.bounds(), area)
+
+    def test_allinea_selezione_alla_prima_vignetta_selezionata(self) -> None:
+        from ui.controller import EditorController
+
+        expectations = {
+            "first_left": lambda r, anchor: self.assertAlmostEqual(r.x, anchor.x),
+            "first_center_h": lambda r, anchor: self.assertAlmostEqual(r.center[0], anchor.center[0]),
+            "first_right": lambda r, anchor: self.assertAlmostEqual(r.right, anchor.right),
+            "first_top": lambda r, anchor: self.assertAlmostEqual(r.y, anchor.y),
+            "first_center_v": lambda r, anchor: self.assertAlmostEqual(r.center[1], anchor.center[1]),
+            "first_bottom": lambda r, anchor: self.assertAlmostEqual(r.bottom, anchor.bottom),
+        }
+        for mode, check in expectations.items():
+            with self.subTest(mode=mode):
+                controller = EditorController()
+                anchor = Panel(x=40, y=50, w=20, h=10)
+                second = Panel(x=100, y=120, w=30, h=20)
+                third = Panel(x=150, y=160, w=10, h=15)
+                for panel in (anchor, second, third):
+                    controller.add_element(panel)
+                controller.scene.clearSelection()
+                for panel in (anchor, second, third):
+                    controller.scene.item_for(panel).setSelected(True)
+                anchor_position = (anchor.x, anchor.y)
+
+                self.assertTrue(controller.align_panels(mode))
+                for panel in (second, third):
+                    check(panel.bounds(), anchor.bounds())
+                self.assertEqual((anchor.x, anchor.y), anchor_position)
+                controller.undo.undo()
+                self.assertEqual((second.x, second.y), (100, 120))
+
+    def test_imposta_distanza_orizzontale_tra_bordi_mantenendo_ferma_la_prima(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        left = Panel(x=10, y=20, w=15, h=10)
+        anchor = Panel(x=60, y=40, w=25, h=12)
+        right = Panel(x=120, y=60, w=10, h=14)
+        for panel in (left, anchor, right):
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        for panel in (anchor, right, left):
+            controller.scene.item_for(panel).setSelected(True)
+        original_anchor = (anchor.x, anchor.y)
+
+        self.assertTrue(controller.set_panel_spacing("x", 7.5))
+        self.assertAlmostEqual(anchor.x - left.bounds().right, 7.5)
+        self.assertAlmostEqual(right.x - anchor.bounds().right, 7.5)
+        self.assertEqual((anchor.x, anchor.y), original_anchor)
+        controller.undo.undo()
+        self.assertEqual((left.x, anchor.x, right.x), (10, 60, 120))
+
+    def test_imposta_distanza_verticale_tra_bordi(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        top = Panel(x=20, y=10, w=10, h=15)
+        anchor = Panel(x=40, y=60, w=12, h=25)
+        bottom = Panel(x=60, y=120, w=14, h=10)
+        for panel in (top, anchor, bottom):
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        for panel in (anchor, bottom, top):
+            controller.scene.item_for(panel).setSelected(True)
+
+        self.assertTrue(controller.set_panel_spacing("y", 4))
+        self.assertAlmostEqual(anchor.y - top.bounds().bottom, 4)
+        self.assertAlmostEqual(bottom.y - anchor.bounds().bottom, 4)
+
+    def test_distribuzione_orizzontale_spazia_vignette_con_undo(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        panels = [
+            Panel(x=10, y=20, w=10, h=10),
+            Panel(x=40, y=30, w=20, h=10),
+            Panel(x=100, y=40, w=10, h=10),
+            Panel(x=130, y=60, w=15, h=15),
+        ]
+        for panel in panels:
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        for panel in panels[:3]:
+            controller.scene.item_for(panel).setSelected(True)
+        outside_position = (panels[3].x, panels[3].y)
+
+        self.assertTrue(controller.align_panels("distribute_h"))
+        area = controller.page.settings.content_rect()
+        self.assertAlmostEqual(panels[0].bounds().x, area.x)
+        self.assertAlmostEqual(panels[1].bounds().x, area.x + 10 + (area.w - 40) / 2)
+        self.assertAlmostEqual(panels[2].bounds().right, area.right)
+        first_gap = panels[1].bounds().x - panels[0].bounds().right
+        second_gap = panels[2].bounds().x - panels[1].bounds().right
+        self.assertAlmostEqual(first_gap, second_gap)
+        self.assertEqual((panels[3].x, panels[3].y), outside_position)
+        controller.undo.undo()
+        self.assertAlmostEqual(panels[1].bounds().x, 40)
+
+    def test_distribuzione_verticale_spazia_vignette(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        panels = [
+            Panel(x=20, y=10, w=10, h=10),
+            Panel(x=30, y=40, w=10, h=20),
+            Panel(x=40, y=100, w=10, h=10),
+        ]
+        for panel in panels:
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        for panel in panels:
+            controller.scene.item_for(panel).setSelected(True)
+
+        self.assertTrue(controller.align_panels("distribute_v"))
+        area = controller.page.settings.content_rect()
+        self.assertAlmostEqual(panels[0].bounds().y, area.y)
+        self.assertAlmostEqual(panels[1].bounds().y, area.y + 10 + (area.h - 40) / 2)
+        self.assertAlmostEqual(panels[2].bounds().bottom, area.bottom)
+
+    def test_distribuzione_orizzontale_con_due_vignette(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        panels = [Panel(x=20, y=30, w=25, h=20), Panel(x=100, y=70, w=35, h=25)]
+        for panel in panels:
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        for panel in panels:
+            controller.scene.item_for(panel).setSelected(True)
+
+        self.assertTrue(controller.align_panels("distribute_h"))
+        area = controller.page.settings.content_rect()
+        self.assertAlmostEqual(panels[0].bounds().x, area.x)
+        self.assertAlmostEqual(panels[1].bounds().right, area.right)
+        self.assertAlmostEqual(
+            panels[1].bounds().x - panels[0].bounds().right,
+            area.w - panels[0].bounds().w - panels[1].bounds().w,
+        )
+
+    def test_distribuzione_verticale_con_due_vignette(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        panels = [Panel(x=30, y=20, w=20, h=25), Panel(x=70, y=100, w=25, h=35)]
+        for panel in panels:
+            controller.add_element(panel)
+        controller.scene.clearSelection()
+        for panel in panels:
+            controller.scene.item_for(panel).setSelected(True)
+
+        self.assertTrue(controller.align_panels("distribute_v"))
+        area = controller.page.settings.content_rect()
+        self.assertAlmostEqual(panels[0].bounds().y, area.y)
+        self.assertAlmostEqual(panels[1].bounds().bottom, area.bottom)
+        self.assertAlmostEqual(
+            panels[1].bounds().y - panels[0].bounds().bottom,
+            area.h - panels[0].bounds().h - panels[1].bounds().h,
+        )
+
+    def test_vignetta_poligonale_conserva_forma_dopo_allineamento(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        first = Panel(x=20, y=20, w=20, h=20)
+        polygon = Panel(shape="polygon", polygon=[(60, 30), (90, 30), (85, 50), (65, 50)])
+        controller.add_element(first)
+        controller.add_element(polygon)
+        controller.scene.clearSelection()
+        controller.scene.item_for(first).setSelected(True)
+        controller.scene.item_for(polygon).setSelected(True)
+
+        controller.align_panels("top")
+
+        self.assertEqual(polygon.shape, "polygon")
+        self.assertEqual([point[1] for point in polygon.polygon], [10, 10, 30, 30])
 
 
 class TestObjectGroups(unittest.TestCase):
