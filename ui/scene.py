@@ -9,11 +9,11 @@ le guide (bleed, area di sicurezza, margini, griglia) sono disegnate nel
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene
 
 from models.document import Balloon, ComicDocument, Page, Panel, TextBox
-from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem
+from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem, _hand_cursor
 
 TEMPLATE_COLORS = {
     "trim": QColor(0, 0, 0, 90),
@@ -79,6 +79,195 @@ class GuidesItem(QGraphicsItem):
             painter.fillRect(QRectF(-bleed, gy - 0.12, w + 2 * bleed, 0.24), color)
 
 
+class GroupSelectionItem(QGraphicsItem):
+    """Contorno unico e maniglie di ridimensionamento per un gruppo selezionato."""
+
+    HANDLE_SIZE = 3.2
+    HANDLE_HIT_SIZE = 5.0
+
+    def __init__(self, scene: PageScene) -> None:
+        super().__init__()
+        self._scene_ref = scene
+        self._elements: list = []
+        self._selection_rect = QRectF()
+        self._bounds = QRectF()
+        self._active_handle: str | None = None
+        self._anchor = QPointF()
+        self._initial_width = 0.0
+        self._initial_height = 0.0
+        self.setZValue(100_000.0)
+        self.setAcceptedMouseButtons(Qt.LeftButton)
+        self.setAcceptHoverEvents(True)
+        self.setVisible(False)
+
+    def boundingRect(self) -> QRectF:
+        return self._bounds
+
+    def _handle_centers(self) -> dict[str, QPointF]:
+        rect = self._selection_rect
+        return {
+            "nw": rect.topLeft(),
+            "n": QPointF(rect.center().x(), rect.top()),
+            "ne": rect.topRight(),
+            "e": QPointF(rect.right(), rect.center().y()),
+            "sw": rect.bottomLeft(),
+            "s": QPointF(rect.center().x(), rect.bottom()),
+            "w": QPointF(rect.left(), rect.center().y()),
+            "se": rect.bottomRight(),
+        }
+
+    def _handle_rects(self, hit_size: float = HANDLE_SIZE) -> list[QRectF]:
+        half = hit_size / 2.0
+        return [
+            QRectF(center.x() - half, center.y() - half, hit_size, hit_size)
+            for center in self._handle_centers().values()
+        ]
+
+    def shape(self) -> QPainterPath:
+        path = QPainterPath()
+        if self.isVisible():
+            for rect in self._handle_rects(self.HANDLE_HIT_SIZE):
+                path.addRect(rect)
+        return path
+
+    def sync_bounds(self) -> None:
+        """Aggiorna contorno e maniglie in base al gruppo effettivamente selezionato."""
+        selected = self._scene_ref.controller.selected_elements()
+        elements = selected if not self._scene_ref.controller.crop_mode else []
+        if not elements or any(getattr(element, "locked", False) for element in elements):
+            elements = []
+
+        self.prepareGeometryChange()
+        self._elements = elements
+        if elements:
+            rects: list[tuple[float, float, float, float]] = []
+            for element in elements:
+                element_bounds = element.bounds()
+                x, y = element_bounds.x, element_bounds.y
+                item = self._scene_ref.item_for(element)
+                if item is not None:
+                    x = item.pos().x()
+                    y = item.pos().y()
+                rects.append((x, y, x + element_bounds.w, y + element_bounds.h))
+            left = min(rect[0] for rect in rects)
+            top = min(rect[1] for rect in rects)
+            right = max(rect[2] for rect in rects)
+            bottom = max(rect[3] for rect in rects)
+            self._selection_rect = QRectF(left, top, right - left, bottom - top)
+            pad = self.HANDLE_HIT_SIZE / 2.0
+            self._bounds = self._selection_rect.adjusted(-pad, -pad, pad, pad)
+        else:
+            self._selection_rect = QRectF()
+            self._bounds = QRectF()
+        self.setVisible(bool(elements))
+        self.update()
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        if not self._elements:
+            return
+        painter.save()
+        pen = QPen(QColor("#168cff"))
+        pen.setWidthF(0.35)
+        pen.setStyle(Qt.DashLine)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(self._selection_rect)
+        painter.setPen(QPen(QColor("#ffffff"), 0.25))
+        painter.setBrush(QColor("#168cff"))
+        for rect in self._handle_rects():
+            painter.drawRect(rect)
+        painter.restore()
+
+    def _handle_at(self, pos: QPointF) -> str | None:
+        return next(
+            (
+                name
+                for name, center in self._handle_centers().items()
+                if QRectF(
+                    center.x() - self.HANDLE_HIT_SIZE / 2.0,
+                    center.y() - self.HANDLE_HIT_SIZE / 2.0,
+                    self.HANDLE_HIT_SIZE,
+                    self.HANDLE_HIT_SIZE,
+                ).contains(pos)
+            ),
+            None,
+        )
+
+    def _update_handle_cursor(self, pos: QPointF) -> None:
+        self.setCursor(_hand_cursor() if self._handle_at(pos) else Qt.ArrowCursor)
+
+    def hoverMoveEvent(self, event) -> None:
+        self._update_handle_cursor(event.pos())
+        super().hoverMoveEvent(event)
+
+    def hoverLeaveEvent(self, event) -> None:
+        if self._active_handle is None:
+            self.setCursor(Qt.ArrowCursor)
+        super().hoverLeaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() != Qt.LeftButton:
+            event.ignore()
+            return
+        pos = event.pos()
+        self._active_handle = self._handle_at(pos)
+        if self._active_handle is None:
+            event.ignore()
+            return
+        opposite = {
+            "nw": "se",
+            "n": "s",
+            "ne": "sw",
+            "e": "w",
+            "sw": "ne",
+            "s": "n",
+            "w": "e",
+            "se": "nw",
+        }[self._active_handle]
+        self._anchor = self._handle_centers()[opposite]
+        self._initial_width = self._selection_rect.width()
+        self._initial_height = self._selection_rect.height()
+        self.setCursor(_hand_cursor(True))
+        self._scene_ref.controller.begin_group_resize(self._elements)
+        event.accept()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._active_handle is None or self._initial_width <= 0 or self._initial_height <= 0:
+            event.ignore()
+            return
+        horizontal_sign = -1.0 if self._active_handle in ("nw", "w", "sw") else 1.0
+        vertical_sign = -1.0 if self._active_handle in ("nw", "n", "ne") else 1.0
+        scale_x = 1.0
+        scale_y = 1.0
+        if self._active_handle in ("nw", "w", "sw", "ne", "e", "se"):
+            scale_x = max(
+                0.05,
+                (event.scenePos().x() - self._anchor.x()) / (horizontal_sign * self._initial_width),
+            )
+        if self._active_handle in ("nw", "n", "ne", "sw", "s", "se"):
+            scale_y = max(
+                0.05,
+                (event.scenePos().y() - self._anchor.y()) / (vertical_sign * self._initial_height),
+            )
+        self._scene_ref.controller.update_group_resize(
+            scale_x,
+            scale_y,
+            self._anchor.x(),
+            self._anchor.y(),
+        )
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self._active_handle is not None:
+            self._scene_ref.controller.finish_group_resize()
+            self._active_handle = None
+            self.sync_bounds()
+            self._update_handle_cursor(event.pos())
+            event.accept()
+            return
+        event.ignore()
+
+
 class PageScene(QGraphicsScene):
     """Scena che contiene una sola pagina del documento."""
 
@@ -90,6 +279,7 @@ class PageScene(QGraphicsScene):
         self.doc: ComicDocument | None = None
         self.page: Page | None = None
         self.items_by_id: dict[str, QGraphicsItem] = {}
+        self._snap_drag_state: dict | None = None
         self.show_bleed = True
         self.show_safe = True
         self.show_margins = True
@@ -103,6 +293,8 @@ class PageScene(QGraphicsScene):
         self._guides_item = GuidesItem(self)
         self._guides_item.sync_bounds()
         self.addItem(self._guides_item)
+        self._group_selection_item = GroupSelectionItem(self)
+        self.addItem(self._group_selection_item)
         self._background_image = QImage()
         self.grid_mm = 5.0
         self.snap_enabled = True
@@ -118,8 +310,8 @@ class PageScene(QGraphicsScene):
         """
         self.clearSelection()
         for item in list(self.items()):
-            if item is getattr(self, "_guides_item", None):
-                continue  # le guide sono un elemento permanente della scena
+            if item in (getattr(self, "_guides_item", None), getattr(self, "_group_selection_item", None)):
+                continue  # guide e selezione di gruppo restano permanenti nella scena
             self.removeItem(item)
         self.items_by_id.clear()
         self.doc = doc
@@ -139,6 +331,8 @@ class PageScene(QGraphicsScene):
         self.setSceneRect(QRectF(-margin, -margin, w + 2 * margin, h + 2 * margin))
         if hasattr(self, "_guides_item"):
             self._guides_item.sync_bounds()
+        if hasattr(self, "_group_selection_item"):
+            self._group_selection_item.sync_bounds()
         for panel in page.panels:
             self.add_panel_item(panel)
         for balloon in page.balloons:
@@ -154,6 +348,7 @@ class PageScene(QGraphicsScene):
         for item in self.items():
             if hasattr(item, "sync_from_model"):
                 item.sync_from_model()  # type: ignore[attr-defined]
+        self._group_selection_item.sync_bounds()
         self.update()
 
     def _register(self, element_id: str, item: QGraphicsItem) -> None:
@@ -323,7 +518,8 @@ class PageScene(QGraphicsScene):
         inset_x = 2.0 / abs(transform.m11())
         inset_y = 2.0 / abs(transform.m22())
         pen = QPen(QColor("#168cff"))
-        pen.setWidthF(0.35)
+        pen.setWidthF(2.0)
+        pen.setCosmetic(True)
         pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
         painter.setBrush(Qt.NoBrush)
@@ -435,7 +631,7 @@ class PageScene(QGraphicsScene):
         threshold = 1.6  # mm
         best = QPointF(point)
         candidates_x, candidates_y = self._snap_candidates(exclude)
-        if self.grid_mm > 0:
+        if self.show_grid and self.grid_mm > 0:
             candidates_x.append(round(point.x() / self.grid_mm) * self.grid_mm)
             candidates_y.append(round(point.y() / self.grid_mm) * self.grid_mm)
         if "x" in axes:
@@ -453,6 +649,27 @@ class PageScene(QGraphicsScene):
         if not self.snap_enabled or self.page is None:
             return position
         threshold = 1.6
+        state = self._snap_drag_state
+        if state is not None and id(item) in state["members"]:
+            start_positions = state["positions"]
+            start_position = start_positions[id(item)]
+            delta = position - start_position
+            start_rects = state["rects"]
+            left = min(rect.left() for rect in start_rects.values())
+            top = min(rect.top() for rect in start_rects.values())
+            right = max(rect.right() for rect in start_rects.values())
+            bottom = max(rect.bottom() for rect in start_rects.values())
+            group_rect = QRectF(left + delta.x(), top + delta.y(), right - left, bottom - top)
+            anchors_x = (group_rect.left(), group_rect.center().x(), group_rect.right())
+            anchors_y = (group_rect.top(), group_rect.center().y(), group_rect.bottom())
+            candidates_x, candidates_y = self._snap_candidates(state["items"])
+            if self.show_grid and self.grid_mm > 0:
+                candidates_x.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_x)
+                candidates_y.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_y)
+            correction_x = self._nearest_snap_correction(anchors_x, candidates_x, threshold)
+            correction_y = self._nearest_snap_correction(anchors_y, candidates_y, threshold)
+            return QPointF(position.x() + correction_x, position.y() + correction_y)
+
         element = next(
             (getattr(item, name) for name in ("panel", "balloon", "box", "title") if hasattr(item, name)),
             None,
@@ -468,12 +685,53 @@ class PageScene(QGraphicsScene):
         anchors_x = (bounds.left() + delta.x(), bounds.center().x() + delta.x(), bounds.right() + delta.x())
         anchors_y = (bounds.top() + delta.y(), bounds.center().y() + delta.y(), bounds.bottom() + delta.y())
         candidates_x, candidates_y = self._snap_candidates(item)
-        if self.grid_mm > 0:
+        if self.show_grid and self.grid_mm > 0:
             candidates_x.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_x)
             candidates_y.extend(round(anchor / self.grid_mm) * self.grid_mm for anchor in anchors_y)
         correction_x = self._nearest_snap_correction(anchors_x, candidates_x, threshold)
         correction_y = self._nearest_snap_correction(anchors_y, candidates_y, threshold)
         return QPointF(position.x() + correction_x, position.y() + correction_y)
+
+    def begin_snap_drag(self, pressed_item: QGraphicsItem) -> None:
+        """Memorizza i limiti iniziali dei selezionati per uno snap di gruppo rigido."""
+        selected_items = [
+            item
+            for item in self.selectedItems()
+            if item.flags() & QGraphicsItem.ItemIsMovable
+            and any(hasattr(item, name) for name in ("panel", "balloon", "box", "title"))
+        ]
+        if pressed_item not in selected_items:
+            selected_items.append(pressed_item)
+
+        positions: dict[int, QPointF] = {}
+        rects: dict[int, QRectF] = {}
+        for item in selected_items:
+            element = next(
+                getattr(item, name) for name in ("panel", "balloon", "box", "title") if hasattr(item, name)
+            )
+            bounds = element.bounds() if isinstance(element, Panel) else element
+            width = bounds.w if isinstance(element, Panel) else float(getattr(element, "w", 0.0))
+            height = bounds.h if isinstance(element, Panel) else float(getattr(element, "h", 0.0))
+            positions[id(item)] = QPointF(item.pos())
+            rects[id(item)] = item.mapToScene(QRectF(0.0, 0.0, width, height)).boundingRect()
+            if hasattr(item, "_snap_dragging"):
+                item._snap_dragging = True
+
+        self._snap_drag_state = {
+            "items": set(selected_items),
+            "members": set(positions),
+            "positions": positions,
+            "rects": rects,
+        }
+
+    def end_snap_drag(self) -> None:
+        """Disattiva lo snap condiviso al rilascio del mouse."""
+        state = self._snap_drag_state
+        self._snap_drag_state = None
+        if state is not None:
+            for item in state["items"]:
+                if hasattr(item, "_snap_dragging"):
+                    item._snap_dragging = False
 
     @staticmethod
     def _nearest_snap_correction(anchors: tuple[float, ...], candidates: list[float], threshold: float) -> float:
@@ -496,8 +754,9 @@ class PageScene(QGraphicsScene):
         if self.show_guides:
             candidates_x.extend(self.guides_x)
             candidates_y.extend(self.guides_y)
+        excluded_items = exclude if isinstance(exclude, set) else {exclude}
         for item in self.items_by_id.values():
-            if item is exclude or not item.isVisible():
+            if item in excluded_items or not item.isVisible():
                 continue
             r = item.sceneBoundingRect()
             candidates_x += [r.left(), r.right()]

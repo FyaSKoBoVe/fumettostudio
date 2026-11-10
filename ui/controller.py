@@ -63,6 +63,7 @@ class EditorController(QObject):
         self.selection: object | None = None
         self._selection_order: list[str] = []
         self._syncing_group_selection = False
+        self._group_resize_state: tuple[list, dict[int, dict]] | None = None
         self.crop_mode = False
         self._crop_before: dict | None = None
         self._crop_group: list[tuple] = []
@@ -200,6 +201,7 @@ class EditorController(QObject):
                 for item in self.scene.items_by_id.values():
                     if isinstance(item, PanelItem):
                         item.set_crop_mode(False)
+        self.scene._group_selection_item.sync_bounds()
         self.selection_changed.emit(element)
 
     def select(self, element) -> None:
@@ -1179,6 +1181,40 @@ class EditorController(QObject):
             new_states[id(element)] = scaled
         return new_states
 
+    def begin_group_resize(self, elements: list) -> None:
+        """Memorizza lo stato iniziale prima di ridimensionare un gruppo."""
+        self._group_resize_state = (list(elements), {id(element): _pack_element(element) for element in elements})
+
+    def update_group_resize(self, scale_x: float, scale_y: float, anchor_x: float, anchor_y: float) -> None:
+        """Applica una scala di gruppo rispetto all'angolo opposto alle maniglie."""
+        if self._group_resize_state is None:
+            return
+        elements, old_states = self._group_resize_state
+        self._scale_group_from_states(elements, old_states, scale_x, scale_y, anchor_x, anchor_y)
+        self.scene.refresh_from_models()
+
+    def finish_group_resize(self) -> None:
+        """Conferma il ridimensionamento del gruppo come singola operazione annullabile."""
+        if self._group_resize_state is None:
+            return
+        elements, old_states = self._group_resize_state
+        self._group_resize_state = None
+        new_states = {id(element): _pack_element(element) for element in elements}
+        if all(old_states[id(element)] == new_states[id(element)] for element in elements):
+            return
+        self._invalidate_group_photos(elements)
+        self.undo.push(
+            _ObjectStatesCommand(
+                self,
+                elements,
+                old_states,
+                new_states,
+                "Ridimensiona gruppo",
+                refresh_photos=True,
+            )
+        )
+        self.document_changed.emit()
+
     def _invalidate_group_photos(self, elements: list) -> None:
         if self.preview is None:
             return
@@ -1215,10 +1251,27 @@ class EditorController(QObject):
         self.refresh()
 
     def toggle_lock(self, element) -> None:
-        old = snapshot(element)
-        element.locked = not getattr(element, "locked", False)
-        self._push_state("Blocca/sblocca elemento", element, old, snapshot(element))
-        self.refresh()
+        selected = self.selected_elements()
+        elements = selected if element in selected else [element]
+        if not elements:
+            return
+        locked = not all(getattr(item, "locked", False) for item in elements)
+        old_states = {id(item): _pack_element(item) for item in elements}
+        for item in elements:
+            item.locked = locked
+        new_states = {id(item): _pack_element(item) for item in elements}
+        self.scene.refresh_from_models()
+        self.undo.push(
+            _ObjectStatesCommand(
+                self,
+                elements,
+                old_states,
+                new_states,
+                "Blocca posizione" if locked else "Sblocca posizione",
+            )
+        )
+        self.document_changed.emit()
+        self.layers_changed.emit()
 
     def toggle_visibility(self, element) -> None:
         old = snapshot(element)
@@ -1647,7 +1700,10 @@ class EditorController(QObject):
                 menu.addAction("Raggruppa selezione", self.group_selection).setEnabled(self.can_group_selection())
                 menu.addAction("Separa gruppo", self.ungroup_selection).setEnabled(self.can_ungroup_selection())
                 menu.addSeparator()
-                lock_text = "Sblocca posizione" if getattr(element, "locked", False) else "Blocca in posizione"
+                selected = self.selected_elements()
+                lock_elements = selected if element in selected else [element]
+                all_locked = all(getattr(target, "locked", False) for target in lock_elements)
+                lock_text = "Sblocca posizione" if all_locked else "Blocca in posizione"
                 menu.addAction(lock_text, lambda: self.toggle_lock(element))
                 if not hasattr(element, "caption") and not hasattr(element, "enabled"):
                     menu.addAction("Elimina", self.delete_selection)
@@ -1745,6 +1801,7 @@ class _ObjectStatesCommand(QUndoCommand):
                 if isinstance(element, Panel) and element.photo is not None:
                     self._controller.preview.invalidate(element)
         self._controller.document_changed.emit()
+        self._controller.layers_changed.emit()
 
     def redo(self) -> None:
         if self._skip_first_redo:

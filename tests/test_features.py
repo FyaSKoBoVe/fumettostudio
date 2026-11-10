@@ -85,6 +85,18 @@ class TestTemplates(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def test_icona_applicazione_usa_immagine_fornita(self) -> None:
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QMainWindow
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        self.assertIsInstance(window, QMainWindow)
+        icon = window.windowIcon()
+        self.assertFalse(icon.isNull())
+        self.assertFalse(icon.pixmap(QSize(64, 64)).isNull())
+
     def test_predefiniti_presenti(self) -> None:
         names = [t.name for t in self.lib.all()]
         self.assertEqual(len(names), 23)
@@ -151,6 +163,29 @@ class TestTemplates(unittest.TestCase):
         window.show()
         self.app.processEvents()
         window.apply_theme("dark")
+        guide_button = window.tools_panel.guide_buttons["show_grid"]
+        self.assertEqual(guide_button.objectName(), "guideToggle")
+        snap_button = window.tools_panel.snap_button
+        self.assertEqual(snap_button.text(), "Snap")
+        self.assertEqual(snap_button.objectName(), "guideToggle")
+        guide_button.resize(72, 32)
+        guide_button.show()
+        snap_button.resize(72, 32)
+        snap_button.show()
+
+        def button_sample(button: QToolButton, checked: bool):
+            button.setChecked(checked)
+            self.app.processEvents()
+            image = QImage(button.size(), QImage.Format_ARGB32)
+            image.fill(QColor(0, 0, 0, 0))
+            button.render(image)
+            return image.pixelColor(5, image.height() // 2)
+
+        inactive_color = button_sample(guide_button, False)
+        active_color = button_sample(guide_button, True)
+        self.assertNotEqual(active_color, inactive_color)
+        self.assertGreater(active_color.blue(), active_color.red())
+        self.assertEqual(button_sample(snap_button, True), active_color)
         toolbar = window.findChild(QToolBar, "toolbar_main")
         for action in (window.act_undo, window.act_redo, window.act_print):
             button = toolbar.widgetForAction(action)
@@ -199,6 +234,11 @@ class TestTemplates(unittest.TestCase):
         button.render(image)
         self.assertEqual(image.pixelColor(50, 16), QColor("#3a3d43"))
         window.apply_theme("light")
+        light_inactive = button_sample(guide_button, False)
+        light_active = button_sample(guide_button, True)
+        self.assertNotEqual(light_active, light_inactive)
+        self.assertGreater(light_active.blue(), light_active.red())
+        self.assertEqual(button_sample(snap_button, True), light_active)
         window.close()
 
     def test_eliminazione_rimuove_elemento_dalla_scena_e_aggiorna_canvas(self) -> None:
@@ -235,25 +275,31 @@ class TestTemplates(unittest.TestCase):
         controller = EditorController(doc)
         controller.scene.set_page(doc, doc.pages[0])
 
-        def has_blue_border() -> bool:
+        def blue_border_pixels() -> list[tuple[int, int]]:
             image = QImage(420, 594, QImage.Format_ARGB32)
             image.fill(QColor("#ffffff"))
             painter = QPainter(image)
             painter.scale(2.0, 2.0)
             controller.scene.drawForeground(painter, QRectF(0, 0, 210, 297))
             painter.end()
-            return any(
-                (color := image.pixelColor(x, y)).blue() > 180
-                and color.blue() > color.red() * 1.4
-                and color.blue() > color.green() * 1.2
+            return [
+                (x, y)
                 for x in range(420)
                 for y in range(594)
-            )
+                if (color := image.pixelColor(x, y)).blue() > 180
+                and color.blue() > color.red() * 1.4
+                and color.blue() > color.green() * 1.2
+            ]
 
-        self.assertTrue(has_blue_border())
+        blue_pixels = blue_border_pixels()
+        self.assertTrue(blue_pixels)
+        self.assertEqual(min(x for x, _y in blue_pixels), 1)
+        self.assertEqual(min(y for _x, y in blue_pixels), 1)
+        self.assertGreaterEqual(len({x for x, _y in blue_pixels if x < 4}), 2)
+        self.assertGreaterEqual(len({y for _x, y in blue_pixels if y < 4}), 2)
         controller.scene.item_for(panel).setSelected(True)
         self.app.processEvents()
-        self.assertFalse(has_blue_border())
+        self.assertFalse(blue_border_pixels())
 
     def test_template_richiesti_non_compaiono_piu_nei_predefiniti(self) -> None:
         removed = {
@@ -387,15 +433,15 @@ class TestGuides(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def _scene(self):
-        from ui.scene import PageScene
+        from ui.controller import EditorController
 
         doc = ComicDocument()
-        scene = PageScene(None)
-        scene.set_page(doc, doc.pages[0])
-        return scene
+        controller = EditorController(doc)
+        controller.load_page(0)
+        return controller.scene
 
     def test_guide(self) -> None:
-        from PySide6.QtCore import QPointF
+        from PySide6.QtCore import QPointF, QRectF
 
         scene = self._scene()
         scene.add_guide("v", 100)
@@ -443,12 +489,77 @@ class TestGuides(unittest.TestCase):
         from PySide6.QtCore import QPointF
 
         scene = self._scene()
-        scene.show_grid = False
         scene.grid_mm = 5.0
         snapped = scene.snap_point(QPointF(14.2, 17.2), axes=("x",))
 
         self.assertAlmostEqual(snapped.x(), 15)
         self.assertAlmostEqual(snapped.y(), 17.2)
+        scene.show_grid = False
+        unsnapped = scene.snap_point(QPointF(14.2, 17.2), axes=("x",))
+        self.assertAlmostEqual(unsnapped.x(), 14.2)
+        self.assertAlmostEqual(unsnapped.y(), 17.2)
+
+    def test_snap_posizione_elemento_usa_griglia_solo_se_visibile(self) -> None:
+        from PySide6.QtCore import QPointF
+        from models.document import Panel
+
+        doc = ComicDocument()
+        panel = Panel(x=20, y=20, w=20, h=20)
+        doc.pages[0].panels.append(panel)
+        from ui.controller import EditorController
+
+        controller = EditorController(doc)
+        controller.load_page(0)
+        scene = controller.scene
+        scene.grid_mm = 5.0
+        item = scene.item_for(panel)
+
+        snapped = scene.snap_item_position(item, QPointF(24.2, 29.2))
+        self.assertAlmostEqual(snapped.x(), 25)
+        self.assertAlmostEqual(snapped.y(), 30)
+
+        scene.show_grid = False
+        unsnapped = scene.snap_item_position(item, QPointF(24.2, 29.2))
+        self.assertAlmostEqual(unsnapped.x(), 24.2)
+        self.assertAlmostEqual(unsnapped.y(), 29.2)
+
+    def test_snap_trascinamento_selezione_multipla_sposta_il_gruppo_insieme(self) -> None:
+        from PySide6.QtCore import QPointF
+        from models.document import Panel
+
+        doc = ComicDocument()
+        first = Panel(x=20, y=20, w=30, h=20)
+        second = Panel(x=80, y=60, w=30, h=20)
+        doc.pages[0].panels.extend((first, second))
+        from ui.controller import EditorController
+
+        controller = EditorController(doc)
+        controller.load_page(0)
+        scene = controller.scene
+        scene.grid_mm = 0
+        scene.add_guide("v", 100)
+        first_item = scene.item_for(first)
+        second_item = scene.item_for(second)
+        first_item.setSelected(True)
+        second_item.setSelected(True)
+        controller.begin_drag(first)
+        scene.begin_snap_drag(first_item)
+
+        first_item.setPos(QPointF(99.2, 20))
+        second_item.setPos(QPointF(159.2, 60))
+        first.x, first.y = first_item.pos().x(), first_item.pos().y()
+        controller.end_drag(first)
+
+        self.assertAlmostEqual(first_item.pos().x(), 100)
+        self.assertAlmostEqual(second_item.pos().x(), 160)
+        self.assertAlmostEqual(first.x, 100)
+        self.assertAlmostEqual(second.x, 160)
+        self.assertAlmostEqual(first_item.pos().x() - first.x, 0)
+        self.assertAlmostEqual(second_item.pos().x() - second.x, 0)
+        scene.end_snap_drag()
+        controller.undo.undo()
+        self.assertAlmostEqual(first.x, 20)
+        self.assertAlmostEqual(second.x, 80)
 
     def test_snap_ai_margini_pagina(self) -> None:
         from PySide6.QtCore import QPointF
@@ -1203,6 +1314,164 @@ class TestObjectGroups(unittest.TestCase):
         self.assertAlmostEqual(balloon.w, 40.0)
         self.assertAlmostEqual(text.x, 100.0)
         self.assertAlmostEqual(text.w, 50.0)
+
+    def test_gruppo_vignette_mostra_bounding_box_e_quattro_maniglie_scalabili(self) -> None:
+        from PySide6.QtCore import QPointF, QRectF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        first = Panel(x=20, y=30, w=40, h=20)
+        second = Panel(x=100, y=80, w=50, h=20)
+        controller.add_element(first)
+        controller.add_element(second)
+        controller.scene.clearSelection()
+        controller.scene.item_for(first).setSelected(True)
+        controller.scene.item_for(second).setSelected(True)
+        controller.group_selection()
+
+        selection = controller.scene._group_selection_item
+        self.assertTrue(selection.isVisible())
+        self.assertEqual(len(selection._handle_centers()), 8)
+        self.assertEqual(selection._selection_rect, QRectF(20, 30, 130, 70))
+
+        start = QPointF(150, 100)
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        end = QPointF(280, 170)
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+
+        self.assertAlmostEqual(first.x, 20)
+        self.assertAlmostEqual(first.y, 30)
+        self.assertAlmostEqual(first.w, 80)
+        self.assertAlmostEqual(first.h, 40)
+        self.assertAlmostEqual(second.x, 180)
+        self.assertAlmostEqual(second.y, 130)
+        self.assertAlmostEqual(second.w, 100)
+        self.assertAlmostEqual(second.h, 40)
+        controller.undo.undo()
+        self.assertAlmostEqual(first.w, 40)
+        self.assertAlmostEqual(second.x, 100)
+        self.assertAlmostEqual(second.h, 20)
+
+    def test_contorno_selezione_segue_il_trascinamento_prima_del_rilascio(self) -> None:
+        from PySide6.QtCore import QPointF, QRectF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        first = Panel(x=20, y=30, w=40, h=20)
+        second = Panel(x=100, y=80, w=50, h=20)
+        controller.add_element(first)
+        controller.add_element(second)
+        controller.scene.clearSelection()
+        first_item = controller.scene.item_for(first)
+        first_item.setSelected(True)
+        first_item.setPos(first_item.pos() + QPointF(10, 15))
+        selection = controller.scene._group_selection_item
+        self.assertEqual(selection._selection_rect, QRectF(30, 45, 40, 20))
+        first_item.setPos(QPointF(first.x, first.y))
+
+        second_item = controller.scene.item_for(second)
+        second_item.setSelected(True)
+        first_item.setPos(first_item.pos() + QPointF(10, 15))
+        second_item.setPos(second_item.pos() + QPointF(10, 15))
+
+        self.assertEqual(selection._selection_rect, QRectF(30, 45, 130, 70))
+        self.assertEqual((first.x, first.y), (20, 30))
+        self.assertEqual((second.x, second.y), (100, 80))
+
+    def test_maniglie_laterali_scalano_un_solo_asse_senza_disallineare(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        first = Panel(x=20, y=30, w=40, h=20)
+        second = Panel(x=100, y=80, w=50, h=20)
+        controller.add_element(first)
+        controller.add_element(second)
+        controller.scene.clearSelection()
+        controller.scene.item_for(first).setSelected(True)
+        controller.scene.item_for(second).setSelected(True)
+        controller.group_selection()
+        selection = controller.scene._group_selection_item
+
+        start = selection._handle_centers()["e"]
+        end = start + QPointF(13, 0)
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+
+        self.assertAlmostEqual(first.w, 44)
+        self.assertAlmostEqual(second.w, 55)
+        self.assertAlmostEqual(second.x, 108)
+        self.assertAlmostEqual(first.y, 30)
+        self.assertAlmostEqual(second.y, 80)
+        self.assertAlmostEqual(first.h, 20)
+        self.assertAlmostEqual(second.h, 20)
+        self.assertAlmostEqual(second.x - (first.x + first.w), 44)
+        self.assertAlmostEqual(selection._selection_rect.right(), 163)
+
+        controller.undo.undo()
+        start = selection._handle_centers()["s"]
+        end = start + QPointF(0, 7)
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+        self.assertAlmostEqual(first.h, 22)
+        self.assertAlmostEqual(second.h, 22)
+        self.assertAlmostEqual(first.w, 40)
+        self.assertAlmostEqual(second.w, 50)
+        self.assertAlmostEqual(selection._selection_rect.bottom(), 107)
+
+    def test_maniglie_uniformi_ridimensionano_singoli_elementi(self) -> None:
+        from PySide6.QtCore import QPointF
+        from models.document import Balloon, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        elements = [
+            Panel(x=20, y=20, w=40, h=30),
+            Balloon(x=80, y=20, w=40, h=30),
+            TextBox(x=140, y=20, w=40, h=30),
+        ]
+        title = controller.page.title
+        title.enabled = True
+        elements.append(title)
+        for element in elements:
+            if element is not title:
+                controller.add_element(element)
+        controller.scene.refresh_from_models()
+
+        for element in elements:
+            with self.subTest(element=type(element).__name__):
+                controller.scene.clearSelection()
+                controller.scene.item_for(element).setSelected(True)
+                selection = controller.scene._group_selection_item
+                self.assertTrue(selection.isVisible())
+                self.assertEqual(len(selection._handle_centers()), 8)
+
+                original_width = element.w
+                original_height = element.h
+                start = selection._handle_centers()["e"]
+                end = start + QPointF(10, 0)
+                selection.mousePressEvent(_FakePanelMouse(start, start))
+                closed_hand_key = selection.cursor().pixmap().cacheKey()
+                self.assertNotEqual(closed_hand_key, 0)
+                selection.mouseMoveEvent(_FakePanelMouse(end, end))
+                selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+                self.assertNotEqual(selection.cursor().pixmap().cacheKey(), closed_hand_key)
+
+                self.assertAlmostEqual(element.w, original_width + 10)
+                self.assertAlmostEqual(element.h, original_height)
+                controller.undo.undo()
+                self.assertAlmostEqual(element.w, original_width)
 
     def test_ridimensionamento_lato_vignetta_scala_tutto_il_gruppo(self) -> None:
         from models.document import ElementGroup, TextBox

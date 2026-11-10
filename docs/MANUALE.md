@@ -47,7 +47,7 @@ In basso: posizione del cursore in mm, zoom, messaggi.
    * **Bleed (abbondanza)**: quanto il disegno esce dal taglio (3 mm).
    * **Gutter**: spazio fra le vignette (4 mm).
 3. Nel gruppo **Sfondo** puoi scegliere un'immagine per riempire la pagina; l'immagine viene salvata insieme al progetto. Guide, griglia e margini restano visualizzati sopra lo sfondo.
-4. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**. Con **Snap** attivo gli elementi si agganciano a guide, margini, bordi degli oggetti e griglia; lo snap alla griglia funziona anche quando la griglia non è visualizzata.
+4. Attiva le guide che ti servono: **Bleed** (`Ctrl+B`), **Safe area** (`Ctrl+M`), **Margini**, **Griglia**. Con **Snap** attivo gli elementi si agganciano a guide, margini e bordi degli oggetti; si agganciano anche alla griglia solo quando è visualizzata.
 
 **Consiglio:** imposta margini e bleed *prima* del layout: i template li usano.
 
@@ -83,6 +83,12 @@ e margini.
   dal pannello Proprietà. Il segnaposto è solo un aiuto nell'editor e non viene
   incluso nell'esportazione o nella stampa.
 * Trascina per spostare, usa le maniglie laterali in **modalità R** per ridimensionare.
+* Seleziona più vignette e usa **Raggruppa** per trasformarle insieme: il
+  contorno comprende tutto il gruppo e le otto maniglie (angoli e lati)
+  ridimensionano gli elementi in modo coerente; l'operazione è annullabile.
+  Le stesse otto maniglie sono disponibili anche selezionando un singolo
+  elemento. Passando sopra una maniglia compare la mano aperta; durante il
+  trascinamento diventa una mano chiusa.
 * **Inclinazione alto/basso** (Proprietà) rende la vignetta obliqua.
 * **Rendi poligonale (vertici trascinabili)**: con **R** compaiono maniglie
   rosse sui vertici: trascinale per creare forme diagonali, a punta, irregolari.

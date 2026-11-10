@@ -60,6 +60,8 @@ QPushButton:disabled { background: #303238; color: #858991; border-color: #3d404
 QToolButton { background: #3a3d43; color: #f0f1f3; border: 1px solid #565a62; border-radius: 3px; padding: 4px 8px; }
 QToolButton:hover { background: #484c54; }
 QToolButton:pressed { background: #292b30; }
+QToolButton#guideToggle:checked { background: #c7eaf4; color: #173b49; border: 2px solid #75bfd3; font-weight: bold; }
+QToolButton#guideToggle:checked:hover { background: #b7e2ef; }
 QToolButton:disabled { background: #303238; color: #858991; border-color: #3d4046; }
 QToolBar { background: #34373c; border: 0; spacing: 3px; }
 QStatusBar { background: #34373c; }
@@ -79,6 +81,8 @@ QPushButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9d
 QToolButton { background: #e8eaed; color: #202124; border: 1px solid #b7bbc1; border-radius: 3px; padding: 4px 8px; }
 QToolButton:hover { background: #dce0e5; }
 QToolButton:pressed { background: #cfd3d8; }
+QToolButton#guideToggle:checked { background: #c7eaf4; color: #173b49; border: 2px solid #75bfd3; font-weight: bold; }
+QToolButton#guideToggle:checked:hover { background: #b7e2ef; }
 QToolButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9dc; }
 QToolBar { background: #e3e5e8; border: 0; spacing: 3px; }
 QStatusBar { background: #e3e5e8; }
@@ -221,6 +225,7 @@ class ToolsPanel(QWidget):
             ("Griglia", "show_grid"),
         ):
             tb = QToolButton()
+            tb.setObjectName("guideToggle")
             tb.setText(text)
             tb.setCheckable(True)
             tb.setChecked(bool(getattr(self.controller.scene, attr)))
@@ -228,12 +233,14 @@ class ToolsPanel(QWidget):
             row.addWidget(tb)
             self.guide_buttons[attr] = tb
         lay.addLayout(row)
-        snap = QToolButton()
-        snap.setText("Snap alle guide")
-        snap.setCheckable(True)
-        snap.setChecked(self.controller.scene.snap_enabled)
-        snap.toggled.connect(lambda v: setattr(self.controller.scene, "snap_enabled", v))
-        lay.addWidget(snap)
+        self.snap_button = QToolButton()
+        self.snap_button.setObjectName("guideToggle")
+        self.snap_button.setText("Snap")
+        self.snap_button.setToolTip("Attiva o disattiva lo snap a guide, margini, oggetti e griglia visibile")
+        self.snap_button.setCheckable(True)
+        self.snap_button.setChecked(self.controller.scene.snap_enabled)
+        self.snap_button.toggled.connect(lambda v: setattr(self.controller.scene, "snap_enabled", v))
+        lay.addWidget(self.snap_button)
         lay.addStretch(1)
 
 

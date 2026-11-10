@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setOrganizationName("FumettoStudio")
     app.setStyle("Fusion")
 
-    # icona dell'app (assets/icon.png, generata da tools/make_icon.py)
+    # Icona principale dell'app, derivata dall'immagine fornita.
     icon_path = ROOT / "assets" / "icon.png"
     if icon_path.exists():
         from PySide6.QtGui import QIcon
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     if doc is not None:
         window.controller.load_page(0)
         window.pages_panel.refresh()
-    window.show()
+    window.showMaximized()
     return app.exec()
 
 

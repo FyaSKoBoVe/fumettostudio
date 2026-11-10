@@ -437,6 +437,40 @@ class TestBalloonInteraction(unittest.TestCase):
         unlock.trigger()
         self.assertFalse(self.balloon.locked)
 
+    def test_menu_contestuale_blocca_tutti_gli_elementi_selezionati(self) -> None:
+        from PySide6.QtWidgets import QGraphicsItem, QMenu
+        from models.document import Panel
+
+        panel = Panel(x=120, y=80, w=45, h=30)
+        self.c.add_element(panel)
+        panel_item = self.c.scene.item_for(panel)
+        self.item.setSelected(True)
+        panel_item.setSelected(True)
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, self.item)
+        actions = {action.text(): action for action in menu.actions()}
+        actions["Blocca in posizione"].trigger()
+
+        self.assertTrue(self.balloon.locked)
+        self.assertTrue(panel.locked)
+        self.assertFalse(self.item.flags() & QGraphicsItem.ItemIsMovable)
+        self.assertFalse(panel_item.flags() & QGraphicsItem.ItemIsMovable)
+        self.c.undo.undo()
+        self.assertFalse(self.balloon.locked)
+        self.assertFalse(panel.locked)
+        self.c.undo.redo()
+        self.assertTrue(self.balloon.locked)
+        self.assertTrue(panel.locked)
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, self.item)
+        actions = {action.text(): action for action in menu.actions()}
+        self.assertIn("Sblocca posizione", actions)
+        actions["Sblocca posizione"].trigger()
+        self.assertFalse(self.balloon.locked)
+        self.assertFalse(panel.locked)
+
     def test_menu_contestuale_ignora_overlay_guide_e_include_riordino(self) -> None:
         from PySide6.QtWidgets import QMenu
 

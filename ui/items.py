@@ -144,6 +144,21 @@ def _hand_cursor(closed: bool = False) -> QCursor:
     return cursor
 
 
+def _selection_overlay_active(item: QGraphicsItem) -> bool:
+    scene = item.scene()
+    overlay = getattr(scene, "_group_selection_item", None) if scene is not None else None
+    return overlay is not None and overlay.isVisible()
+
+
+def _sync_selection_overlay(item: QGraphicsItem, change: QGraphicsItem.GraphicsItemChange) -> None:
+    if change != QGraphicsItem.ItemPositionHasChanged:
+        return
+    scene = item.scene()
+    overlay = getattr(scene, "_group_selection_item", None) if scene is not None else None
+    if overlay is not None and overlay.isVisible():
+        overlay.sync_bounds()
+
+
 def _paint_lock_indicator(
     painter: QPainter, width: float, height: float, scene, rotation_deg: float = 0.0
 ) -> None:
@@ -343,7 +358,8 @@ class PanelItem(QGraphicsItem):
         path = QPainterPath()
         path.addPolygon(self.local_outline())
         path.closeSubpath()
-        if (self.crop_mode or self.isSelected()) and not self.panel.locked:
+        overlay_active = _selection_overlay_active(self)
+        if (self.crop_mode or self.isSelected()) and not self.panel.locked and not overlay_active:
             for _name, rect in self._grip_rects():
                 path.addRect(rect)
             for _index, rect in self._vertex_handles():
@@ -433,7 +449,8 @@ class PanelItem(QGraphicsItem):
 
         # Le maniglie della vignetta selezionata sono sempre visibili; R aggiunge
         # l'overlay di ritaglio anche quando la selezione cambia.
-        if self.crop_mode or self.isSelected():
+        overlay_active = _selection_overlay_active(self)
+        if self.crop_mode or (self.isSelected() and not overlay_active):
             painter.setPen(QPen(QColor(255, 200, 0, 230), 0.35, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
@@ -568,6 +585,8 @@ class PanelItem(QGraphicsItem):
         if not self.panel.locked:
             self._move_start = (self.pos().x(), self.pos().y())
         super().mousePressEvent(event)
+        if not self.panel.locked and self.scene() is not None:
+            self.scene().begin_snap_drag(self)
 
     def mouseMoveEvent(self, event) -> None:
         if self._crop_drag is not None:
@@ -613,6 +632,8 @@ class PanelItem(QGraphicsItem):
         super().mouseReleaseEvent(event)
         self._snap_dragging = False
         self._commit_move()
+        if self.scene() is not None:
+            self.scene().end_snap_drag()
 
     def _commit_move(self) -> None:
         """Propaga al modello lo spostamento dell'item dopo il drag."""
@@ -770,7 +791,9 @@ class PanelItem(QGraphicsItem):
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
             return self.scene().snap_item_position(self, value)
-        return super().itemChange(change, value)
+        result = super().itemChange(change, value)
+        _sync_selection_overlay(self, change)
+        return result
 
 
 # ---------------------------------------------------------------------------
@@ -992,20 +1015,21 @@ class BalloonItem(QGraphicsObject):
         pen = QPen(QColor("#1f6feb"), line)
         brush = QBrush(QColor("#ffffff"))
         r = self._local_rect()
-        pts = {
-            "nw": (r.left(), r.top()),
-            "n": (r.center().x(), r.top()),
-            "ne": (r.right(), r.top()),
-            "e": (r.right(), r.center().y()),
-            "se": (r.right(), r.bottom()),
-            "s": (r.center().x(), r.bottom()),
-            "sw": (r.left(), r.bottom()),
-            "w": (r.left(), r.center().y()),
-        }
-        for x, y in pts.values():
-            painter.setPen(pen)
-            painter.setBrush(brush)
-            painter.drawRect(QRectF(x - half, y - half, 2 * half, 2 * half))
+        if not _selection_overlay_active(self):
+            pts = {
+                "nw": (r.left(), r.top()),
+                "n": (r.center().x(), r.top()),
+                "ne": (r.right(), r.top()),
+                "e": (r.right(), r.center().y()),
+                "se": (r.right(), r.bottom()),
+                "s": (r.center().x(), r.bottom()),
+                "sw": (r.left(), r.bottom()),
+                "w": (r.left(), r.center().y()),
+            }
+            for x, y in pts.values():
+                painter.setPen(pen)
+                painter.setBrush(brush)
+                painter.drawRect(QRectF(x - half, y - half, 2 * half, 2 * half))
         # Maniglia di attacco sul contorno.
         if b.kind != "caption":
             attach_x, attach_y = R.tail_attachment_point(b)
@@ -1101,6 +1125,8 @@ class BalloonItem(QGraphicsObject):
             self.controller.begin_drag(self.balloon)
         self._snap_dragging = not self.balloon.locked
         super().mousePressEvent(event)
+        if not self.balloon.locked and self.scene() is not None:
+            self.scene().begin_snap_drag(self)
 
     def mouseMoveEvent(self, event) -> None:
         if self._tail_base_drag:
@@ -1246,11 +1272,15 @@ class BalloonItem(QGraphicsObject):
             # in tutti i casi (spostamento, coda, curvatura, ridimensionamento) il comando
             # di undo confronta lo stato salvato in ``begin_drag`` con quello attuale
             self.controller.end_drag(self.balloon)
+        if self.scene() is not None:
+            self.scene().end_snap_drag()
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
             return self.scene().snap_item_position(self, value)
-        return super().itemChange(change, value)
+        result = super().itemChange(change, value)
+        _sync_selection_overlay(self, change)
+        return result
 
 
 # ---------------------------------------------------------------------------
@@ -1299,7 +1329,7 @@ class TextBoxItem(QGraphicsObject):
         painter.translate(-self.pos())
         R.draw_textbox(painter, self.box)
         painter.restore()
-        if self.isSelected():
+        if self.isSelected() and not _selection_overlay_active(self):
             painter.save()
             painter.setRenderHint(QPainter.Antialiasing, True)
             pen = QPen(QColor("#1688ff"))
@@ -1325,6 +1355,8 @@ class TextBoxItem(QGraphicsObject):
             self.controller.begin_drag(self.box)
         self._snap_dragging = not self.box.locked
         super().mousePressEvent(event)
+        if not self.box.locked and self.scene() is not None:
+            self.scene().begin_snap_drag(self)
 
     def mouseDoubleClickEvent(self, event) -> None:
         if self.controller is not None:
@@ -1341,11 +1373,15 @@ class TextBoxItem(QGraphicsObject):
         self.update()
         if self.controller is not None:
             self.controller.end_drag(b)
+        if self.scene() is not None:
+            self.scene().end_snap_drag()
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
             return self.scene().snap_item_position(self, value)
-        return super().itemChange(change, value)
+        result = super().itemChange(change, value)
+        _sync_selection_overlay(self, change)
+        return result
 
 
 # ---------------------------------------------------------------------------
@@ -1396,7 +1432,7 @@ class TitleItem(QGraphicsObject):
         painter.translate(-self.pos())
         R.draw_title(painter, self.title)
         painter.restore()
-        if self.isSelected():
+        if self.isSelected() and not _selection_overlay_active(self):
             painter.save()
             painter.setRenderHint(QPainter.Antialiasing, True)
             pen = QPen(QColor("#1688ff"))
@@ -1420,6 +1456,8 @@ class TitleItem(QGraphicsObject):
             self.controller.begin_drag(self.title)
         self._snap_dragging = not self.title.locked
         super().mousePressEvent(event)
+        if not self.title.locked and self.scene() is not None:
+            self.scene().begin_snap_drag(self)
 
     def mouseDoubleClickEvent(self, event) -> None:
         if self.controller is not None:
@@ -1436,8 +1474,12 @@ class TitleItem(QGraphicsObject):
         self.update()
         if self.controller is not None:
             self.controller.end_drag(t)
+        if self.scene() is not None:
+            self.scene().end_snap_drag()
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
             return self.scene().snap_item_position(self, value)
-        return super().itemChange(change, value)
+        result = super().itemChange(change, value)
+        _sync_selection_overlay(self, change)
+        return result
