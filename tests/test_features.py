@@ -185,7 +185,15 @@ class TestTemplates(unittest.TestCase):
         active_color = button_sample(guide_button, True)
         self.assertNotEqual(active_color, inactive_color)
         self.assertGreater(active_color.blue(), active_color.red())
-        self.assertEqual(button_sample(snap_button, True), active_color)
+        snap_active_color = button_sample(snap_button, True)
+        self.assertLessEqual(
+            max(
+                abs(active_color.red() - snap_active_color.red()),
+                abs(active_color.green() - snap_active_color.green()),
+                abs(active_color.blue() - snap_active_color.blue()),
+            ),
+            1,
+        )
         toolbar = window.findChild(QToolBar, "toolbar_main")
         for action in (window.act_undo, window.act_redo, window.act_print):
             button = toolbar.widgetForAction(action)
@@ -232,13 +240,55 @@ class TestTemplates(unittest.TestCase):
         image = QImage(button.size(), QImage.Format_ARGB32)
         image.fill(QColor(0, 0, 0, 0))
         button.render(image)
-        self.assertEqual(image.pixelColor(50, 16), QColor("#3a3d43"))
+        dark_top = image.pixelColor(50, 5)
+        dark_bottom = image.pixelColor(50, 26)
+        self.assertNotEqual(dark_top, dark_bottom)
+        self.assertGreater(dark_top.lightness(), dark_bottom.lightness())
         window.apply_theme("light")
         light_inactive = button_sample(guide_button, False)
         light_active = button_sample(guide_button, True)
         self.assertNotEqual(light_active, light_inactive)
         self.assertGreater(light_active.blue(), light_active.red())
-        self.assertEqual(button_sample(snap_button, True), light_active)
+        snap_light_active = button_sample(snap_button, True)
+        self.assertLessEqual(
+            max(
+                abs(light_active.red() - snap_light_active.red()),
+                abs(light_active.green() - snap_light_active.green()),
+                abs(light_active.blue() - snap_light_active.blue()),
+            ),
+            1,
+        )
+        window.close()
+
+    def test_checkbox_tema_chiaro_mostra_spunta(self) -> None:
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtWidgets import QCheckBox, QStyle, QStyleOptionButton
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        window.apply_theme("light")
+        checkbox = QCheckBox(window)
+        checkbox.resize(120, 28)
+        checkbox.show()
+        checkbox.setChecked(True)
+        self.app.processEvents()
+
+        option = QStyleOptionButton()
+        option.initFrom(checkbox)
+        indicator = checkbox.style().subElementRect(QStyle.SE_CheckBoxIndicator, option, checkbox)
+        image = QImage(checkbox.size(), QImage.Format_ARGB32)
+        image.fill(QColor(0, 0, 0, 0))
+        checkbox.render(image)
+        white_tick_pixels = sum(
+            1
+            for y in range(indicator.top(), indicator.bottom() + 1)
+            for x in range(indicator.left(), indicator.right() + 1)
+            if (color := image.pixelColor(x, y)).red() > 240
+            and color.green() > 240
+            and color.blue() > 240
+        )
+        self.assertGreater(white_tick_pixels, 0)
         window.close()
 
     def test_eliminazione_rimuove_elemento_dalla_scena_e_aggiorna_canvas(self) -> None:
@@ -668,6 +718,31 @@ class TestPageTitleFormat(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
 
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_pagine_aggiunte_ereditano_titolo_e_banner_riempie_contenuto(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        title = controller.page.title
+        title.text = "Capitolo"
+        title.enabled = True
+        controller.set_property(title, "banner", True)
+
+        content = controller.page.settings.content_rect()
+        self.assertAlmostEqual(title.x, content.x)
+        self.assertAlmostEqual(title.w, content.w)
+
+        controller.add_page()
+        added_title = controller.page.title
+        added_content = controller.page.settings.content_rect()
+        self.assertTrue(added_title.enabled)
+        self.assertEqual(added_title.text, "Capitolo")
+        self.assertTrue(added_title.banner)
+        self.assertAlmostEqual(added_title.x, added_content.x)
+        self.assertAlmostEqual(added_title.w, added_content.w)
+
+        controller.set_property(added_title, "enabled", False)
+        self.assertFalse(added_title.enabled)
 
     def test_cambio_formato_adatta_titolo_con_undo_redo(self) -> None:
         from ui.main_window import MainWindow

@@ -779,6 +779,10 @@ class EditorController(QObject):
 
         old = snapshot(element)
         setattr(element, attr, value)
+        if isinstance(element, TitleStyle) and attr == "banner" and value:
+            content = self.page.settings.content_rect()
+            element.x = content.x
+            element.w = content.w
         new = snapshot(element)
         if old == new:
             return
@@ -895,14 +899,18 @@ class EditorController(QObject):
 
     # ------------------------------------------------------------ pagine
     def add_page(self) -> None:
-        """Aggiunge una pagina (stesso formato della corrente)."""
+        """Aggiunge una pagina (stesso formato e titolo della corrente)."""
 
+        source_title = self.page.title
         page = Page(
             name=f"Pagina {len(self.doc.pages) + 1}", settings=PageSettings.from_dict(self.page.settings.to_dict())
         )
         page.id = new_id("page")
-        page.title = TitleStyle.from_dict(self.page.title.to_dict())
-        page.title.text = "" if not self.page.title.text else page.title.text
+        page.title = TitleStyle.from_dict(source_title.to_dict())
+        if page.title.banner:
+            content = page.settings.content_rect()
+            page.title.x = content.x
+            page.title.w = content.w
         self.doc.pages.append(page)
         self.load_page(len(self.doc.pages) - 1)
         self.document_changed.emit()

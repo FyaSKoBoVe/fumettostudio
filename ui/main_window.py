@@ -53,19 +53,51 @@ QDockWidget::title { background: #34373c; padding: 4px; }
 QGroupBox { border: 1px solid #45484e; border-radius: 4px; margin-top: 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #cfd3d9; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit { background: #1f2125; color: #e4e6eb; border: 1px solid #4a4d53; border-radius: 3px; padding: 2px; }
-QPushButton { background: #3a3d43; color: #f0f1f3; border: 1px solid #565a62; border-radius: 3px; padding: 4px 8px; }
-QPushButton:hover { background: #484c54; }
-QPushButton:pressed { background: #292b30; }
-QPushButton:disabled { background: #303238; color: #858991; border-color: #3d4046; }
-QToolButton { background: #3a3d43; color: #f0f1f3; border: 1px solid #565a62; border-radius: 3px; padding: 4px 8px; }
-QToolButton:hover { background: #484c54; }
-QToolButton:pressed { background: #292b30; }
-QToolButton#guideToggle:checked { background: #c7eaf4; color: #173b49; border: 2px solid #75bfd3; font-weight: bold; }
-QToolButton#guideToggle:checked:hover { background: #b7e2ef; }
-QToolButton:disabled { background: #303238; color: #858991; border-color: #3d4046; }
+QPushButton, QToolButton {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #50535a, stop:1 #36393f);
+    color: #f0f1f3;
+    border: 1px solid #62666f;
+    border-bottom: 2px solid #25272c;
+    border-radius: 6px;
+    padding: 4px 9px;
+}
+QPushButton:hover, QToolButton:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #5c6068, stop:1 #41454c);
+    border-color: #777c86;
+    border-bottom-color: #2b2e34;
+}
+QPushButton:pressed, QToolButton:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #292b30, stop:1 #3b3e45);
+    border-color: #24262b;
+    border-bottom: 1px solid #62666f;
+    padding-top: 5px;
+    padding-bottom: 3px;
+}
+QPushButton:checked, QToolButton:checked {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3c7280, stop:1 #285661);
+    color: #f4fbfc;
+    border: 1px solid #73aebb;
+    border-bottom: 2px solid #193d46;
+}
+QPushButton:disabled, QToolButton:disabled {
+    background: #303238;
+    color: #858991;
+    border-color: #3d4046;
+}
+QToolButton#guideToggle:checked {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d9f3fa, stop:1 #acdce9);
+    color: #173b49;
+    border: 1px solid #75bfd3;
+    border-bottom: 2px solid #478da0;
+    font-weight: bold;
+}
+QToolButton#guideToggle:checked:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e7f8fc, stop:1 #b7e2ef);
+}
 QToolBar { background: #34373c; border: 0; spacing: 3px; }
 QStatusBar { background: #34373c; }
 QLabel { background: transparent; }
+QLabel#sectionLabel { color: #d1d5db; margin-top: 6px; }
 """
 
 LIGHT_STYLE = """
@@ -74,19 +106,56 @@ QDockWidget::title { background: #e3e5e8; padding: 4px; }
 QGroupBox { border: 1px solid #cfd2d6; border-radius: 4px; margin-top: 8px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #3a3a3a; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit { background: #ffffff; color: #1e1e1e; border: 1px solid #c3c7cc; border-radius: 3px; padding: 2px; }
-QPushButton { background: #e8eaed; color: #202124; border: 1px solid #b7bbc1; border-radius: 3px; padding: 4px 8px; }
-QPushButton:hover { background: #dce0e5; }
-QPushButton:pressed { background: #cfd3d8; }
-QPushButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9dc; }
-QToolButton { background: #e8eaed; color: #202124; border: 1px solid #b7bbc1; border-radius: 3px; padding: 4px 8px; }
-QToolButton:hover { background: #dce0e5; }
-QToolButton:pressed { background: #cfd3d8; }
-QToolButton#guideToggle:checked { background: #c7eaf4; color: #173b49; border: 2px solid #75bfd3; font-weight: bold; }
-QToolButton#guideToggle:checked:hover { background: #b7e2ef; }
-QToolButton:disabled { background: #f0f1f2; color: #8a8d91; border-color: #d7d9dc; }
+QCheckBox::indicator { border: 1px solid #666666; }
+QCheckBox::indicator:checked {
+    background-color: #185A66;
+    image: url("__CHECKMARK_IMAGE__");
+}
+QPushButton, QToolButton {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #d9dde2);
+    color: #202124;
+    border: 1px solid #c5c9cf;
+    border-bottom: 2px solid #aeb3ba;
+    border-radius: 6px;
+    padding: 4px 9px;
+}
+QPushButton:hover, QToolButton:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #e3e7ec);
+    border-color: #aab3be;
+    border-bottom-color: #9299a2;
+}
+QPushButton:pressed, QToolButton:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #c6cbd2, stop:1 #e2e5e9);
+    border-color: #a6abb2;
+    border-bottom: 1px solid #c5c9cf;
+    padding-top: 5px;
+    padding-bottom: 3px;
+}
+QPushButton:checked, QToolButton:checked {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d9f3fa, stop:1 #acdce9);
+    color: #173b49;
+    border: 1px solid #75bfd3;
+    border-bottom: 2px solid #478da0;
+}
+QPushButton:disabled, QToolButton:disabled {
+    background: #f0f1f2;
+    color: #8a8d91;
+    border-color: #d7d9dc;
+}
+QToolButton#guideToggle:checked {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #d9f3fa, stop:1 #acdce9);
+    color: #173b49;
+    border: 1px solid #75bfd3;
+    border-bottom: 2px solid #478da0;
+    font-weight: bold;
+}
+QToolButton#guideToggle:checked:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e7f8fc, stop:1 #b7e2ef);
+}
 QToolBar { background: #e3e5e8; border: 0; spacing: 3px; }
 QStatusBar { background: #e3e5e8; }
 QLabel { background: transparent; }
+QLabel#sectionLabel { color: #4a4a4a; margin-top: 6px; }
 """
 
 
@@ -174,7 +243,7 @@ class ToolsPanel(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(4)
 
-        lay.addWidget(section_label("Inserisci"))
+        lay.addWidget(section_label("Inserisci", theme_aware=True))
         for label, glyph, slot in (
             ("Vignetta", "▭", self.window.add_panel),
             ("Fumetto", "💬", self.window.add_balloon),
@@ -186,7 +255,7 @@ class ToolsPanel(QWidget):
             b.clicked.connect(slot)
             lay.addWidget(b)
 
-        lay.addWidget(section_label("Template di pagina"))
+        lay.addWidget(section_label("Template di pagina", theme_aware=True))
         self.templates = QComboBox()
         lay.addWidget(self.templates)
         row_tpl = QHBoxLayout()
@@ -204,7 +273,7 @@ class ToolsPanel(QWidget):
         lay.addLayout(row_tpl)
         self.reload_templates()
 
-        lay.addWidget(section_label("Inserto fumetto"))
+        lay.addWidget(section_label("Inserto fumetto", theme_aware=True))
         self.balloon_kind = QComboBox()
         from models.document import BALLOON_KINDS
 
@@ -215,7 +284,7 @@ class ToolsPanel(QWidget):
         b.clicked.connect(lambda: self.window.add_balloon(self.balloon_kind.currentData()))
         lay.addWidget(b)
 
-        lay.addWidget(section_label("Evidenzia"))
+        lay.addWidget(section_label("Evidenzia", theme_aware=True))
         row = QHBoxLayout()
         self.guide_buttons: dict[str, QToolButton] = {}
         for text, attr in (
@@ -855,7 +924,11 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ tema
     def apply_theme(self, name: str) -> None:
         dark = name == "dark"
-        QApplication.instance().setStyleSheet(DARK_STYLE if dark else LIGHT_STYLE)
+        stylesheet = DARK_STYLE if dark else LIGHT_STYLE
+        if not dark:
+            checkmark_path = (_assets_dir() / "checkbox-check.svg").as_posix()
+            stylesheet = stylesheet.replace("__CHECKMARK_IMAGE__", checkmark_path)
+        QApplication.instance().setStyleSheet(stylesheet)
         icon_color = "#f0f1f3" if dark else "#333333"
         actions = [
             (self.act_undo, "↶"),

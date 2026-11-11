@@ -243,13 +243,16 @@ class FontPreviewCombo(QComboBox):
         return self.currentText()
 
 
-def section_label(text: str) -> QLabel:
+def section_label(text: str, theme_aware: bool = False) -> QLabel:
     """Etichetta di sezione in grassetto con margine superiore."""
     lab = QLabel(text)
     font = lab.font()
     font.setBold(True)
     lab.setFont(font)
-    lab.setStyleSheet("margin-top: 6px; color: #4a4a4a;")
+    if theme_aware:
+        lab.setObjectName("sectionLabel")
+    else:
+        lab.setStyleSheet("margin-top: 6px; color: #4a4a4a;")
     return lab
 
 
