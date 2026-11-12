@@ -420,6 +420,41 @@ class PropertiesPanel(QScrollArea):
         lay.addWidget(self._row("Nome", name))
         self._check(lay, "Vignetta bloccata", panel, "locked", "Blocca/sblocca vignetta")
 
+        lay = self._group("Foto")
+        if panel.photo is None:
+            b = QPushButton("Scegli foto…")
+            b.clicked.connect(lambda: self.controller.choose_photo_for(panel))
+            lay.addWidget(b)
+        else:
+            fit_combo = self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
+            fit_combo.currentIndexChanged.connect(lambda _i: self._update_photo_offset_ranges(panel))
+            zoom_row = self._slider(lay, "Zoom", panel.photo, "zoom", 0.1, 20.0, 0.05, 2, "×", "Zoom foto")
+            zoom_row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
+            x_limit, y_limit = photo_offset_limits(panel)
+            x_limit = max(x_limit, abs(panel.photo.offset_x_mm))
+            y_limit = max(y_limit, abs(panel.photo.offset_y_mm))
+            self._photo_offset_rows["offset_x_mm"] = self._slider(
+                lay, "Offset X", panel.photo, "offset_x_mm", -x_limit, x_limit, 0.5, 1, " mm", "Sposta foto"
+            )
+            self._photo_offset_rows["offset_y_mm"] = self._slider(
+                lay, "Offset Y", panel.photo, "offset_y_mm", -y_limit, y_limit, 0.5, 1, " mm", "Sposta foto"
+            )
+            rotation_row = self._slider(
+                lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto"
+            )
+            rotation_row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
+            self._check(lay, "Specchia", panel.photo, "flip_h", "Specchia foto")
+            b = QPushButton("✂  Ritaglia / ridimensiona")
+            b.setToolTip("Maniglie sui bordi della vignetta e trascinamento della foto (Invio per uscire)")
+            b.clicked.connect(self._toggle_crop)
+            lay.addWidget(b)
+            b2 = QPushButton("Ripristina posizione foto")
+            b2.clicked.connect(lambda: self.controller.reset_photo(panel))
+            lay.addWidget(b2)
+            b = QPushButton("Rimuovi foto")
+            b.clicked.connect(lambda: self.controller.remove_photo(panel))
+            lay.addWidget(b)
+
         lay = self._group("Geometria (mm)")
         for attr, label in (("x", "X"), ("y", "Y"), ("w", "Larghezza"), ("h", "Altezza")):
             row = SliderRow(label, -50, 500, float(getattr(panel, attr)), 0.5, 1, " mm")
@@ -480,40 +515,7 @@ class PropertiesPanel(QScrollArea):
         rl.addWidget(b)
         lay.addWidget(row)
 
-        lay = self._group("Foto")
-        if panel.photo is None:
-            b = QPushButton("Scegli foto…")
-            b.clicked.connect(lambda: self.controller.choose_photo_for(panel))
-            lay.addWidget(b)
-        else:
-            fit_combo = self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
-            fit_combo.currentIndexChanged.connect(lambda _i: self._update_photo_offset_ranges(panel))
-            zoom_row = self._slider(lay, "Zoom", panel.photo, "zoom", 0.1, 20.0, 0.05, 2, "×", "Zoom foto")
-            zoom_row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
-            x_limit, y_limit = photo_offset_limits(panel)
-            x_limit = max(x_limit, abs(panel.photo.offset_x_mm))
-            y_limit = max(y_limit, abs(panel.photo.offset_y_mm))
-            self._photo_offset_rows["offset_x_mm"] = self._slider(
-                lay, "Offset X", panel.photo, "offset_x_mm", -x_limit, x_limit, 0.5, 1, " mm", "Sposta foto"
-            )
-            self._photo_offset_rows["offset_y_mm"] = self._slider(
-                lay, "Offset Y", panel.photo, "offset_y_mm", -y_limit, y_limit, 0.5, 1, " mm", "Sposta foto"
-            )
-            rotation_row = self._slider(
-                lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto"
-            )
-            rotation_row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
-            self._check(lay, "Specchia", panel.photo, "flip_h", "Specchia foto")
-            b = QPushButton("✂  Ritaglia / ridimensiona")
-            b.setToolTip("Maniglie sui bordi della vignetta e trascinamento della foto (Invio per uscire)")
-            b.clicked.connect(self._toggle_crop)
-            lay.addWidget(b)
-            b2 = QPushButton("Ripristina posizione foto")
-            b2.clicked.connect(lambda: self.controller.reset_photo(panel))
-            lay.addWidget(b2)
-            b = QPushButton("Rimuovi foto")
-            b.clicked.connect(lambda: self.controller.remove_photo(panel))
-            lay.addWidget(b)
+        if panel.photo is not None:
             self._build_effect(panel)
 
     def _update_photo_offset_ranges(self, panel: Panel) -> None:

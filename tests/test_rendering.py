@@ -326,6 +326,17 @@ class TestRendering(unittest.TestCase):
         self.assertFalse(np.array_equal(outputs["cover"], outputs["contain"]))
         self.assertFalse(np.array_equal(outputs["contain"], outputs["stretch"]))
 
+    def test_offset_foto_converte_i_millimetri_in_pixel_nell_anteprima(self) -> None:
+        from ui.photo_pipeline import render_photo
+
+        image = np.zeros((400, 300, 3), dtype=np.uint8)
+        image[:] = (220, 30, 10)
+        panel = Panel(w=60, h=80, photo=PhotoState(offset_x_mm=10.0))
+        rendered = render_photo(image, panel.photo, panel, 240, 320, 110)
+
+        np.testing.assert_array_equal(rendered[160, 20], (255, 255, 255))
+        np.testing.assert_array_equal(rendered[160, 60], (220, 30, 10))
+
     def test_menu_adatta_foto_modifica_proprieta_e_undo(self) -> None:
         from PySide6.QtWidgets import QComboBox
         from ui.widgets import SliderRow
@@ -344,6 +355,22 @@ class TestRendering(unittest.TestCase):
         self.assertEqual(panel.photo.fit, "contain")
         controller.undo.undo()
         self.assertEqual(panel.photo.fit, "cover")
+
+    def test_riquadro_foto_compare_in_alto_nelle_proprieta_vignetta(self) -> None:
+        from PySide6.QtWidgets import QGroupBox
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+
+        controller = EditorController()
+        panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
+        controller.page.panels.append(panel)
+        properties = PropertiesPanel(controller)
+        properties.show_element(panel)
+        group_titles = [group.title() for group in properties.findChildren(QGroupBox)]
+
+        self.assertLess(group_titles.index("Foto"), group_titles.index("Geometria (mm)"))
+        self.assertLess(group_titles.index("Foto"), group_titles.index("Bordo"))
+        self.assertLess(group_titles.index("Foto"), group_titles.index("Didascalia"))
 
     def test_offset_foto_usa_limiti_coerenti_con_la_geometria(self) -> None:
         from ui.controller import EditorController
@@ -424,7 +451,7 @@ class TestRendering(unittest.TestCase):
         zoom.spin.setValue(20.0)
         self.assertAlmostEqual(panel.photo.zoom, 20.0)
 
-    def test_offset_foto_ai_limiti_allinea_le_estremita_alla_vignetta(self) -> None:
+    def test_offset_foto_ai_limiti_porta_i_bordi_al_centro_della_vignetta(self) -> None:
         from ui.photo_pipeline import photo_geometry, photo_offset_limits
 
         panel = Panel(
@@ -455,10 +482,7 @@ class TestRendering(unittest.TestCase):
                         bounds.h,
                     ).dest
                     origin, extent = dest[axis], dest[axis + 2]
-                    if extent >= box_size:
-                        expected_origin = 0.0 if direction > 0 else box_size - extent
-                    else:
-                        expected_origin = box_size - extent if direction > 0 else 0.0
+                    expected_origin = box_size / 2.0 if direction > 0 else box_size / 2.0 - extent
                     self.assertAlmostEqual(origin, expected_origin, places=6)
 
     def test_limite_offset_non_sposta_una_foto_gia_fuori_dal_range(self) -> None:

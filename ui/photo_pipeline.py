@@ -187,9 +187,9 @@ def photo_geometry(
     else:  # cover (default)
         scale = max(box_w / rot_w, box_h / rot_h) * zoom
         draw_w, draw_h = rot_w * scale, rot_h * scale
-    # offset in mm → unità del chiamante (mm per l'anteprima, px per l'export)
-    dest_x = box_w / 2.0 + photo.offset_x_mm * mm_per_unit - draw_w / 2.0
-    dest_y = box_h / 2.0 + photo.offset_y_mm * mm_per_unit - draw_h / 2.0
+    # mm_per_unit è mm per unità: converti l'offset in unità del chiamante.
+    dest_x = box_w / 2.0 + photo.offset_x_mm / mm_per_unit - draw_w / 2.0
+    dest_y = box_h / 2.0 + photo.offset_y_mm / mm_per_unit - draw_h / 2.0
     # porzione visibile (in px della foto ruotata) → si risale alla sorgente
     vis_x0 = max(0.0, (0.0 - dest_x) / draw_w * rot_w)
     vis_y0 = max(0.0, (0.0 - dest_y) / draw_h * rot_h)
@@ -221,7 +221,7 @@ def photo_geometry(
 
 
 def photo_offset_limits(panel: Panel) -> tuple[float, float]:
-    """Massimo offset X/Y che consente di spostare la foto da un bordo all'altro."""
+    """Offset necessari per portare ogni bordo della foto al centro della vignetta."""
     photo = panel.photo
     if photo is None:
         return 0.0, 0.0
@@ -238,7 +238,7 @@ def photo_offset_limits(panel: Panel) -> tuple[float, float]:
         crop_w, crop_h = crop_x1 - crop_x0, crop_y1 - crop_y0
     bounds = panel.bounds()
     _, _, draw_w, draw_h = photo_geometry(crop_w, crop_h, photo, bounds.w, bounds.h).dest
-    return abs(draw_w - bounds.w) / 2.0, abs(draw_h - bounds.h) / 2.0
+    return draw_w / 2.0, draw_h / 2.0
 
 
 def render_photo(
