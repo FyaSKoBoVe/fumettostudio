@@ -1156,12 +1156,17 @@ class MainWindow(QMainWindow):
 
     def export_page(self) -> None:
         from export.image_export import RenderOptions, export_page_image
+        from ui.export_dialogs import export_dialog_path, remember_export_path
 
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta pagina", f"pagina_{self.controller.page_index + 1}.png", "Immagini (*.png *.jpg *.tif)"
+            self,
+            "Esporta pagina",
+            export_dialog_path(f"pagina_{self.controller.page_index + 1}.png"),
+            "Immagini (*.png *.jpg *.tif)",
         )
         if not path:
             return
+        remember_export_path(path)
         opts = RenderOptions(dpi=300, include_bleed=True, crop_marks=True, color_mode="rgb")
         try:
             export_page_image(self.controller.page, path, opts, lambda f, m: self._status(m))

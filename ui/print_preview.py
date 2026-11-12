@@ -276,9 +276,17 @@ class PrintPreviewDialog(QDialog):
             self.btn_print.setEnabled(True)
 
     def _export_pdf(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Esporta PDF", self.doc.title or "fumetto.pdf", "PDF (*.pdf)")
+        from ui.export_dialogs import export_dialog_path, remember_export_path
+
+        filename = self.doc.title or "fumetto.pdf"
+        if not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Esporta PDF", export_dialog_path(filename), "PDF (*.pdf)"
+        )
         if not path:
             return
+        remember_export_path(path)
         opts = self._options()
         self.progress.setVisible(True)
         self.progress.setValue(0)
@@ -295,12 +303,17 @@ class PrintPreviewDialog(QDialog):
 
     def _export_png(self) -> None:
         from export.image_export import RenderOptions, export_page_image
+        from ui.export_dialogs import export_dialog_path, remember_export_path
 
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta pagina", f"pagina_{self.page_index + 1}.png", "Immagini (*.png *.jpg *.tif)"
+            self,
+            "Esporta pagina",
+            export_dialog_path(f"pagina_{self.page_index + 1}.png"),
+            "Immagini (*.png *.jpg *.tif)",
         )
         if not path:
             return
+        remember_export_path(path)
         o = self._options()
         ro = RenderOptions(
             dpi=o.dpi,

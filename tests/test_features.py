@@ -1510,6 +1510,26 @@ class TestObjectGroups(unittest.TestCase):
         labels = {label.text() for label in panel.findChildren(QLabel)}
         self.assertTrue({"Visualizza", "Blocca", "Livello"}.issubset(labels))
 
+    def test_ridimensionamento_vignetta_non_scala_spessore_bordo(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        panel = Panel(x=20, y=30, w=60, h=40, border_pt=3.5)
+        controller.add_element(panel)
+        original_border = panel.border_pt
+
+        controller.begin_group_resize([panel])
+        controller.update_group_resize(1.5, 1.25, 20, 30)
+        controller.finish_group_resize()
+
+        self.assertAlmostEqual(panel.w, 90)
+        self.assertAlmostEqual(panel.h, 50)
+        self.assertEqual(panel.border_pt, original_border)
+        controller.undo.undo()
+        self.assertEqual(panel.border_pt, original_border)
+        controller.undo.redo()
+        self.assertEqual(panel.border_pt, original_border)
+
     def test_cancellazione_batch_svuota_la_selezione_prima_di_rimuovere_gli_item(self) -> None:
         from models.document import Balloon, TextBox
         from ui.main_window import MainWindow

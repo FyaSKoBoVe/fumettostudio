@@ -1940,16 +1940,18 @@ def _scale_element_state(
         scaled["tail_y"] = anchor_y + (scaled["tail_y"] - anchor_y) * scale_y
 
     scale_measure = math.sqrt(scale_x * scale_y)
-    for attr in (
+    measure_attrs = (
         "font_size_pt",
-        "border_pt",
         "outline_pt",
         "banner_border_pt",
         "corner_radius_mm",
         "padding_mm",
         "tail_base_mm",
         "shadow_offset_mm",
-    ):
+    )
+    if not isinstance(element, Panel):
+        measure_attrs += ("border_pt",)
+    for attr in measure_attrs:
         if attr in scaled:
             scaled[attr] *= scale_measure
     photo_data = scaled.get("photo_data")
