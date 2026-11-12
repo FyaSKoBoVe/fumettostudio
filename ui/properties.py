@@ -587,14 +587,6 @@ class PropertiesPanel(QScrollArea):
         self._slider(lay, "Padding", b, "padding_mm", 0, 15, 0.5, 1, " mm")
         self._slider(lay, "Angoli", b, "corner_radius_mm", 0, 30, 0.5, 1, " mm")
 
-        lay = self._group("Stile")
-        self._color(lay, "Riempimento", b, "fill")
-        self._color(lay, "Bordo", b, "border_color")
-        self._slider(lay, "Spessore bordo", b, "border_pt", 0, 12, 0.1, 1, " pt")
-        self._slider(lay, "Trasparenza", b, "opacity", 0.1, 1, 0.05, 2)
-        self._check(lay, "Adatta al contenitore", b, "auto_size")
-        self._slider(lay, "Rotazione", b, "rotation_deg", -45, 45, 1, 0, "°")
-
         lay = self._group("Testo")
         self._font_combo(lay, b)
         self._slider(lay, "Corpo", b, "font_size_pt", 5, 40, 0.5, 1, " pt")
@@ -603,6 +595,14 @@ class PropertiesPanel(QScrollArea):
         self._check(lay, "Grassetto", b, "bold")
         self._check(lay, "Corsivo", b, "italic")
         self._check(lay, "MAIUSCOLO", b, "uppercase")
+
+        lay = self._group("Stile")
+        self._color(lay, "Riempimento", b, "fill")
+        self._color(lay, "Bordo", b, "border_color")
+        self._slider(lay, "Spessore bordo", b, "border_pt", 0, 12, 0.1, 1, " pt")
+        self._slider(lay, "Trasparenza", b, "opacity", 0.1, 1, 0.05, 2)
+        self._check(lay, "Adatta al contenitore", b, "auto_size")
+        self._slider(lay, "Rotazione", b, "rotation_deg", -45, 45, 1, 0, "°")
 
     def _change_balloon_kind(self, balloon: Balloon, kind: str) -> None:
         """Cambia il tipo di fumetto e adatta la coda (evento unico, annullabile)."""

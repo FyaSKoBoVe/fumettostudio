@@ -63,6 +63,67 @@ PRESETS: dict[str, dict[str, object]] = {
     "Cross‑Hatch": {"effect_id": "hatching", "mono": "bw", "hatch_px": 0.5, "intensity": 0.5},
 }
 
+_DISABLED_LABEL_STYLE = "QLabel:disabled { color: #777b80; }"
+_DISABLED_SPIN_STYLE = """
+QDoubleSpinBox:disabled {
+    background-color: #e2e4e7;
+    color: #777b80;
+    border: 1px solid #c2c5c9;
+}
+"""
+_DISABLED_SLIDER_STYLE = """
+QSlider::groove:horizontal { background-color: #c9ccd0; }
+QSlider::sub-page:horizontal { background-color: #aeb2b7; }
+QSlider::add-page:horizontal { background-color: #d7d9dc; }
+QSlider::handle:horizontal {
+    background-color: #969ba1;
+    border: 1px solid #858a90;
+}
+"""
+
+_EFFECT_CONTROLS: dict[str, set[str]] = {
+    "none": {"brightness", "contrast", "saturation"},
+    "cartoon": {"intensity", "edge_px", "colors", "brightness", "contrast", "saturation"},
+    "cartoon_adaptive": {
+        "intensity",
+        "edge_px",
+        "colors",
+        "threshold",
+        "brightness",
+        "contrast",
+        "saturation",
+    },
+    "flat_comic": {
+        "intensity",
+        "edge_px",
+        "colors",
+        "threshold",
+        "brightness",
+        "contrast",
+        "saturation",
+    },
+    "pencil": {"intensity", "brightness", "contrast"},
+    "color_pencil": {"intensity", "brightness", "contrast", "saturation"},
+    "ink": {"intensity", "edge_px", "colors", "blur_px", "brightness", "contrast", "saturation"},
+    "watercolor": {"colors", "blur_px", "brightness", "contrast", "saturation"},
+    "oil": {"colors", "blur_px", "brightness", "contrast", "saturation"},
+    "halftone": {"colors", "brightness", "contrast", "saturation", "halftone_lpi", "halftone_angle"},
+    "color_halftone": {"brightness", "contrast", "saturation", "halftone_lpi", "halftone_angle"},
+    "mezzotint": {"colors", "brightness", "contrast", "halftone_lpi", "halftone_angle"},
+    "vintage_print": {
+        "colors",
+        "brightness",
+        "contrast",
+        "saturation",
+        "halftone_lpi",
+        "halftone_angle",
+    },
+    "screentone": {"brightness", "contrast", "halftone_angle", "hatch_px"},
+    "posterize": {"edge_px", "colors", "brightness", "contrast", "saturation"},
+    "hatching": {"intensity", "brightness", "contrast", "halftone_angle", "hatch_px"},
+    "noir": {"edge_px", "threshold", "blur_px", "brightness", "contrast"},
+}
+
 
 
 class EffectsPanel(QWidget):
@@ -74,6 +135,8 @@ class EffectsPanel(QWidget):
         self.panel: Panel | None = None
         self._building = False
         self.custom_presets: QComboBox | None = None
+        self._effect_controls: dict[str, SliderRow] = {}
+        self._mono_control: QComboBox | None = None
         try:
             self.preset_library: EffectPresetLibrary | None = EffectPresetLibrary()
         except (OSError, ValueError) as exc:
@@ -111,6 +174,8 @@ class EffectsPanel(QWidget):
     # ------------------------------------------------------------------
     def _clear(self) -> None:
         self._rows.clear()
+        self._effect_controls.clear()
+        self._mono_control = None
         while self.body.count():
             item = self.body.takeAt(0)
             w = item.widget()
@@ -159,6 +224,7 @@ class EffectsPanel(QWidget):
 
         # --- scelta effetto
         combo = QComboBox()
+        combo.setObjectName("effectSelection")
         for eff in list_effects():
             combo.addItem(eff.label, eff.id)
         combo.setCurrentIndex(max(0, combo.findData(effect.effect_id)))
@@ -172,10 +238,12 @@ class EffectsPanel(QWidget):
 
         # --- modalità colore
         mono = QComboBox()
+        mono.setObjectName("effectColorMode")
         for key, lab in (("color", "A colori"), ("bw", "Bianco e nero"), ("sepia", "Seppia")):
             mono.addItem(lab, key)
         mono.setCurrentIndex(max(0, mono.findData(effect.mono)))
         mono.currentIndexChanged.connect(lambda i: self._set(mono=mono.itemData(i)))
+        self._mono_control = mono
         self.body.addWidget(QLabel("Modalità colore"))
         self.body.addWidget(mono)
 
@@ -248,28 +316,47 @@ class EffectsPanel(QWidget):
 
         # --- parametri principali
         self.body.addWidget(separator())
-        self._slider("Intensità", "intensity", 0.0, 1.0, 0.02, 2, effect)
-        self._slider("Spessore bordi", "edge_px", 0.5, 12.0, 0.5, 1, effect, suffix=" px")
-        self._slider("Numero colori", "colors", 2, 32, 1, 0, effect)
-        self._slider("Soglia", "threshold", 0.05, 0.95, 0.01, 2, effect)
+        self._effect_controls["intensity"] = self._slider("Intensità", "intensity", 0.0, 1.0, 0.02, 2, effect)
+        self._effect_controls["edge_px"] = self._slider(
+            "Spessore bordi", "edge_px", 0.5, 12.0, 0.5, 1, effect, suffix=" px"
+        )
+        self._effect_controls["colors"] = self._slider("Numero colori", "colors", 2, 32, 1, 0, effect)
+        self._effect_controls["threshold"] = self._slider(
+            "Soglia", "threshold", 0.05, 0.95, 0.01, 2, effect
+        )
 
         # --- parametri avanzati
         box = QGroupBox("Avanzati")
         bl = QVBoxLayout(box)
         bl.setContentsMargins(6, 12, 6, 6)
         self.body.addWidget(box)
-        self._slider("Contrasto", "contrast", -100, 100, 1, 0, effect, layout=bl, suffix="")
-        self._slider("Luminosità", "brightness", -100, 100, 1, 0, effect, layout=bl)
-        self._slider("Saturazione", "saturation", -100, 100, 1, 0, effect, layout=bl)
-        self._slider("Retino (LPI)", "halftone_lpi", 10, 100, 1, 0, effect, layout=bl)
-        self._slider("Angolo retino", "halftone_angle", 0, 90, 1, 0, effect, layout=bl, suffix="°")
-        self._slider("Passo tratteggio", "hatch_px", 0.5, 4.0, 0.1, 2, effect, layout=bl, suffix=" px")
-        self._slider("Raggio sfocature", "blur_px", 0.5, 8.0, 0.5, 1, effect, layout=bl, suffix=" px")
+        self._effect_controls["contrast"] = self._slider(
+            "Contrasto", "contrast", -100, 100, 1, 0, effect, layout=bl, suffix=""
+        )
+        self._effect_controls["brightness"] = self._slider(
+            "Luminosità", "brightness", -100, 100, 1, 0, effect, layout=bl
+        )
+        self._effect_controls["saturation"] = self._slider(
+            "Saturazione", "saturation", -100, 100, 1, 0, effect, layout=bl
+        )
+        self._effect_controls["halftone_lpi"] = self._slider(
+            "Retino (LPI)", "halftone_lpi", 10, 100, 1, 0, effect, layout=bl
+        )
+        self._effect_controls["halftone_angle"] = self._slider(
+            "Angolo retino", "halftone_angle", 0, 90, 1, 0, effect, layout=bl, suffix="°"
+        )
+        self._effect_controls["hatch_px"] = self._slider(
+            "Passo tratteggio", "hatch_px", 0.5, 4.0, 0.1, 2, effect, layout=bl, suffix=" px"
+        )
+        self._effect_controls["blur_px"] = self._slider(
+            "Raggio sfocature", "blur_px", 0.5, 8.0, 0.5, 1, effect, layout=bl, suffix=" px"
+        )
 
         reset = QPushButton("Ripristina parametri")
         reset.clicked.connect(self._reset)
         self.body.addWidget(reset)
         self._building = False
+        self._update_control_states()
 
     # ------------------------------------------------------------------
     def _slider(
@@ -297,6 +384,26 @@ class EffectsPanel(QWidget):
         # aggiorna la descrizione se cambia l'effetto
         if "effect_id" in kwargs:
             self.desc.setText(next((e.description for e in list_effects() if e.id == kwargs["effect_id"]), ""))
+        if "effect_id" in kwargs or "mono" in kwargs:
+            self._update_control_states()
+
+    def _update_control_states(self) -> None:
+        if self.panel is None or self.panel.photo is None:
+            return
+        effect = self.panel.photo.effect
+        enabled = _EFFECT_CONTROLS.get(effect.effect_id, set(self._effect_controls))
+        if effect.effect_id == "ink" and effect.mono != "color":
+            enabled = enabled - {"colors", "brightness", "contrast", "saturation"}
+        elif effect.effect_id == "halftone" and effect.mono != "color":
+            enabled = enabled - {"colors", "saturation"}
+        for attr, row in self._effect_controls.items():
+            is_enabled = attr in enabled
+            row.setEnabled(is_enabled)
+            row.label.setStyleSheet("" if is_enabled else _DISABLED_LABEL_STYLE)
+            row.spin.setStyleSheet("" if is_enabled else _DISABLED_SPIN_STYLE)
+            row.slider.setStyleSheet("" if is_enabled else _DISABLED_SLIDER_STYLE)
+        if self._mono_control is not None:
+            self._mono_control.setEnabled(effect.effect_id not in ("none", "noir"))
 
     def _on_effect_changed(self, index: int) -> None:
         combo = self.sender()

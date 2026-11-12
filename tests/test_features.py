@@ -137,6 +137,51 @@ class TestEffectPresetLibrary(unittest.TestCase):
         self.assertEqual(scroll.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
         self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
 
+    def test_controlli_effetto_si_abilitano_in_base_all_effetto_e_al_colore(self) -> None:
+        from PySide6.QtWidgets import QComboBox
+        from ui.controller import EditorController
+        from ui.effects_panel import EffectsPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel(photo=PhotoState(path="immagine-di-test.png"))
+        controller.page.panels.append(panel)
+        effects = EffectsPanel(controller)
+        effects.show_element(panel)
+        rows = {row.label.text(): row for row in effects._rows}
+        effect_combo = effects.findChild(QComboBox, "effectSelection")
+        mono_combo = effects.findChild(QComboBox, "effectColorMode")
+        self.assertIsNotNone(effect_combo)
+        self.assertIsNotNone(mono_combo)
+
+        effect_combo.setCurrentIndex(effect_combo.findData("cartoon"))
+        self.assertTrue(rows["Intensità"].isEnabled())
+        self.assertTrue(rows["Spessore bordi"].isEnabled())
+        self.assertFalse(rows["Soglia"].isEnabled())
+        self.assertFalse(rows["Retino (LPI)"].isEnabled())
+        self.assertFalse(rows["Soglia"].spin.isEnabled())
+        self.assertFalse(rows["Soglia"].slider.isEnabled())
+        self.assertIn("QDoubleSpinBox:disabled", rows["Soglia"].spin.styleSheet())
+        self.assertIn("QSlider::handle:horizontal", rows["Soglia"].slider.styleSheet())
+        self.assertIn("QSlider::sub-page:horizontal { background-color: #aeb2b7; }", rows["Soglia"].slider.styleSheet())
+        self.assertIn("QSlider::add-page:horizontal", rows["Soglia"].slider.styleSheet())
+        self.assertEqual(rows["Intensità"].spin.styleSheet(), "")
+        self.assertEqual(rows["Intensità"].slider.styleSheet(), "")
+
+        effect_combo.setCurrentIndex(effect_combo.findData("noir"))
+        self.assertTrue(rows["Soglia"].isEnabled())
+        self.assertTrue(rows["Raggio sfocature"].isEnabled())
+        self.assertFalse(rows["Numero colori"].isEnabled())
+        self.assertFalse(mono_combo.isEnabled())
+
+        effect_combo.setCurrentIndex(effect_combo.findData("halftone"))
+        mono_combo.setCurrentIndex(mono_combo.findData("bw"))
+        self.assertFalse(rows["Numero colori"].isEnabled())
+        self.assertFalse(rows["Saturazione"].isEnabled())
+        mono_combo.setCurrentIndex(mono_combo.findData("color"))
+        self.assertTrue(rows["Numero colori"].isEnabled())
+        self.assertTrue(rows["Saturazione"].isEnabled())
+        self.assertEqual(rows["Numero colori"].slider.styleSheet(), "")
+
     def test_pannelli_proprieta_ed_effetti_restano_selezionabili_in_tab(self) -> None:
         from unittest.mock import patch
         from PySide6.QtCore import Qt

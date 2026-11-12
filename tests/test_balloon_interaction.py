@@ -82,6 +82,18 @@ class TestBalloonInteraction(unittest.TestCase):
         text_item.setPos(58, 72)
         self.assertEqual((box.x, box.y), (58, 72))
 
+    def test_proprieta_fumetto_mostrano_testo_prima_di_stile(self) -> None:
+        from PySide6.QtWidgets import QGroupBox
+
+        self.w.properties.show_element(self.balloon)
+        groups = [
+            widget.title()
+            for index in range(self.w.properties.body.count())
+            if isinstance((widget := self.w.properties.body.itemAt(index).widget()), QGroupBox)
+        ]
+
+        self.assertEqual(groups[:3], ["Fumetto", "Testo", "Stile"])
+
     def test_cursore_a_mano_compare_solo_sulle_maniglie(self) -> None:
         self.balloon.w = 400
         self.balloon.h = 300
