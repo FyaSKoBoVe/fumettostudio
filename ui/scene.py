@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
-from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsScene
 
-from models.document import Balloon, ComicDocument, Page, Panel, TextBox
+from models.document import Balloon, ComicDocument, KineticLines, Page, Panel, TextBox
 from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem, _hand_cursor
 
 TEMPLATE_COLORS = {
@@ -26,6 +26,92 @@ TEMPLATE_COLORS = {
 PAGE_DIMENSION_GAP_MM = 8.0
 PAGE_DIMENSION_LABEL_EXTENT_MM = 8.0
 PAGE_DIMENSION_FONT_SIZE_PT = 4.5
+
+
+class KineticFocusItem(QGraphicsObject):
+    """Maniglia temporanea per spostare il fuoco dell'effetto attivo."""
+
+    def __init__(self, scene: PageScene) -> None:
+        super().__init__()
+        self._scene_ref = scene
+        self._panel: Panel | None = None
+        self._effect_id: str | None = None
+        self._dragging = False
+        self.setZValue(100_001.0)
+        self.setAcceptedMouseButtons(Qt.LeftButton)
+        self.setVisible(False)
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(-3.0, -3.0, 6.0, 6.0)
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(QPen(QColor("#ffffff"), 0.45))
+        painter.setBrush(QColor("#f04f78"))
+        painter.drawEllipse(QRectF(-2.2, -2.2, 4.4, 4.4))
+        painter.setPen(QPen(QColor("#20242a"), 0.35))
+        painter.drawLine(QPointF(-1.3, 0), QPointF(1.3, 0))
+        painter.drawLine(QPointF(0, -1.3), QPointF(0, 1.3))
+        painter.restore()
+
+    def sync(self) -> None:
+        scene = self._scene_ref
+        panel = scene.controller.selection
+        effect = next(
+            (item for item in panel.kinetic_lines if item.id == scene.active_kinetic_effect_id),
+            None,
+        ) if isinstance(panel, Panel) else None
+        editable = (
+            scene.kinetic_editing
+            and effect is not None
+            and not panel.locked
+            and not scene.controller.layer_locked(panel.layer)
+        )
+        self._panel = panel if editable else None
+        self._effect_id = effect.id if editable else None
+        self.setVisible(editable)
+        if editable:
+            bounds = panel.bounds()
+            self.setPos(bounds.x + effect.focus_x * bounds.w, bounds.y + effect.focus_y * bounds.h)
+            self.setToolTip("Trascina per spostare il punto focale delle linee")
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self._panel is not None and self._effect_id:
+            self._dragging = True
+            event.accept()
+            return
+        event.ignore()
+
+    def mouseMoveEvent(self, event) -> None:
+        if not self._dragging or self._panel is None or self._effect_id is None:
+            event.ignore()
+            return
+        bounds = self._panel.bounds()
+        position = event.scenePos()
+        focus_x = min(1.0, max(0.0, (position.x() - bounds.x) / max(bounds.w, 1e-9)))
+        focus_y = min(1.0, max(0.0, (position.y() - bounds.y) / max(bounds.h, 1e-9)))
+        effects = [KineticLines.from_dict(item.to_dict()) for item in self._panel.kinetic_lines]
+        for effect in effects:
+            if effect.id == self._effect_id:
+                effect.focus_x = focus_x
+                effect.focus_y = focus_y
+                break
+        self._scene_ref.controller.set_property(
+            self._panel,
+            "kinetic_lines",
+            effects,
+            text="Sposta punto focale",
+            merge=True,
+        )
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton and self._dragging:
+            self._dragging = False
+            event.accept()
+            return
+        event.ignore()
 
 
 def _page_dimension_label_layout(width: float, height: float) -> tuple[QRectF, QRectF, QPointF]:
@@ -295,6 +381,10 @@ class PageScene(QGraphicsScene):
         self.addItem(self._guides_item)
         self._group_selection_item = GroupSelectionItem(self)
         self.addItem(self._group_selection_item)
+        self.kinetic_editing = False
+        self.active_kinetic_effect_id: str | None = None
+        self._kinetic_focus_item = KineticFocusItem(self)
+        self.addItem(self._kinetic_focus_item)
         self._background_image = QImage()
         self.grid_mm = 5.0
         self.snap_enabled = True
@@ -310,7 +400,11 @@ class PageScene(QGraphicsScene):
         """
         self.clearSelection()
         for item in list(self.items()):
-            if item in (getattr(self, "_guides_item", None), getattr(self, "_group_selection_item", None)):
+            if item in (
+                getattr(self, "_guides_item", None),
+                getattr(self, "_group_selection_item", None),
+                getattr(self, "_kinetic_focus_item", None),
+            ):
                 continue  # guide e selezione di gruppo restano permanenti nella scena
             self.removeItem(item)
         self.items_by_id.clear()
@@ -349,7 +443,19 @@ class PageScene(QGraphicsScene):
             if hasattr(item, "sync_from_model"):
                 item.sync_from_model()  # type: ignore[attr-defined]
         self._group_selection_item.sync_bounds()
+        self._kinetic_focus_item.sync()
         self.update()
+
+    def set_kinetic_editing(self, active: bool) -> None:
+        self.kinetic_editing = bool(active)
+        self.sync_kinetic_focus()
+
+    def set_active_kinetic_effect(self, effect_id: str | None) -> None:
+        self.active_kinetic_effect_id = effect_id
+        self.sync_kinetic_focus()
+
+    def sync_kinetic_focus(self) -> None:
+        self._kinetic_focus_item.sync()
 
     def _register(self, element_id: str, item: QGraphicsItem) -> None:
         self.items_by_id[element_id] = item

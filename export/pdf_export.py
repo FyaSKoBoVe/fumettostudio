@@ -117,6 +117,7 @@ def _draw_vectors(painter: QPainter, page: Page) -> None:
                 )
             for _z, element_kind, element in sorted(drawable, key=lambda entry: entry[0]):
                 if element_kind == "panel":
+                    R.draw_kinetic_lines(painter, element)
                     if element.border_pt > 0:
                         R.draw_panel_border(painter, element)
                     if element.caption.enabled and element.photo is None:

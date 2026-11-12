@@ -261,6 +261,61 @@ class CaptionStyle:
 
 
 @dataclass
+class KineticLines:
+    """Un livello di linee cinetiche applicato a una vignetta."""
+
+    id: str = field(default_factory=lambda: new_id("kin"))
+    preset: str = "radial"  # radial | speed | zoom | impact
+    focus_x: float = 0.5
+    focus_y: float = 0.5
+    direction_deg: float = 0.0
+    density: int = 28
+    length_mm: float = 80.0
+    outer_length_mm: float = 25.0
+    speed_area_width_mm: float = 70.0
+    speed_area_height_mm: float = 35.0
+    stroke_mm: float = 0.4
+    color: str = "#111111"
+    opacity: float = 0.7
+    dashed: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "preset": self.preset,
+            "focus_x": self.focus_x,
+            "focus_y": self.focus_y,
+            "direction_deg": self.direction_deg,
+            "density": self.density,
+            "length_mm": self.length_mm,
+            "outer_length_mm": self.outer_length_mm,
+            "speed_area_width_mm": self.speed_area_width_mm,
+            "speed_area_height_mm": self.speed_area_height_mm,
+            "stroke_mm": self.stroke_mm,
+            "color": self.color,
+            "opacity": self.opacity,
+            "dashed": self.dashed,
+        }
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> KineticLines:
+        effect = KineticLines()
+        for key, value in (data or {}).items():
+            if hasattr(effect, key):
+                setattr(effect, key, value)
+        effect.focus_x = clamp(float(effect.focus_x), 0.0, 1.0)
+        effect.focus_y = clamp(float(effect.focus_y), 0.0, 1.0)
+        effect.density = max(1, min(120, int(effect.density)))
+        effect.length_mm = max(1.0, float(effect.length_mm))
+        effect.outer_length_mm = max(1.0, float(effect.outer_length_mm))
+        effect.speed_area_width_mm = max(1.0, float(effect.speed_area_width_mm))
+        effect.speed_area_height_mm = max(1.0, float(effect.speed_area_height_mm))
+        effect.stroke_mm = max(0.05, float(effect.stroke_mm))
+        effect.opacity = clamp(float(effect.opacity), 0.0, 1.0)
+        return effect
+
+
+@dataclass
 class Panel:
     """Vignetta: poligono (in mm), bordo, foto, effetto e didascalia."""
 
@@ -283,6 +338,7 @@ class Panel:
     locked: bool = False
     photo: PhotoState | None = None
     caption: CaptionStyle = field(default_factory=CaptionStyle)
+    kinetic_lines: list[KineticLines] = field(default_factory=list)
     name: str = ""
 
     # -- geometria -------------------------------------------------------
@@ -364,6 +420,7 @@ class Panel:
             "locked": self.locked,
             "photo": self.photo.to_dict() if self.photo else None,
             "caption": self.caption.to_dict(),
+            "kinetic_lines": [effect.to_dict() for effect in self.kinetic_lines],
         }
 
     @staticmethod
@@ -374,6 +431,8 @@ class Panel:
                 out.photo = PhotoState.from_dict(v) if v else None
             elif k == "caption":
                 out.caption = CaptionStyle.from_dict(v)
+            elif k == "kinetic_lines":
+                out.kinetic_lines = [KineticLines.from_dict(effect) for effect in (v or [])]
             elif k == "polygon":
                 out.polygon = [(float(p[0]), float(p[1])) for p in (v or [])]
             elif hasattr(out, k):

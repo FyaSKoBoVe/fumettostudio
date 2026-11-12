@@ -5,7 +5,7 @@ Layout
 * sinistra: *Strumenti* (selezione/vignette/fumetti/testo + template + evidenzia)
   e sotto *Pagine / Livelli*
 * centro: canvas in millimetri
-* destra: schede *Proprietà* ed *Effetti*, selezionabili in alto
+* destra: schede *Proprietà*, *Effetti* e *Linee cinetiche*
 * alto: barra dei menu e barra strumenti (file, undo/redo, pagine, zoom, export)
 
 Tema chiaro/scuro commutabile (``Visualizza → Tema``), scorciatoie in italiano.
@@ -376,12 +376,21 @@ class MainWindow(QMainWindow):
         # A destra: un unico pannello con schede sempre visibili in alto.
         self.properties = PropertiesPanel(self.controller)
         from ui.effects_panel import EffectsPanel
+        from ui.kinetic_panel import KineticLinesPanel
 
         self.effects = EffectsPanel(self.controller)
+        self.kinetic_lines = KineticLinesPanel(self.controller)
         self.right_panel_tabs = QTabWidget()
         self.right_panel_tabs.setObjectName("right_panel_tabs")
         self.right_panel_tabs.addTab(self.properties, "Proprietà")
         self.right_panel_tabs.addTab(self.effects, "Effetti")
+        self.right_panel_tabs.addTab(self.kinetic_lines, "Linee cinetiche")
+        self.right_panel_tabs.currentChanged.connect(
+            lambda index: self.controller.scene.set_kinetic_editing(
+                self.right_panel_tabs.widget(index) is self.kinetic_lines
+            )
+        )
+        self.kinetic_lines.focus_effect_changed.connect(self.controller.scene.set_active_kinetic_effect)
         self.right_panel_dock = QDockWidget("Pannello", self)
         self.right_panel_dock.setObjectName("dock_inspector")
         self.right_panel_dock.setWidget(self.right_panel_tabs)
@@ -892,7 +901,7 @@ class MainWindow(QMainWindow):
         self.tools_panel.reload_templates()
 
     def effects_dock(self) -> QDockWidget:
-        """Dock condiviso dalle schede Proprietà ed Effetti."""
+        """Dock condiviso dai pannelli di ispezione."""
         return self.right_panel_dock
 
     def show_effects_panel(self) -> None:

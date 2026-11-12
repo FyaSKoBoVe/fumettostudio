@@ -423,6 +423,7 @@ class PanelItem(QGraphicsItem):
 
         # bordo nel sistema locale
         painter.translate(-b.x, -b.y)
+        R.draw_kinetic_lines(painter, p)
         if p.border_pt > 0 or p.border_style == "rough":
             R.draw_panel_border(painter, p)
         if p.caption.enabled and p.caption.text.strip():

@@ -968,6 +968,73 @@ class TestBalloonInteraction(unittest.TestCase):
         self.w._set_font_family("Liberation Sans")
         self.assertEqual(self.balloon.font_family, "Liberation Sans")
 
+    def test_auto_fit_del_testo_cresce_con_il_fumetto_e_rispetta_i_margini(self) -> None:
+        from core import render
+
+        text = "Una frase abbastanza lunga\nsu due righe"
+        small_size = render.max_fitted_font_size(text, "DejaVu Sans", 35, 18, line_spacing=1.12)
+        large_size = render.max_fitted_font_size(text, "DejaVu Sans", 70, 38, line_spacing=1.12)
+        self.assertGreater(large_size, small_size)
+
+        font = render.make_font("DejaVu Sans", small_size)
+        layout = render.layout_text(text, font, 35, line_spacing=1.12)
+        self.assertLessEqual(render.text_height_mm(text, font, 35, 1.12), 18)
+        self.assertTrue(
+            all(
+                layout.lineAt(index).naturalTextWidth() * render.layout_to_units(font) <= 35
+                for index in range(layout.lineCount())
+            )
+        )
+
+    def test_padding_minimo_di_due_pixel_in_base_alla_scala_di_rendering(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+        from core import render
+
+        self.balloon.padding_mm = 0.0
+        self.balloon.border_pt = 0.0
+        image = QImage(800, 800, QImage.Format_ARGB32)
+        painter = QPainter(image)
+        for scale, expected_mm in ((4.0, 0.5), (20.0, 0.1)):
+            painter.save()
+            painter.resetTransform()
+            painter.scale(scale, scale)
+            pad_x, pad_y = render._balloon_text_padding_mm(painter, self.balloon)
+            painter.restore()
+            self.assertAlmostEqual(pad_x, expected_mm, places=3)
+            self.assertAlmostEqual(pad_y, expected_mm, places=3)
+
+        self.balloon.border_pt = 1.8
+        painter.scale(4.0, 4.0)
+        pad_x, pad_y = render._balloon_text_padding_mm(painter, self.balloon)
+        painter.end()
+        expected = 0.5 + render.pt_to_mm(self.balloon.border_pt) / 2.0
+        self.assertAlmostEqual(pad_x, expected, places=3)
+        self.assertAlmostEqual(pad_y, expected, places=3)
+
+    def test_auto_fit_disattivato_mantiene_il_corpo_manual_e_lo_riduce_se_serve(self) -> None:
+        from core import render
+
+        manual_size = render.fitted_font_size(
+            "Testo breve",
+            "DejaVu Sans",
+            18,
+            70,
+            30,
+            line_spacing=1.12,
+            min_size_pt=1.0,
+        )
+        small_size = render.fitted_font_size(
+            "Testo molto lungo da contenere nel fumetto",
+            "DejaVu Sans",
+            36,
+            24,
+            12,
+            line_spacing=1.12,
+            min_size_pt=1.0,
+        )
+        self.assertAlmostEqual(manual_size, 18)
+        self.assertLess(small_size, 36)
+
     def test_manuale_dialog(self) -> None:
         from ui.documentation_dialog import DocumentationDialog
 

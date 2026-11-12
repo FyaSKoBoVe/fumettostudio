@@ -203,6 +203,7 @@ class EditorController(QObject):
                     if isinstance(item, PanelItem):
                         item.set_crop_mode(False)
         self.scene._group_selection_item.sync_bounds()
+        self.scene.sync_kinetic_focus()
         self.scene.update()
         self.selection_changed.emit(element)
 
@@ -793,7 +794,19 @@ class EditorController(QObject):
         # Non fare refresh durante il merge per non interrompere il trascinamento dello slider
         if not merge:
             self.refresh()
-        if isinstance(element, Panel) and attr in ("border_pt", "border_style", "border_color", "corner_radius_mm"):
+        if isinstance(element, Panel) and attr == "kinetic_lines":
+            item = self.scene.item_for(element)
+            if item is not None:
+                item.update()
+            self.scene.sync_kinetic_focus()
+            return
+        if isinstance(element, Panel) and attr in (
+            "border_pt",
+            "border_style",
+            "border_color",
+            "corner_radius_mm",
+            "kinetic_lines",
+        ):
             return
         if isinstance(element, Panel) and element.photo is not None and self.preview is not None:
             self.preview.invalidate(element)

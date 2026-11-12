@@ -708,6 +708,49 @@ def text_height_mm(text: str, font: QFont, width_mm: float, line_spacing: float 
     return (n * fm.height() + max(0.0, (line_spacing - 1.0) * fm.height()) * max(0, n - 1)) * k
 
 
+def _text_fits_in_box(
+    text: str,
+    family: str,
+    size_pt: float,
+    box_w_mm: float,
+    box_h_mm: float,
+    bold: bool = False,
+    italic: bool = False,
+    uppercase: bool = False,
+    line_spacing: float = 1.08,
+) -> bool:
+    if box_w_mm <= 0.0 or box_h_mm <= 0.0:
+        return False
+    if not text.strip():
+        return True
+    font = make_font(family, size_pt, bold, italic, uppercase)
+    if text_height_mm(text, font, box_w_mm, line_spacing) > box_h_mm:
+        return False
+    layout = layout_text(text, font, box_w_mm, line_spacing=line_spacing)
+    k = layout_to_units(font)
+    return all(
+        layout.lineAt(index).naturalTextWidth() * k <= box_w_mm
+        for index in range(layout.lineCount())
+    )
+
+
+def _balloon_text_padding_mm(painter: QPainter, balloon: Balloon) -> tuple[float, float]:
+    """Converte il margine minimo di 2 px in mm nella scala del painter."""
+    transform = painter.deviceTransform()
+    origin = transform.map(QPointF(0.0, 0.0))
+    x_unit = transform.map(QPointF(1.0, 0.0))
+    y_unit = transform.map(QPointF(0.0, 1.0))
+    scale_x = math.hypot(x_unit.x() - origin.x(), x_unit.y() - origin.y())
+    scale_y = math.hypot(y_unit.x() - origin.x(), y_unit.y() - origin.y())
+    # Il bordo è centrato sul percorso: il margine parte dal suo lato interno.
+    border_half_mm = max(0.0, pt_to_mm(balloon.border_pt)) / 2.0
+    padding = max(0.0, balloon.padding_mm)
+    return (
+        max(padding, border_half_mm + 2.0 / max(scale_x, 1e-9)),
+        max(padding, border_half_mm + 2.0 / max(scale_y, 1e-9)),
+    )
+
+
 def block_size_mm(text: str, font: QFont, width_mm: float, line_spacing: float = 1.1) -> tuple[float, float]:
     """Dimensioni ``(larghezza, altezza)`` occupate dal testo in millimetri."""
     layout = layout_text(text, font, width_mm, line_spacing=line_spacing)
@@ -808,20 +851,74 @@ def fitted_font_size(
     italic: bool = False,
     line_spacing: float = 1.08,
     min_size_pt: float = 4.0,
+    uppercase: bool = False,
 ) -> float:
     """Riduce la dimensione del font finché il testo entra nel box (auto-fit)."""
+    if not text.strip():
+        return base_size_pt
+
+    def fits(size: float) -> bool:
+        return _text_fits_in_box(
+            text,
+            family,
+            size,
+            box_w_mm,
+            box_h_mm,
+            bold,
+            italic,
+            uppercase,
+            line_spacing,
+        )
+
     size = base_size_pt
     while size > min_size_pt:
-        font = make_font(family, size, bold, italic)
-        h = text_height_mm(text, font, box_w_mm, line_spacing)
-        longest = 0.0
-        k = layout_to_units(font)
-        for line in text.split("\n"):
-            longest = max(longest, QFontMetricsF(font).horizontalAdvance(line) * k)
-        if h <= box_h_mm and longest <= box_w_mm * 1.02:
+        if fits(size):
             return size
         size -= max(0.5, size * 0.06)
     return min_size_pt
+
+
+def max_fitted_font_size(
+    text: str,
+    family: str,
+    box_w_mm: float,
+    box_h_mm: float,
+    bold: bool = False,
+    italic: bool = False,
+    uppercase: bool = False,
+    line_spacing: float = 1.08,
+    min_size_pt: float = 1.0,
+) -> float:
+    """Trova il corpo massimo che entra nel box, rispettando a capo e interlinea."""
+    if not text.strip():
+        return min_size_pt
+
+    def fits(size: float) -> bool:
+        return _text_fits_in_box(
+            text,
+            family,
+            size,
+            box_w_mm,
+            box_h_mm,
+            bold,
+            italic,
+            uppercase,
+            line_spacing,
+        )
+
+    low = min_size_pt
+    high = max(low, min(1000.0, box_h_mm * 72.0 / 25.4 * 2.0))
+    if not fits(low):
+        return low
+    if fits(high):
+        return high
+    for _ in range(24):
+        mid = (low + high) / 2.0
+        if fits(mid):
+            low = mid
+        else:
+            high = mid
+    return low
 
 
 # ---------------------------------------------------------------------------
@@ -933,6 +1030,101 @@ def draw_caption(painter: QPainter, panel: Panel) -> None:
     painter.restore()
 
 
+def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
+    """Disegna i livelli cinetici vettoriali ritagliati alla sagoma della vignetta."""
+    if not panel.kinetic_lines:
+        return
+    bounds = panel.bounds()
+    clip = panel_path(panel)
+    painter.save()
+    painter.setClipPath(clip)
+    painter.setBrush(Qt.NoBrush)
+
+    for effect in panel.kinetic_lines:
+        rng = random.Random(effect.id)
+        focus = QPointF(
+            bounds.x + effect.focus_x * bounds.w,
+            bounds.y + effect.focus_y * bounds.h,
+        )
+        base_angle = math.radians(effect.direction_deg)
+        color = qcolor(effect.color)
+        color.setAlphaF(max(0.0, min(1.0, effect.opacity)))
+        pen = QPen(color, max(0.05, effect.stroke_mm))
+        pen.setStyle(Qt.DashLine if effect.dashed else Qt.SolidLine)
+        pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(pen)
+
+        if effect.preset in ("radial", "zoom", "impact"):
+            count = max(1, int(effect.density))
+            for index in range(count):
+                angle = base_angle + math.tau * index / count + rng.uniform(-0.035, 0.035)
+                dx, dy = math.cos(angle), math.sin(angle)
+                distances = []
+                if dx > 1e-9:
+                    distances.append((bounds.right - focus.x()) / dx)
+                elif dx < -1e-9:
+                    distances.append((bounds.x - focus.x()) / dx)
+                if dy > 1e-9:
+                    distances.append((bounds.bottom - focus.y()) / dy)
+                elif dy < -1e-9:
+                    distances.append((bounds.y - focus.y()) / dy)
+                positive = [distance for distance in distances if distance >= 0.0]
+                if not positive:
+                    continue
+                radius = min(positive)
+                if effect.preset == "radial":
+                    length = min(effect.outer_length_mm, radius)
+                    start = radius - length
+                else:
+                    length = min(effect.length_mm, radius)
+                if effect.preset == "zoom":
+                    start = max(0.0, radius - length)
+                    length = radius - start
+                elif effect.preset == "impact":
+                    start = rng.uniform(0.0, max(0.0, radius - length))
+                    length = min(length * rng.uniform(0.25, 0.65), radius - start)
+                elif effect.preset != "radial":
+                    start = 0.0
+                painter.drawLine(
+                    QPointF(focus.x() + dx * start, focus.y() + dy * start),
+                    QPointF(focus.x() + dx * (start + length), focus.y() + dy * (start + length)),
+                )
+        elif effect.preset == "speed":
+            angle = base_angle
+            dx, dy = math.cos(angle), math.sin(angle)
+            nx, ny = -dy, dx
+            corners = (
+                (bounds.x, bounds.y),
+                (bounds.right, bounds.y),
+                (bounds.right, bounds.bottom),
+                (bounds.x, bounds.bottom),
+            )
+            projections = [x * nx + y * ny for x, y in corners]
+            along = [x * dx + y * dy for x, y in corners]
+            low, high = min(projections), max(projections)
+            along_low, along_high = min(along), max(along)
+            focus_projection = focus.x() * nx + focus.y() * ny
+            focus_along = focus.x() * dx + focus.y() * dy
+            normal_low = max(low, focus_projection - effect.speed_area_height_mm / 2.0)
+            normal_high = min(high, focus_projection + effect.speed_area_height_mm / 2.0)
+            speed_low = max(along_low, focus_along - effect.speed_area_width_mm / 2.0)
+            speed_high = min(along_high, focus_along + effect.speed_area_width_mm / 2.0)
+            if normal_high <= normal_low or speed_high <= speed_low:
+                continue
+            count = max(1, int(effect.density))
+            for index in range(count):
+                fraction = (index + 0.5 + rng.uniform(-0.35, 0.35)) / count
+                offset = normal_low + max(0.0, min(1.0, fraction)) * (normal_high - normal_low)
+                segment_length = min(effect.length_mm, speed_high - speed_low)
+                start = rng.uniform(speed_low, speed_high - segment_length)
+                end = start + segment_length
+                painter.drawLine(
+                    QPointF(dx * start + nx * offset, dy * start + ny * offset),
+                    QPointF(dx * end + nx * offset, dy * end + ny * offset),
+                )
+    painter.restore()
+
+
 def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None = None) -> None:
     """Disegna un fumetto con testo auto-adattato."""
     if not baloon.visible:
@@ -952,18 +1144,53 @@ def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None 
     painter.setPen(pen)
     painter.drawPath(path)
 
-    pad = baloon.padding_mm
-    inner = RectMM(baloon.x + pad, baloon.y + pad, max(1.0, baloon.w - 2 * pad), max(1.0, baloon.h - 2 * pad))
-    size = fitted_font_size(
+    pad_x, pad_y = _balloon_text_padding_mm(painter, baloon)
+    inner = RectMM(
+        baloon.x + pad_x,
+        baloon.y + pad_y,
+        baloon.w - 2.0 * pad_x,
+        baloon.h - 2.0 * pad_y,
+    )
+    if inner.w <= 0.0 or inner.h <= 0.0:
+        painter.restore()
+        return
+    if baloon.auto_size:
+        size = max_fitted_font_size(
+            baloon.text,
+            baloon.font_family,
+            inner.w,
+            inner.h,
+            baloon.bold,
+            baloon.italic,
+            baloon.uppercase,
+            line_spacing=1.12,
+        )
+    else:
+        size = fitted_font_size(
+            baloon.text,
+            baloon.font_family,
+            baloon.font_size_pt,
+            inner.w,
+            inner.h,
+            baloon.bold,
+            baloon.italic,
+            line_spacing=1.12,
+            min_size_pt=1.0,
+            uppercase=baloon.uppercase,
+        )
+    if not _text_fits_in_box(
         baloon.text,
         baloon.font_family,
-        baloon.font_size_pt,
+        size,
         inner.w,
         inner.h,
         baloon.bold,
         baloon.italic,
-        min_size_pt=max(4.0, baloon.font_size_pt * 0.35),
-    )
+        baloon.uppercase,
+        line_spacing=1.12,
+    ):
+        painter.restore()
+        return
     font = make_font(baloon.font_family, size, baloon.bold, baloon.italic, baloon.uppercase)
     draw_text_block(
         painter,

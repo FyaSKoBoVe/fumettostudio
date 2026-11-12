@@ -74,6 +74,7 @@ RESETTABLE_ATTRS = (
     "font_size_pt",
     "auto_size",
     "text_color",
+    "kinetic_lines",
 )
 
 
