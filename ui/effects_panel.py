@@ -7,30 +7,58 @@ parametri avanzati raggruppati e preset rapidi ("Comic classico", "Inchiostro",
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from core.effect_presets import EffectPresetLibrary
 from effects.engine import list_effects
 from models.document import EffectParams, Panel
 from ui.widgets import SliderRow, section_label, separator
 
 PRESETS: dict[str, dict[str, object]] = {
     "Comic classico": {"effect_id": "cartoon", "colors": 8, "mono": "color", "intensity": 0.75, "edge_px": 2.5},
+    "Cartoon adattivo": {
+        "effect_id": "cartoon_adaptive",
+        "colors": 8,
+        "mono": "color",
+        "intensity": 0.7,
+        "edge_px": 2.0,
+        "threshold": 0.45,
+    },
+    "Colori piatti": {"effect_id": "flat_comic", "colors": 6, "mono": "color", "intensity": 0.65, "edge_px": 2.0},
     "Inchiostro": {"effect_id": "ink", "mono": "bw", "intensity": 0.8, "edge_px": 2.0, "threshold": 0.5},
     "Manga B/N": {"effect_id": "screentone", "mono": "bw", "hatch_px": 0.6, "halftone_angle": 45.0},
     "Sin City": {"effect_id": "noir", "mono": "bw", "threshold": 0.5, "edge_px": 2.0},
     "Acquerello": {"effect_id": "watercolor", "colors": 12, "mono": "color", "blur_px": 2.5},
     "Schizzo a matita": {"effect_id": "pencil", "mono": "bw", "intensity": 0.8},
+    "Matita colorata": {"effect_id": "color_pencil", "mono": "color", "intensity": 0.7, "saturation": 10},
+    "Retino CMYK": {
+        "effect_id": "color_halftone",
+        "mono": "color",
+        "halftone_lpi": 55,
+        "halftone_angle": 15,
+    },
+    "Mezzatinta": {"effect_id": "mezzotint", "mono": "bw", "colors": 5, "halftone_lpi": 65},
+    "Stampa vintage": {
+        "effect_id": "vintage_print",
+        "mono": "color",
+        "colors": 10,
+        "halftone_lpi": 50,
+        "halftone_angle": 45,
+    },
     "Matita": {"effect_id": "pencil", "mono": "bw", "intensity": 0.8},
     "Olio": {"effect_id": "oil", "mono": "color", "colors": 14, "blur_px": 3.0},
-    "Hand Sketch": {"effect_id": "pencil", "mono": "bw", "intensity": 0.6},
     "Ink Brush": {"effect_id": "ink", "mono": "bw", "intensity": 0.7, "edge_px": 1.5},
     "Cross‑Hatch": {"effect_id": "hatching", "mono": "bw", "hatch_px": 0.5, "intensity": 0.5},
 }
@@ -45,6 +73,16 @@ class EffectsPanel(QWidget):
         self.controller = controller
         self.panel: Panel | None = None
         self._building = False
+        self.custom_presets: QComboBox | None = None
+        try:
+            self.preset_library: EffectPresetLibrary | None = EffectPresetLibrary()
+        except (OSError, ValueError) as exc:
+            self.preset_library = None
+            QMessageBox.warning(
+                self,
+                "Configurazioni effetti",
+                f"Impossibile leggere le configurazioni personalizzate:\n{exc}",
+            )
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(4)
@@ -57,10 +95,14 @@ class EffectsPanel(QWidget):
         self.hint = QLabel("Seleziona una vignetta con una foto per applicare un effetto.")
         self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
-        self.body = QVBoxLayout()
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.body_widget = QWidget()
+        self.body = QVBoxLayout(self.body_widget)
         self.body.setSpacing(4)
-        lay.addLayout(self.body)
-        lay.addStretch(1)
+        self.scroll_area.setWidget(self.body_widget)
+        lay.addWidget(self.scroll_area, 1)
         self._rows: list[SliderRow] = []
         self._build_empty()
         controller.selection_changed.connect(self.show_element)
@@ -158,11 +200,52 @@ class EffectsPanel(QWidget):
         presets3 = QWidget()
         pl3 = QHBoxLayout(presets3)
         pl3.setContentsMargins(0, 0, 0, 0)
-        for name in ("Hand Sketch", "Ink Brush", "Cross‑Hatch"):
+        for name in ("Ink Brush", "Cross‑Hatch"):
             b = QPushButton(name)
             b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
             pl3.addWidget(b)
         self.body.addWidget(presets3)
+        presets4 = QWidget()
+        pl4 = QHBoxLayout(presets4)
+        pl4.setContentsMargins(0, 0, 0, 0)
+        for name in ("Cartoon adattivo", "Colori piatti", "Retino CMYK"):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
+            pl4.addWidget(b)
+        self.body.addWidget(presets4)
+        presets5 = QWidget()
+        pl5 = QHBoxLayout(presets5)
+        pl5.setContentsMargins(0, 0, 0, 0)
+        for name in ("Matita colorata", "Mezzatinta", "Stampa vintage"):
+            b = QPushButton(name)
+            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
+            pl5.addWidget(b)
+        self.body.addWidget(presets5)
+
+        self.body.addWidget(section_label("Le mie configurazioni"))
+        custom_row = QWidget()
+        custom_layout = QHBoxLayout(custom_row)
+        custom_layout.setContentsMargins(0, 0, 0, 0)
+        self.custom_presets = QComboBox()
+        if self.preset_library is not None:
+            self.custom_presets.addItems(self.preset_library.names())
+        custom_layout.addWidget(self.custom_presets, 1)
+        apply_custom = QPushButton("Applica")
+        apply_custom.clicked.connect(self._apply_custom_preset)
+        custom_layout.addWidget(apply_custom)
+        delete_custom = QPushButton("Elimina")
+        delete_custom.clicked.connect(self._delete_custom_preset)
+        custom_layout.addWidget(delete_custom)
+        self.body.addWidget(custom_row)
+        save_custom = QPushButton("Salva configurazione corrente…")
+        save_custom.clicked.connect(self._save_custom_preset)
+        self.body.addWidget(save_custom)
+        if self.preset_library is None:
+            self.custom_presets.setEnabled(False)
+            apply_custom.setEnabled(False)
+            delete_custom.setEnabled(False)
+            save_custom.setEnabled(False)
+
         # --- parametri principali
         self.body.addWidget(separator())
         self._slider("Intensità", "intensity", 0.0, 1.0, 0.02, 2, effect)
@@ -227,6 +310,79 @@ class EffectsPanel(QWidget):
             return
         self.controller.update_effect(self.panel, **preset)
         self.show_element(self.panel)
+
+    def _save_custom_preset(self) -> None:
+        if self.panel is None or self.panel.photo is None or self.preset_library is None:
+            return
+        name, accepted = QInputDialog.getText(self, "Salva configurazione effetto", "Nome:")
+        if not accepted:
+            return
+        clean_name = name.strip()
+        if not clean_name:
+            QMessageBox.warning(self, "Nome mancante", "Inserisci un nome per la configurazione.")
+            return
+        existing = self.preset_library.get(clean_name) is not None
+        overwrite = False
+        if existing:
+            answer = QMessageBox.question(
+                self,
+                "Sostituisci configurazione",
+                f"Esiste già «{clean_name}». Vuoi aggiornarla con i parametri correnti?",
+            )
+            if answer != QMessageBox.Yes:
+                return
+            overwrite = True
+        try:
+            self.preset_library.save(clean_name, self.panel.photo.effect.to_dict(), overwrite=overwrite)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Salvataggio non riuscito", str(exc))
+            return
+        self._refresh_custom_presets(clean_name)
+
+    def _apply_custom_preset(self) -> None:
+        if self.panel is None or self.preset_library is None or self.custom_presets is None:
+            return
+        name = self.custom_presets.currentText()
+        params = self.preset_library.get(name)
+        if params is None:
+            QMessageBox.information(self, "Configurazione effetti", "Seleziona una configurazione da applicare.")
+            return
+        effect_id = params.get("effect_id")
+        if not any(effect.id == effect_id for effect in list_effects()):
+            QMessageBox.warning(
+                self,
+                "Effetto non disponibile",
+                f"L'effetto salvato in «{name}» non è disponibile in questa versione.",
+            )
+            return
+        self.controller.update_effect(self.panel, **params)
+        self.show_element(self.panel)
+
+    def _delete_custom_preset(self) -> None:
+        if self.preset_library is None or self.custom_presets is None:
+            return
+        name = self.custom_presets.currentText()
+        if not name:
+            return
+        answer = QMessageBox.question(self, "Elimina configurazione", f"Eliminare «{name}»?")
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            self.preset_library.remove(name)
+        except (OSError, KeyError) as exc:
+            QMessageBox.warning(self, "Eliminazione non riuscita", str(exc))
+            return
+        self._refresh_custom_presets()
+
+    def _refresh_custom_presets(self, selected: str = "") -> None:
+        if self.custom_presets is None or self.preset_library is None:
+            return
+        self.custom_presets.blockSignals(True)
+        self.custom_presets.clear()
+        self.custom_presets.addItems(self.preset_library.names())
+        if selected:
+            self.custom_presets.setCurrentText(selected)
+        self.custom_presets.blockSignals(False)
 
     def _reset(self) -> None:
         if self.panel is None:

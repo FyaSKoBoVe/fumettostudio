@@ -303,11 +303,57 @@ def effect_cartoon(img: RGB, p: EffectParams, scale: float) -> RGB:
     return _apply_mono(_adjust(out, p.brightness, p.contrast, p.saturation), p.mono)
 
 
+def effect_adaptive_cartoon(img: RGB, p: EffectParams, scale: float) -> RGB:
+    """Colori da fumetto con contorni ricavati dalla luminosità locale."""
+    adjusted = _adjust(img, p.brightness, p.contrast, p.saturation)
+    diameter = _odd(min(25, max(5, p.intensity * 18)))
+    flat = _quantize(cv2.bilateralFilter(adjusted, diameter, 75, 75), max(3, int(p.colors)))
+    gray = _gray(adjusted)
+    if min(gray.shape) < 3:
+        lines = _edge_lines(gray, max(1.0, _scale_px(p.edge_px, scale)))
+    else:
+        block = min(_odd(_scale_px(15, scale), 3), min(gray.shape) if min(gray.shape) % 2 else min(gray.shape) - 1)
+        local_threshold = -4 + 12 * float(np.clip(p.threshold, 0.0, 1.0))
+        edges = cv2.adaptiveThreshold(
+            gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, block, local_threshold
+        )
+        thickness = _odd(max(1.0, _scale_px(p.edge_px, scale)))
+        if thickness > 1:
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (thickness, thickness))
+            edges = cv2.dilate(edges, kernel)
+        lines = 255 - edges
+    return _apply_mono(_fill(flat, lines), p.mono)
+
+
+def effect_flat_comic(img: RGB, p: EffectParams, scale: float) -> RGB:
+    """Campiture nette con spessore dei contorni regolabile."""
+    adjusted = _adjust(img, p.brightness, p.contrast, p.saturation)
+    smooth = cv2.bilateralFilter(adjusted, _odd(min(25, max(5, p.intensity * 18))), 80, 80)
+    flat = _quantize(smooth, max(2, int(p.colors)))
+    gray = _gray(adjusted)
+    low = max(10, int(25 + 65 * float(np.clip(p.threshold, 0.0, 1.0))))
+    edges = cv2.Canny(gray, low, min(255, low * 3))
+    thickness = _odd(max(1.0, _scale_px(p.edge_px, scale)))
+    if thickness > 1:
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (thickness, thickness))
+        edges = cv2.dilate(edges, kernel)
+    return _apply_mono(_fill(flat, 255 - edges), p.mono)
+
+
 # --- 2. Matita --------------------------------------------------------------
 def effect_pencil(img: RGB, p: EffectParams, scale: float) -> RGB:
     gray = _gray(_adjust(img, p.brightness, p.contrast, 0))
     out = _apply_mono(_sketch(gray, p.intensity), "bw" if p.mono != "sepia" else "sepia")
     return out
+
+
+def effect_color_pencil(img: RGB, p: EffectParams, scale: float) -> RGB:
+    """Mantiene i colori della foto e li attenua secondo la trama della matita."""
+    adjusted = _adjust(img, p.brightness, p.contrast, p.saturation + 15)
+    sketch = _gray(_sketch(_gray(adjusted), p.intensity)).astype(np.float32) / 255.0
+    shading = (0.45 + 0.55 * sketch)[..., None]
+    out = np.clip(adjusted.astype(np.float32) * shading, 0, 255).astype(np.uint8)
+    return _apply_mono(out, p.mono)
 
 
 # --- 3. Inchiostro ----------------------------------------------------------
@@ -369,6 +415,52 @@ def effect_halftone(img: RGB, p: EffectParams, scale: float) -> RGB:
     return _apply_mono(out, p.mono)
 
 
+def effect_color_halftone(img: RGB, p: EffectParams, scale: float) -> RGB:
+    """Retino a separazioni CMYK con angoli distinti, adatto alla stampa."""
+    adjusted = _adjust(img, p.brightness, p.contrast, p.saturation)
+    period = max(2.0, p.halftone_lpi * MM_PER_INCH / max(1.0, p.ref_dpi) * scale)
+    red, green, blue = cv2.split(adjusted)
+    separations = (
+        (255 - red, p.halftone_angle + 15.0, (0, 255, 255)),
+        (255 - green, p.halftone_angle + 75.0, (255, 0, 255)),
+        (255 - blue, p.halftone_angle, (255, 255, 0)),
+        (255 - cv2.max(cv2.max(red, green), blue), p.halftone_angle + 45.0, (0, 0, 0)),
+    )
+    out = np.full(adjusted.shape, 255, dtype=np.float32)
+    for ink_amount, angle, ink_color in separations:
+        dots = _halftone(ink_amount, period, angle)
+        coverage = 1.0 - dots.astype(np.float32) / 255.0
+        for channel, ink_level in enumerate(ink_color):
+            out[..., channel] *= 1.0 - coverage * (1.0 - ink_level / 255.0)
+    return _apply_mono(np.clip(out, 0, 255).astype(np.uint8), p.mono)
+
+
+def effect_mezzotint(img: RGB, p: EffectParams, scale: float) -> RGB:
+    """Mezzatinta monocromatica con toni graduati e retino fine."""
+    gray = _gray(_adjust(img, p.brightness, p.contrast, 0))
+    levels = max(2, min(8, int(p.colors)))
+    step = 255 / (levels - 1)
+    toned = np.clip(np.round(gray.astype(np.float32) / step) * step, 0, 255).astype(np.uint8)
+    period = max(2.0, p.halftone_lpi * MM_PER_INCH / max(1.0, p.ref_dpi) * scale * 0.7)
+    dots = _halftone(toned, period, p.halftone_angle)
+    out = _to_rgb(dots)
+    return _apply_mono(out, "sepia" if p.mono == "sepia" else "bw")
+
+
+def effect_vintage_print(img: RGB, p: EffectParams, scale: float) -> RGB:
+    """Stampa vintage seppiata con palette limitata e trama a puntini."""
+    adjusted = _adjust(img, p.brightness, p.contrast, p.saturation)
+    flat = _quantize(adjusted, max(2, int(p.colors)))
+    sepia = _apply_mono(flat, "sepia")
+    gray = _gray(sepia)
+    period = max(2.0, p.halftone_lpi * MM_PER_INCH / max(1.0, p.ref_dpi) * scale)
+    dots = _halftone(gray, period, p.halftone_angle)
+    printed = np.minimum(sepia, dots[..., None]).astype(np.float32)
+    paper_tint = np.array([34.0, 25.0, 11.0], dtype=np.float32)
+    out = np.clip(printed * 0.88 + paper_tint, 0, 255).astype(np.uint8)
+    return _apply_mono(out, p.mono)
+
+
 # --- 7. Retino manga --------------------------------------------------------
 def effect_screentone(img: RGB, p: EffectParams, scale: float) -> RGB:
     gray = _gray(_adjust(img, p.brightness, p.contrast, 0))
@@ -420,7 +512,28 @@ register_effect(
     EffectDef("none", "Nessuno (foto originale)", _none, "Solo ritocchi di luminosità, contrasto e saturazione.")
 )
 register_effect(EffectDef("cartoon", "Cartoon", effect_cartoon, "Bilaterale + quantizzazione colori + contorni neri."))
+register_effect(
+    EffectDef(
+        "cartoon_adaptive",
+        "Cartoon (contorni adattivi)",
+        effect_adaptive_cartoon,
+        "Campiture da fumetto con contorni a soglia locale, efficaci con luce irregolare.",
+    )
+)
+register_effect(
+    EffectDef(
+        "flat_comic",
+        "Colori piatti / contorno",
+        effect_flat_comic,
+        "Palette compatta e contorni Canny regolabili per un risultato da tavola a fumetti.",
+    )
+)
 register_effect(EffectDef("pencil", "Schizzo a matita", effect_pencil, "Dodge blend: restituisce un disegno a matita."))
+register_effect(
+    EffectDef(
+        "color_pencil", "Matita colorata", effect_color_pencil, "Conserva i colori e aggiunge ombreggiatura da disegno."
+    )
+)
 register_effect(EffectDef("ink", "Inchiostro / Pen & Ink", effect_ink, "Soglia adattiva e contorni marcati."))
 register_effect(
     EffectDef("watercolor", "Acquerello", effect_watercolor, "Mediana, colori piatti e bordi che sanguinano.")
@@ -428,6 +541,30 @@ register_effect(
 register_effect(EffectDef("oil", "Pittura a olio", effect_oil, "Pennellate a chiazze di colore mediano."))
 register_effect(
     EffectDef("halftone", "Pop Art / Retino", effect_halftone, "Retino a puntini con angolo e LPI configurabili.")
+)
+register_effect(
+    EffectDef(
+        "color_halftone",
+        "Retino colorato CMYK",
+        effect_color_halftone,
+        "Separazioni a quattro colori con retini angolati per un effetto di stampa.",
+    )
+)
+register_effect(
+    EffectDef(
+        "mezzotint",
+        "Mezzatinta",
+        effect_mezzotint,
+        "Toni monocromatici graduati convertiti in una trama fine da stampa.",
+    )
+)
+register_effect(
+    EffectDef(
+        "vintage_print",
+        "Stampa vintage",
+        effect_vintage_print,
+        "Palette seppiata, carta calda e trama a puntini.",
+    )
 )
 register_effect(EffectDef("screentone", "Retino manga", effect_screentone, "Tratteggio + grigi a 4 livelli."))
 register_effect(EffectDef("posterize", "Cel-shading / Posterize", effect_posterize, "Colori a strati con contorni."))

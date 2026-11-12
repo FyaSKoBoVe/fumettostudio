@@ -71,6 +71,7 @@ class EditorController(QObject):
         self._crop_group_state: tuple[list, dict] | None = None
         self._crop_before_bounds: tuple[float, float, float, float] | None = None
         self._pan_before: dict | None = None
+        self.last_photo_dir = os.path.expanduser("~")
         # debounce per l'anteprima della foto (evita una richiesta per ogni pixel)
         from PySide6.QtCore import QTimer
 
@@ -202,6 +203,7 @@ class EditorController(QObject):
                     if isinstance(item, PanelItem):
                         item.set_crop_mode(False)
         self.scene._group_selection_item.sync_bounds()
+        self.scene.update()
         self.selection_changed.emit(element)
 
     def select(self, element) -> None:
@@ -1359,6 +1361,7 @@ class EditorController(QObject):
                 QMessageBox.warning(None, "Immagine di sfondo non valida", str(exc))
                 return
             image_path = os.path.abspath(path)
+            self.last_photo_dir = os.path.dirname(image_path)
         else:
             image_path = ""
         old = self.page.settings.to_dict()
@@ -1435,6 +1438,7 @@ class EditorController(QObject):
             return
         old = _pack_panel(panel)
         photo = PhotoState(path=os.path.abspath(path), src_w=w, src_h=h)
+        self.last_photo_dir = os.path.dirname(photo.path)
         photo.effect.ref_dpi = pp.PREVIEW_DPI
         panel.photo = photo
         new = _pack_panel(panel)
@@ -1670,9 +1674,13 @@ class EditorController(QObject):
     def choose_photo_for(self, panel: Panel) -> None:
         """Dialogo di scelta file per la vignetta."""
         path, _ = QFileDialog.getOpenFileName(
-            None, "Scegli una foto", "", "Immagini (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"
+            None,
+            "Scegli una foto",
+            self.last_photo_dir,
+            "Immagini (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)",
         )
         if path:
+            self.last_photo_dir = os.path.dirname(os.path.abspath(path))
             self.set_panel_photo(panel, path)
 
     # ------------------------------------------------------------ menu

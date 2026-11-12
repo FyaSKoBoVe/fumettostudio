@@ -79,6 +79,8 @@ class TestPropertiesScroll(unittest.TestCase):
                 self.updates.append((panel, immediate))
 
         panel = Panel(photo=PhotoState(path="foto-test.jpg"))
+        panel.photo.src_w = 1600
+        panel.photo.src_h = 1200
         self.controller.page.panels.append(panel)
         self.controller.selection = panel
         preview = Preview()

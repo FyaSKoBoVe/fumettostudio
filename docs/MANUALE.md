@@ -121,10 +121,17 @@ e margini.
 Seleziona una vignetta con foto e apri la scheda **Effetti** (a destra) o
 **Ctrl+Shift+F**.
 
-* **Effetto**: nessuno, Cartoon, Schizzo a matita, Inchiostro, Acquerello,
-  Pittura a olio, Pop art/Retino, Retino manga, Cel-shading, Cross-hatching, Noir.
+* **Effetto**: nessuno, Cartoon e Cartoon adattivo, Colori piatti, Schizzo a
+  matita e Matita colorata, Inchiostro, Acquerello, Pittura a olio,
+  Pop art/Retino, Retino colorato CMYK, Retino manga, Mezzatinta,
+  Stampa vintage, Cel-shading, Cross-hatching e Noir.
 * **Modalità colore**: a colori, bianco e nero, seppia.
-* **Preset**: Comic classico, Inchiostro, Sin City, Manga B/N, Acquerello, Pop art.
+* **Preset**: oltre ai look classici, Cartoon adattivo, Colori piatti,
+  Retino CMYK, Matita colorata, Mezzatinta e Stampa vintage.
+* **Le mie configurazioni**: salva i parametri correnti con un nome, poi
+  selezionali e premi **Applica** per riutilizzarli su altre immagini.
+  Le configurazioni sono globali per l'utente e disponibili anche negli altri
+  progetti; possono essere aggiornate salvando di nuovo lo stesso nome o eliminate.
 * **Parametri**: intensità, spessore bordi, numero colori, soglia, contrasto,
   luminosità, saturazione, retino (LPI e angolo), passo tratteggio, raggio sfocature.
 

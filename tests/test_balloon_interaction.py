@@ -68,6 +68,20 @@ class TestBalloonInteraction(unittest.TestCase):
         self.c.select(self.balloon)
         self.item = self.c.scene.item_for(self.balloon)
 
+    def test_titolo_e_testo_libero_aggiornano_il_modello_durante_il_drag(self) -> None:
+        from models.document import TextBox, TitleStyle
+        from ui.items import TextBoxItem, TitleItem
+
+        title = TitleStyle(x=20, y=30, w=70, h=24, text="Titolo")
+        title_item = TitleItem(title)
+        title_item.setPos(35, 48)
+        self.assertEqual((title.x, title.y), (35, 48))
+
+        box = TextBox(x=40, y=50, w=70, h=30, text="Testo")
+        text_item = TextBoxItem(box)
+        text_item.setPos(58, 72)
+        self.assertEqual((box.x, box.y), (58, 72))
+
     def test_cursore_a_mano_compare_solo_sulle_maniglie(self) -> None:
         self.balloon.w = 400
         self.balloon.h = 300

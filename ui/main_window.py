@@ -5,7 +5,7 @@ Layout
 * sinistra: *Strumenti* (selezione/vignette/fumetti/testo + template + evidenzia)
   e sotto *Pagine / Livelli*
 * centro: canvas in millimetri
-* destra: *Proprietà* dell'elemento selezionato (o della pagina)
+* destra: schede *Proprietà* ed *Effetti*, selezionabili in alto
 * alto: barra dei menu e barra strumenti (file, undo/redo, pagine, zoom, export)
 
 Tema chiaro/scuro commutabile (``Visualizza → Tema``), scorciatoie in italiano.
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QStatusBar,
+    QTabWidget,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -372,23 +373,21 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.LeftDockWidgetArea, dock_pages)
         self.pages_panel.refresh()
 
-        # a destra: proprietà e, sotto, gli effetti (tab)
+        # A destra: un unico pannello con schede sempre visibili in alto.
         self.properties = PropertiesPanel(self.controller)
-        dock_props = QDockWidget("Proprietà", self)
-        dock_props.setObjectName("dock_props")
-        dock_props.setWidget(self.properties)
-        dock_props.setMinimumWidth(300)
-        self.addDockWidget(Qt.RightDockWidgetArea, dock_props)
-
         from ui.effects_panel import EffectsPanel
 
         self.effects = EffectsPanel(self.controller)
-        dock_effects = QDockWidget("Effetti", self)
-        dock_effects.setObjectName("dock_effects")
-        dock_effects.setWidget(self.effects)
-        self.addDockWidget(Qt.RightDockWidgetArea, dock_effects)
-        self.tabifyDockWidget(dock_props, dock_effects)
-        dock_props.raise_()
+        self.right_panel_tabs = QTabWidget()
+        self.right_panel_tabs.setObjectName("right_panel_tabs")
+        self.right_panel_tabs.addTab(self.properties, "Proprietà")
+        self.right_panel_tabs.addTab(self.effects, "Effetti")
+        self.right_panel_dock = QDockWidget("Pannello", self)
+        self.right_panel_dock.setObjectName("dock_inspector")
+        self.right_panel_dock.setWidget(self.right_panel_tabs)
+        self.right_panel_dock.setMinimumWidth(360)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.right_panel_dock)
+        self.resizeDocks([self.right_panel_dock], [360], Qt.Horizontal)
 
     # ------------------------------------------------------------------ azioni
     def _act(self, text: str, slot, shortcut=None, icon: str | None = None, checkable=False, tip: str = "") -> QAction:
@@ -800,7 +799,7 @@ class MainWindow(QMainWindow):
             self._act("Mostra guide personalizzate", lambda v: self.toggle_guide("show_guides", v), "Ctrl+Shift+U")
         )
         m = mb.addMenu("&Effetti")
-        m.addAction(self._act("Pannello effetti", lambda: self.effects_dock().raise_(), "Ctrl+Shift+F"))
+        m.addAction(self._act("Pannello effetti", self.show_effects_panel, "Ctrl+Shift+F"))
         m.addSeparator()
         from ui.effects_panel import PRESETS
 
@@ -893,8 +892,13 @@ class MainWindow(QMainWindow):
         self.tools_panel.reload_templates()
 
     def effects_dock(self) -> QDockWidget:
-        """Dock del pannello Effetti (per portarlo in primo piano)."""
-        return self.findChild(QDockWidget, "dock_effects")
+        """Dock condiviso dalle schede Proprietà ed Effetti."""
+        return self.right_panel_dock
+
+    def show_effects_panel(self) -> None:
+        """Mostra la scheda Effetti nel pannello destro."""
+        self.right_panel_tabs.setCurrentWidget(self.effects)
+        self.right_panel_dock.raise_()
 
     def _apply_preset(self, name: str) -> None:
         """Applica un preset d'effetto alla vignetta selezionata."""
@@ -905,7 +909,7 @@ class MainWindow(QMainWindow):
             self._status("Seleziona una vignetta con una foto per applicare un preset.")
             return
         self.controller.update_effect(el, **PRESETS[name])
-        self.effects_dock().raise_()
+        self.show_effects_panel()
         self.effects.show_element(el)
         self._status(f"Preset applicato: {name}")
 
@@ -970,10 +974,6 @@ class MainWindow(QMainWindow):
 
     def _on_selection(self, element) -> None:
         self.properties.show_element(element)
-        if isinstance(element, Panel) and element.photo is not None:
-            dock_props = self.findChild(QDockWidget, "dock_props")
-            if dock_props is not None:
-                dock_props.raise_()
         self._update_actions()
         self._update_font_toolbar()
         if element is not None:

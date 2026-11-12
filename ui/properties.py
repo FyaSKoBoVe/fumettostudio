@@ -40,6 +40,7 @@ from models.document import (
     TextBox,
     TitleStyle,
 )
+from ui.photo_pipeline import photo_offset_limits
 from ui.widgets import ColorButton, FontPreviewCombo, NumericSpinBox, SliderRow
 
 
@@ -51,6 +52,7 @@ class PropertiesPanel(QScrollArea):
         self.controller = controller
         self._element = None
         self._panel = None
+        self._photo_offset_rows: dict[str, SliderRow] = {}
         self._building = False
         self._show_generation = 0
         self.setWidgetResizable(True)
@@ -100,6 +102,7 @@ class PropertiesPanel(QScrollArea):
         self._show_generation += 1
         generation = self._show_generation
         self._element = element
+        self._photo_offset_rows = {}
         self._building = True
         self._clear()
         try:
@@ -383,7 +386,7 @@ class PropertiesPanel(QScrollArea):
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Scegli immagine di sfondo",
-            current_path,
+            self.controller.last_photo_dir or current_path,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
         )
         if path:
@@ -421,6 +424,8 @@ class PropertiesPanel(QScrollArea):
         for attr, label in (("x", "X"), ("y", "Y"), ("w", "Larghezza"), ("h", "Altezza")):
             row = SliderRow(label, -50, 500, float(getattr(panel, attr)), 0.5, 1, " mm")
             row.value_changed.connect(lambda v, a=attr: self._change(panel, a, v, "Sposta/ridimensiona", merge=True))
+            if attr in ("w", "h"):
+                row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
             lay.addWidget(row)
         if panel.shape == "polygon":
             info = QLabel(f"Vignetta poligonale: {len(panel.polygon)} vertici (modalità R per spostarli)")
@@ -481,11 +486,23 @@ class PropertiesPanel(QScrollArea):
             b.clicked.connect(lambda: self.controller.choose_photo_for(panel))
             lay.addWidget(b)
         else:
-            self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
-            self._slider(lay, "Zoom", panel.photo, "zoom", 0.2, 4.0, 0.05, 2, "×", "Zoom foto")
-            self._slider(lay, "Offset X", panel.photo, "offset_x_mm", -1000, 1000, 0.5, 1, " mm", "Sposta foto")
-            self._slider(lay, "Offset Y", panel.photo, "offset_y_mm", -1000, 1000, 0.5, 1, " mm", "Sposta foto")
-            self._slider(lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto")
+            fit_combo = self._combo(lay, "Adatta", FIT_MODES, panel.photo, "fit", "Adatta foto")
+            fit_combo.currentIndexChanged.connect(lambda _i: self._update_photo_offset_ranges(panel))
+            zoom_row = self._slider(lay, "Zoom", panel.photo, "zoom", 0.1, 20.0, 0.05, 2, "×", "Zoom foto")
+            zoom_row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
+            x_limit, y_limit = photo_offset_limits(panel)
+            x_limit = max(x_limit, abs(panel.photo.offset_x_mm))
+            y_limit = max(y_limit, abs(panel.photo.offset_y_mm))
+            self._photo_offset_rows["offset_x_mm"] = self._slider(
+                lay, "Offset X", panel.photo, "offset_x_mm", -x_limit, x_limit, 0.5, 1, " mm", "Sposta foto"
+            )
+            self._photo_offset_rows["offset_y_mm"] = self._slider(
+                lay, "Offset Y", panel.photo, "offset_y_mm", -y_limit, y_limit, 0.5, 1, " mm", "Sposta foto"
+            )
+            rotation_row = self._slider(
+                lay, "Rotazione", panel.photo, "rotation_deg", -180, 180, 1, 0, "°", "Ruota foto"
+            )
+            rotation_row.value_changed.connect(lambda _v: self._update_photo_offset_ranges(panel))
             self._check(lay, "Specchia", panel.photo, "flip_h", "Specchia foto")
             b = QPushButton("✂  Ritaglia / ridimensiona")
             b.setToolTip("Maniglie sui bordi della vignetta e trascinamento della foto (Invio per uscire)")
@@ -498,6 +515,15 @@ class PropertiesPanel(QScrollArea):
             b.clicked.connect(lambda: self.controller.remove_photo(panel))
             lay.addWidget(b)
             self._build_effect(panel)
+
+    def _update_photo_offset_ranges(self, panel: Panel) -> None:
+        if panel is not self._panel or panel.photo is None or not self._photo_offset_rows:
+            return
+        x_limit, y_limit = photo_offset_limits(panel)
+        x_limit = max(x_limit, abs(panel.photo.offset_x_mm))
+        y_limit = max(y_limit, abs(panel.photo.offset_y_mm))
+        self._photo_offset_rows["offset_x_mm"].set_range(-x_limit, x_limit)
+        self._photo_offset_rows["offset_y_mm"].set_range(-y_limit, y_limit)
 
     def _panel_number(self, panel: Panel) -> int:
         try:

@@ -204,6 +204,10 @@ class SliderRow(QWidget):
         for w in (self.slider, self.spin):
             w.blockSignals(False)
 
+    def set_range(self, minimum: float, maximum: float) -> None:
+        self.spin.setRange(minimum, maximum)
+        self.slider.setRange(round(minimum * self._scale), round(maximum * self._scale))
+
     def _on_slider(self, raw: int) -> None:
         v = raw / self._scale
         self.spin.blockSignals(True)

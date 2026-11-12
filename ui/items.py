@@ -1402,6 +1402,9 @@ class TextBoxItem(QGraphicsObject):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
             return self.scene().snap_item_position(self, value)
         result = super().itemChange(change, value)
+        if change == QGraphicsItem.ItemPositionHasChanged:
+            self.box.x, self.box.y = self.pos().x(), self.pos().y()
+            self.update()
         _sync_selection_overlay(self, change)
         return result
 
@@ -1507,5 +1510,8 @@ class TitleItem(QGraphicsObject):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
             return self.scene().snap_item_position(self, value)
         result = super().itemChange(change, value)
+        if change == QGraphicsItem.ItemPositionHasChanged:
+            self.title.x, self.title.y = self.pos().x(), self.pos().y()
+            self.update()
         _sync_selection_overlay(self, change)
         return result

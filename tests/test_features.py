@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 
 from core.templates import TemplateLibrary, apply_template_to_page, template_from_page
+from core.effect_presets import EffectPresetLibrary
 from models.document import ComicDocument, Page, Panel, PhotoState
 
 
@@ -67,6 +68,206 @@ def _cursor_is_blue_hand(cursor) -> bool:
         for x in range(image.width())
         for y in range(image.height())
     )
+
+
+class TestEffectPresetLibrary(unittest.TestCase):
+    """Configurazioni effetti utente persistenti e riutilizzabili."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_save_reload_overwrite_and_remove(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "effect_presets.json"
+            library = EffectPresetLibrary(path)
+            params = {
+                "effect_id": "cartoon",
+                "intensity": 0.63,
+                "colors": 7,
+                "render_dpi": 300.0,
+            }
+            library.save("Mio fumetto", params)
+            self.assertEqual(library.names(), ["Mio fumetto"])
+
+            restored = EffectPresetLibrary(path)
+            saved = restored.get("mio FUMETTO")
+            self.assertIsNotNone(saved)
+            self.assertEqual(saved["effect_id"], "cartoon")
+            self.assertEqual(saved["intensity"], 0.63)
+            self.assertEqual(saved["colors"], 7)
+            self.assertEqual(saved["render_dpi"], 0.0)
+            with self.assertRaises(ValueError):
+                restored.save("MIO FUMETTO", params)
+
+            restored.save("MIO FUMETTO", {"effect_id": "ink", "mono": "bw"}, overwrite=True)
+            self.assertEqual(restored.get("Mio fumetto")["effect_id"], "ink")
+            restored.remove("mio fumetto")
+            self.assertEqual(EffectPresetLibrary(path).names(), [])
+
+    def test_rejects_invalid_effect_parameters(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            library = EffectPresetLibrary(Path(temp_dir) / "effect_presets.json")
+            with self.assertRaises(ValueError):
+                library.save("Parametri errati", {"mono": "colore inventato"})
+
+    def test_pannello_mostra_azioni_configurazioni_personalizzate(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QPushButton, QScrollArea
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        panel = Panel(photo=PhotoState(path="immagine-di-test.png"))
+        window.effects.show_element(panel)
+        window.resize(900, 600)
+        window.show()
+        self.app.processEvents()
+
+        self.assertIsNotNone(window.effects.custom_presets)
+        button_labels = {button.text() for button in window.effects.findChildren(QPushButton)}
+        self.assertIn("Salva configurazione corrente…", button_labels)
+        self.assertIn("Applica", button_labels)
+        self.assertIn("Elimina", button_labels)
+        scroll = window.effects.findChild(QScrollArea)
+        self.assertIsNotNone(scroll)
+        self.assertTrue(scroll.widgetResizable())
+        self.assertEqual(scroll.horizontalScrollBarPolicy(), Qt.ScrollBarAlwaysOff)
+        self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+
+    def test_pannelli_proprieta_ed_effetti_restano_selezionabili_in_tab(self) -> None:
+        from unittest.mock import patch
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QDockWidget, QTabWidget
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        dock = window.findChild(QDockWidget, "dock_inspector")
+        tabs = window.findChild(QTabWidget, "right_panel_tabs")
+        self.assertIsNotNone(dock)
+        self.assertIsNotNone(tabs)
+        self.assertEqual(window.dockWidgetArea(dock), Qt.RightDockWidgetArea)
+        self.assertGreaterEqual(dock.minimumWidth(), 360)
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Proprietà", "Effetti"])
+        self.assertIs(tabs.currentWidget(), window.properties)
+
+        panel = Panel(photo=PhotoState(path="immagine-di-test.png"))
+        with patch.object(dock, "raise_") as raise_dock:
+            window._on_selection(panel)
+        raise_dock.assert_not_called()
+        self.assertIs(tabs.currentWidget(), window.properties)
+
+        window.show_effects_panel()
+        self.assertIs(tabs.currentWidget(), window.effects)
+
+
+class TestPhotoDialogDirectory(unittest.TestCase):
+    """La scelta della foto parte dalla Home e poi ricorda l'ultima cartella."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_photo_dialog_starts_home_then_uses_last_selected_folder(self) -> None:
+        from unittest.mock import patch
+        from ui.controller import EditorController
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        home = Path.home()
+        selected_dir = Path(tempfile.gettempdir()) / "fumetto-foto-test"
+        selected_paths = [str(selected_dir / "prima.png"), str(selected_dir / "seconda.png")]
+        calls: list[str] = []
+
+        def choose_file(_parent, _title, directory, _filter):
+            calls.append(directory)
+            return selected_paths[len(calls) - 1], "Immagini"
+
+        with (
+            patch("ui.controller.QFileDialog.getOpenFileName", side_effect=choose_file),
+            patch.object(controller, "set_panel_photo") as set_photo,
+        ):
+            controller.choose_photo_for(panel)
+            controller.choose_photo_for(panel)
+
+        self.assertEqual(calls, [str(home), str(selected_dir)])
+        self.assertEqual(set_photo.call_count, 2)
+
+    def test_background_dialog_shares_last_photo_folder(self) -> None:
+        from unittest.mock import patch
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+
+        controller = EditorController(ComicDocument())
+        chosen_dir = Path(tempfile.gettempdir()) / "sfondo-test"
+        controller.last_photo_dir = str(chosen_dir)
+        properties = PropertiesPanel(controller)
+        calls: list[str] = []
+
+        def choose_file(_parent, _title, directory, _filter):
+            calls.append(directory)
+            return "", "Immagini"
+
+        with patch("ui.properties.QFileDialog.getOpenFileName", side_effect=choose_file):
+            properties._choose_page_background_image("")
+
+        self.assertEqual(calls, [str(chosen_dir)])
+
+    def test_selected_background_updates_shared_photo_folder(self) -> None:
+        from unittest.mock import patch
+        from ui.controller import EditorController
+
+        controller = EditorController(ComicDocument())
+        selected_path = Path(tempfile.gettempdir()) / "sfondi" / "pagina.png"
+        with patch("ui.controller.imageio.image_size", return_value=(800, 600)):
+            controller.set_page_background_image(str(selected_path))
+
+        self.assertEqual(controller.last_photo_dir, str(selected_path.parent))
+
+
+class TestPageSelectionOutline(unittest.TestCase):
+    """Il contorno pagina si ridisegna subito e resta vicino al bordo."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_selection_change_requests_scene_redraw(self) -> None:
+        from unittest.mock import patch
+        from ui.controller import EditorController
+
+        controller = EditorController(ComicDocument())
+        with patch.object(controller.scene, "update") as scene_update:
+            controller._on_selection_changed()
+
+        scene_update.assert_called_once_with()
+
+    def test_page_outline_uses_one_pixel_inset_and_stroke(self) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from ui.controller import EditorController
+
+        controller = EditorController(ComicDocument())
+        controller.load_page(0)
+        scene = controller.scene
+        width, height = scene.page.settings.size()
+        image = QImage(round(width + 4), round(height + 4), QImage.Format_RGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        scene.drawForeground(painter, QRectF(0, 0, width + 4, height + 4))
+        painter.end()
+
+        edge_pixel = image.pixelColor(1, 2)
+        outside_pixel = image.pixelColor(0, 2)
+        self.assertGreater(edge_pixel.blue(), edge_pixel.red())
+        self.assertEqual(outside_pixel, QColor("white"))
 
 
 class TestTemplates(unittest.TestCase):

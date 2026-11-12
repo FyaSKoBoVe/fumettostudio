@@ -220,6 +220,27 @@ def photo_geometry(
     return PhotoGeometry(visible, (dest_x, dest_y, draw_w, draw_h), zoom, (box_w, box_h))
 
 
+def photo_offset_limits(panel: Panel) -> tuple[float, float]:
+    """Massimo offset X/Y che consente di spostare la foto da un bordo all'altro."""
+    photo = panel.photo
+    if photo is None:
+        return 0.0, 0.0
+
+    src_w, src_h = max(1, int(photo.src_w)), max(1, int(photo.src_h))
+    x0, y0, x1, y1 = photo.crop
+    x0, x1 = sorted((float(np.clip(x0, 0.0, 1.0)), float(np.clip(x1, 0.0, 1.0))))
+    y0, y1 = sorted((float(np.clip(y0, 0.0, 1.0)), float(np.clip(y1, 0.0, 1.0))))
+    crop_x0, crop_y0 = int(x0 * src_w), int(y0 * src_h)
+    crop_x1, crop_y1 = max(crop_x0 + 1, int(x1 * src_w)), max(crop_y0 + 1, int(y1 * src_h))
+    if crop_x0 >= src_w or crop_y0 >= src_h:
+        crop_w, crop_h = src_w, src_h
+    else:
+        crop_w, crop_h = crop_x1 - crop_x0, crop_y1 - crop_y0
+    bounds = panel.bounds()
+    _, _, draw_w, draw_h = photo_geometry(crop_w, crop_h, photo, bounds.w, bounds.h).dest
+    return abs(draw_w - bounds.w) / 2.0, abs(draw_h - bounds.h) / 2.0
+
+
 def render_photo(
     img: np.ndarray, photo: PhotoState, panel: Panel, target_w: int, target_h: int, dpi: float
 ) -> np.ndarray:
