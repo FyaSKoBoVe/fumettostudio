@@ -1223,6 +1223,47 @@ class TestObjectGroups(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_blocco_livello_disabilita_selezione_e_movimento(self) -> None:
+        from PySide6.QtWidgets import QGraphicsItem
+        from models.document import Balloon, TextBox
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        controller.load_page(0)
+        elements = {
+            "panels": Panel(x=20, y=20, w=60, h=40),
+            "balloons": Balloon(x=30, y=30, w=40, h=25),
+            "text": TextBox(x=80, y=30, w=40, h=20),
+            "title": controller.page.title,
+        }
+        for kind, element in elements.items():
+            if kind != "title":
+                controller.add_element(element)
+            item = controller.scene.item_for(element)
+            item.setSelected(True)
+            self.assertTrue(item.isSelected())
+
+            controller.set_layer_locked(kind, True)
+
+            self.assertFalse(item.flags() & QGraphicsItem.ItemIsSelectable)
+            self.assertFalse(item.flags() & QGraphicsItem.ItemIsMovable)
+            self.assertFalse(item.isSelected())
+            item.setSelected(True)
+            self.assertFalse(item.isSelected())
+
+            controller.set_layer_locked(kind, False)
+            self.assertTrue(item.flags() & QGraphicsItem.ItemIsSelectable)
+            self.assertTrue(item.flags() & QGraphicsItem.ItemIsMovable)
+
+    def test_intestazioni_checkbox_livelli(self) -> None:
+        from PySide6.QtWidgets import QLabel
+        from ui.controller import EditorController
+        from ui.panels import LayersPanel
+
+        panel = LayersPanel(EditorController())
+        labels = {label.text() for label in panel.findChildren(QLabel)}
+        self.assertTrue({"Visualizza", "Blocca", "Livello"}.issubset(labels))
+
     def test_cancellazione_batch_svuota_la_selezione_prima_di_rimuovere_gli_item(self) -> None:
         from models.document import Balloon, TextBox
         from ui.main_window import MainWindow

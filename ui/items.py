@@ -268,7 +268,11 @@ class PanelItem(QGraphicsItem):
         Una vignetta bloccata non espone maniglie di ridimensionamento.
         """
         self.crop_mode = bool(active)
-        self.setFlag(QGraphicsItem.ItemIsMovable, not self.crop_mode and not self.panel.locked)
+        layer_locked = self.controller is not None and self.controller.layer_locked(self.panel.layer)
+        self.setFlag(
+            QGraphicsItem.ItemIsMovable,
+            not self.crop_mode and not self.panel.locked and not layer_locked,
+        )
         self.setCursor(Qt.CrossCursor if self.crop_mode else Qt.ArrowCursor)
         self.update()
 
@@ -329,8 +333,11 @@ class PanelItem(QGraphicsItem):
         self.setRotation(0.0)
         self.setVisible(p.visible and (self.controller is None or self.controller.layer_visible(p.layer)))
         self.setZValue(p.z + (self.controller.layer_z(p.layer) if self.controller else 0.0))
-        flags = QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemSendsGeometryChanges
-        if p.locked or self.crop_mode:
+        layer_locked = self.controller is not None and self.controller.layer_locked(p.layer)
+        flags = QGraphicsItem.ItemSendsGeometryChanges
+        if not layer_locked:
+            flags |= QGraphicsItem.ItemIsSelectable
+        if p.locked or self.crop_mode or layer_locked:
             pass  # niente trascinamento libero: si usano le maniglie di ritaglio
         else:
             flags |= QGraphicsItem.ItemIsMovable
@@ -511,6 +518,9 @@ class PanelItem(QGraphicsItem):
         super().hoverMoveEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        if self.controller is not None and self.controller.layer_locked(self.panel.layer):
+            event.ignore()
+            return
         if event.button() == Qt.LeftButton and self.isSelected() and not self.panel.locked:
             vertex = self._vertex_at(event.pos())
             if vertex is not None:
@@ -846,8 +856,11 @@ class BalloonItem(QGraphicsObject):
         self.setTransform(QTransform())
         self.setVisible(b.visible and (self.controller is None or self.controller.layer_visible("balloons")))
         self.setZValue(b.z + (self.controller.layer_z("balloons") if self.controller else 0.0))
-        flags = QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemSendsGeometryChanges
-        if not b.locked:
+        layer_locked = self.controller is not None and self.controller.layer_locked("balloons")
+        flags = QGraphicsItem.ItemSendsGeometryChanges
+        if not layer_locked:
+            flags |= QGraphicsItem.ItemIsSelectable
+        if not b.locked and not layer_locked:
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
         self.update()
@@ -1075,6 +1088,9 @@ class BalloonItem(QGraphicsObject):
         super().hoverMoveEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        if self.controller is not None and self.controller.layer_locked("balloons"):
+            event.ignore()
+            return
         if event.button() == Qt.LeftButton and not self.balloon.locked:
             handle = self._handle_at(event.pos()) if self.isSelected() else None
             if handle == "tail_base":
@@ -1234,7 +1250,7 @@ class BalloonItem(QGraphicsObject):
         self.update()
 
     def mouseDoubleClickEvent(self, event) -> None:
-        if self.controller is not None:
+        if self.controller is not None and not self.controller.layer_locked("balloons"):
             self.controller.edit_text(self.balloon)
             event.accept()
             return
@@ -1307,8 +1323,11 @@ class TextBoxItem(QGraphicsObject):
         self.setPos(b.x, b.y)
         self.setVisible(b.visible and (self.controller is None or self.controller.layer_visible("text")))
         self.setZValue(b.z + (self.controller.layer_z("text") if self.controller else 0.0))
-        flags = QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemSendsGeometryChanges
-        if not b.locked:
+        layer_locked = self.controller is not None and self.controller.layer_locked("text")
+        flags = QGraphicsItem.ItemSendsGeometryChanges
+        if not layer_locked:
+            flags |= QGraphicsItem.ItemIsSelectable
+        if not b.locked and not layer_locked:
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
         self.setTransform(QTransform())
@@ -1351,6 +1370,9 @@ class TextBoxItem(QGraphicsObject):
             _paint_lock_indicator(painter, self.box.w, self.box.h, self.scene())
 
     def mousePressEvent(self, event) -> None:
+        if self.controller is not None and self.controller.layer_locked("text"):
+            event.ignore()
+            return
         if self.controller is not None and not self.box.locked:
             self.controller.begin_drag(self.box)
         self._snap_dragging = not self.box.locked
@@ -1359,7 +1381,7 @@ class TextBoxItem(QGraphicsObject):
             self.scene().begin_snap_drag(self)
 
     def mouseDoubleClickEvent(self, event) -> None:
-        if self.controller is not None:
+        if self.controller is not None and not self.controller.layer_locked("text"):
             self.controller.edit_text(self.box)
             event.accept()
             return
@@ -1413,12 +1435,13 @@ class TitleItem(QGraphicsObject):
             and (self.controller is None or self.controller.layer_visible("title"))
         )
         self.setZValue(t.z + (self.controller.layer_z("title") if self.controller else 0.0) + 10000)
-        if t.locked:
-            self.setFlags(QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemSendsGeometryChanges)
-        else:
-            self.setFlags(
-                QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemSendsGeometryChanges
-            )
+        layer_locked = self.controller is not None and self.controller.layer_locked("title")
+        flags = QGraphicsItem.ItemSendsGeometryChanges
+        if not layer_locked:
+            flags |= QGraphicsItem.ItemIsSelectable
+        if not t.locked and not layer_locked:
+            flags |= QGraphicsItem.ItemIsMovable
+        self.setFlags(flags)
         self.update()
 
     def boundingRect(self) -> QRectF:
@@ -1452,6 +1475,9 @@ class TitleItem(QGraphicsObject):
             )
 
     def mousePressEvent(self, event) -> None:
+        if self.controller is not None and self.controller.layer_locked("title"):
+            event.ignore()
+            return
         if self.controller is not None and not self.title.locked:
             self.controller.begin_drag(self.title)
         self._snap_dragging = not self.title.locked
@@ -1460,7 +1486,7 @@ class TitleItem(QGraphicsObject):
             self.scene().begin_snap_drag(self)
 
     def mouseDoubleClickEvent(self, event) -> None:
-        if self.controller is not None:
+        if self.controller is not None and not self.controller.layer_locked("title"):
             self.controller.edit_text(self.title)
             event.accept()
             return
