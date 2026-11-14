@@ -1111,6 +1111,35 @@ class TestPageTitleFormat(unittest.TestCase):
         controller.set_property(added_title, "enabled", False)
         self.assertFalse(added_title.enabled)
 
+    def test_pagina_nuova_eredita_titolo_disattivato_e_puo_riattivarlo(self) -> None:
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        source = controller.page.title
+        source.text = "Capitolo"
+        source.banner = True
+        source.enabled = False
+        source.visible = False
+
+        controller.add_page()
+        new_title = controller.page.title
+        self.assertEqual(new_title.text, "Capitolo")
+        self.assertTrue(new_title.banner)
+        self.assertFalse(new_title.enabled)
+        self.assertFalse(new_title.visible)
+
+        insert_menu = next(action.menu() for action in window.menuBar().actions() if action.text() == "&Inserisci")
+        add_title_action = next(action for action in insert_menu.actions() if action.text() == "Titolo/banner")
+        add_title_action.trigger()
+        self.assertTrue(new_title.enabled)
+        self.assertTrue(new_title.visible)
+        self.assertIs(controller.selection, new_title)
+        controller.undo.undo()
+        self.assertFalse(new_title.enabled)
+        self.assertFalse(new_title.visible)
+
     def test_cambio_formato_adatta_titolo_con_undo_redo(self) -> None:
         from ui.main_window import MainWindow
 

@@ -703,6 +703,18 @@ class EditorController(QObject):
             self.last_photo_dir = os.path.dirname(os.path.abspath(path))
         self._push_state("Immagine banner", title, old, new)
 
+    def show_title(self) -> None:
+        """Mostra il titolo corrente e lo seleziona per consentirne la modifica."""
+        title = self.page.title
+        old = snapshot(title)
+        title.enabled = True
+        title.visible = True
+        new = snapshot(title)
+        if old != new:
+            self._push_state("Mostra titolo", title, old, new)
+            self.refresh()
+        self.select(title)
+
     def set_property(self, element, attr: str, value, text: str = "Modifica proprietà", merge: bool = False) -> None:
         """Cambia una proprietà con undo (e merge per gli slider)."""
         if attr in ("w", "h") and (group := self._group_for_element(element)) is not None:

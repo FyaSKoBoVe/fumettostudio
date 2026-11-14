@@ -743,6 +743,20 @@ class TestRendering(unittest.TestCase):
             title.banner_border_style = style
             self.assertFalse(title_banner_path(title).isEmpty(), f"forma non generata: {style}")
 
+    def test_banner_zigzag_ha_denti_regolari_su_tutti_i_lati(self) -> None:
+        from core.render import _zigzag_outline
+        from core.geometry import RectMM
+
+        rect = RectMM(0, 0, 170, 30)
+        points = _zigzag_outline(rect, spacing_mm=4.0)
+        horizontal_steps = 2 * round(round(rect.w / 4.0) / 2)
+        vertical_steps = 2 * round(round(rect.h / 4.0) / 2)
+        horizontal_spacing = rect.w / horizontal_steps
+        vertical_spacing = rect.h / vertical_steps
+
+        self.assertAlmostEqual(horizontal_spacing, vertical_spacing, delta=0.5)
+        self.assertEqual(len(points), 2 * horizontal_steps + 2 * vertical_steps)
+
     def test_immagine_banner_supporta_undo_redo(self) -> None:
         from ui.controller import EditorController
 

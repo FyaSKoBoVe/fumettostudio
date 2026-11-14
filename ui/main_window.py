@@ -746,6 +746,7 @@ class MainWindow(QMainWindow):
         m.addAction(self._act("Fumetto", self.add_balloon))
         m.addAction(self._act("Testo libero", self.add_text))
         m.addAction(self._act("Foto…", self.choose_photo))
+        m.addAction(self._act("Titolo/banner", self.controller.show_title))
         tpl = m.addMenu("Template di pagina")
         self.template_menu = tpl
         self._rebuild_template_menu()

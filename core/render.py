@@ -511,7 +511,7 @@ def _cloud_path(r: RectMM) -> QPainterPath:
     return path
 
 
-def _zigzag_outline(r: RectMM, teeth: int = 10) -> list[Point]:
+def _zigzag_outline(r: RectMM, teeth: int = 10, spacing_mm: float | None = None) -> list[Point]:
     """Profilo a zig-zag (radio/telefono) attorno al rettangolo."""
     pts: list[Point] = []
     amp = min(r.w, r.h) * 0.06
@@ -519,8 +519,13 @@ def _zigzag_outline(r: RectMM, teeth: int = 10) -> list[Point]:
     for i in range(4):
         x1, y1 = corners[i]
         x2, y2 = corners[(i + 1) % 4]
-        steps = max(2, teeth // 4 * 2)
         length = math.hypot(x2 - x1, y2 - y1) or 1.0
+        if spacing_mm is None:
+            steps = max(2, teeth // 4 * 2)
+        else:
+            target_spacing = max(0.5, spacing_mm)
+            approximate_steps = max(2, round(length / target_spacing))
+            steps = max(2, 2 * round(approximate_steps / 2))
         nx, ny = -(y2 - y1) / length, (x2 - x1) / length
         for s in range(steps):
             t = s / steps
@@ -1375,7 +1380,7 @@ def title_banner_path(title: TitleStyle) -> QPainterPath:
     corners = [(rect.x, rect.y), (rect.right, rect.y), (rect.right, rect.bottom), (rect.x, rect.bottom)]
     style = title.banner_border_style
     if style == "zigzag":
-        return rounded_polygon_path(_zigzag_outline(rect, max(12, int((rect.w + rect.h) / 4))), 0.0)
+        return rounded_polygon_path(_zigzag_outline(rect, spacing_mm=4.0), 0.0)
     if style == "burst":
         points = star_polygon(
             corners,
