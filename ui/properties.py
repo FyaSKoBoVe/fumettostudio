@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -29,6 +30,7 @@ from core.fonts import registry
 from core.page_formats import PAGE_FORMATS
 from models.document import (
     BALLOON_KINDS,
+    BANNER_BORDER_STYLES,
     BORDER_STYLES,
     FIT_MODES,
     ORIENTATIONS,
@@ -429,7 +431,10 @@ class PropertiesPanel(QScrollArea):
             )
         )
         lay.addWidget(self._row("Nome", name))
-        self._check(lay, "Vignetta bloccata", panel, "locked", "Blocca/sblocca vignetta")
+        lock_check = QCheckBox("Vignetta bloccata")
+        lock_check.setChecked(panel.locked)
+        lock_check.toggled.connect(lambda value: self.controller.set_lock_state(panel, value))
+        lay.addWidget(lock_check)
 
         lay = self._group("Foto")
         if panel.photo is None:
@@ -667,7 +672,22 @@ class PropertiesPanel(QScrollArea):
         self._check(lay, "Banner", t, "banner")
         if t.banner:
             self._color(lay, "Colore banner", t, "banner_color")
+            self._combo(lay, "Forma bordo", BANNER_BORDER_STYLES, t, "banner_border_style")
             self._slider(lay, "Bordo banner", t, "banner_border_pt", 0, 12, 0.1, 1, " pt")
+            image_label = QLabel(t.banner_image_path or "Nessuna immagine")
+            image_label.setToolTip(t.banner_image_path)
+            self._add(image_label)
+            image_row = QWidget()
+            image_layout = QHBoxLayout(image_row)
+            image_layout.setContentsMargins(0, 0, 0, 0)
+            choose_image = QPushButton("Immagine banner…")
+            choose_image.clicked.connect(lambda: self._choose_title_banner_image(t))
+            image_layout.addWidget(choose_image)
+            if t.banner_image_path:
+                remove_image = QPushButton("Rimuovi")
+                remove_image.clicked.connect(lambda: self.controller.set_title_banner_image(t, None))
+                image_layout.addWidget(remove_image)
+            self._add(image_row)
         self._color(lay, "Colore bordo banner", t, "banner_border_color")
         self._slider(lay, "Posizione X", t, "x", -200, 200, 0.5, 1, " mm")
         self._slider(lay, "Posizione Y", t, "y", -200, 200, 0.5, 1, " mm")
@@ -681,3 +701,19 @@ class PropertiesPanel(QScrollArea):
         self._slider(lay, "Altezza", t, "h", 5, 120, 1, 0, " mm")
         self._slider(lay, "Rotazione", t, "rotation_deg", -45, 45, 1, 0, "°")
         self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")
+
+    def _choose_title_banner_image(self, title: TitleStyle) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Scegli immagine per il banner",
+            self.controller.last_photo_dir,
+            "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+        )
+        if not path:
+            return
+        from PySide6.QtGui import QImage
+
+        if QImage(path).isNull():
+            QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+            return
+        self.controller.set_title_banner_image(title, path)

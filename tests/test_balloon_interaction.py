@@ -587,6 +587,42 @@ class TestBalloonInteraction(unittest.TestCase):
         )
         self.assertGreater(selection_blue_pixels, 20)
 
+    def test_titolo_bounding_rect_copre_banner_e_rotazione(self) -> None:
+        import core.render as R
+        from core.units import pt_to_mm
+        from models.document import TitleStyle
+        from ui.items import TitleItem
+
+        title = TitleStyle(
+            x=35,
+            y=42,
+            w=90,
+            h=34,
+            text="Banner",
+            banner=True,
+            banner_border_pt=12,
+            banner_border_style="zigzag",
+            rotation_deg=27,
+            shadow=True,
+            shadow_offset_mm=8,
+        )
+        item = TitleItem(title)
+        path_bounds = R.title_banner_path(title).boundingRect()
+        border_pad = pt_to_mm(title.banner_border_pt) / 2.0
+        visible_banner_bounds = path_bounds.adjusted(
+            -border_pad, -border_pad, border_pad, border_pad
+        )
+        scene_bounds = item.mapRectToScene(item.boundingRect())
+
+        rotation = QTransform()
+        center = QPointF(title.x + title.w / 2.0, title.y + title.h / 2.0)
+        rotation.translate(center.x(), center.y())
+        rotation.rotate(title.rotation_deg)
+        rotation.translate(-center.x(), -center.y())
+        visible_banner_bounds = rotation.mapRect(visible_banner_bounds)
+
+        self.assertTrue(scene_bounds.contains(visible_banner_bounds))
+
     def test_testo_libero_selezionato_mostra_riquadro_tratteggiato(self) -> None:
         from PySide6.QtGui import QImage, QPainter
         from models.document import TextBox

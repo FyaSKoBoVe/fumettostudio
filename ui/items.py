@@ -1468,8 +1468,28 @@ class TitleItem(QGraphicsObject):
 
     def boundingRect(self) -> QRectF:
         t = self.title
-        pad = 3.0
-        return QRectF(-pad, -pad, t.w + 2 * pad, t.h + 2 * pad)
+        visual = QRectF(t.x, t.y, t.w, t.h)
+        if t.banner:
+            visual = visual.united(R.title_banner_path(t).boundingRect())
+            visual = visual.adjusted(
+                -pt_to_mm(t.banner_border_pt) / 2.0,
+                -pt_to_mm(t.banner_border_pt) / 2.0,
+                pt_to_mm(t.banner_border_pt) / 2.0,
+                pt_to_mm(t.banner_border_pt) / 2.0,
+            )
+        text_pad = pt_to_mm(t.outline_pt) / 2.0
+        if t.shadow and t.text.strip():
+            text_pad += abs(t.shadow_offset_mm)
+        visual = visual.adjusted(-text_pad, -text_pad, text_pad, text_pad)
+        if abs(t.rotation_deg) > 0.01:
+            center = QPointF(t.x + t.w / 2.0, t.y + t.h / 2.0)
+            rotation = QTransform()
+            rotation.translate(center.x(), center.y())
+            rotation.rotate(t.rotation_deg)
+            rotation.translate(-center.x(), -center.y())
+            visual = rotation.mapRect(visual)
+        visual = visual.adjusted(-3.0, -3.0, 3.0, 3.0)
+        return visual.translated(-self.pos())
 
     def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
         painter.save()

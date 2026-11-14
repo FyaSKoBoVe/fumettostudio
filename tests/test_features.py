@@ -373,6 +373,38 @@ class TestTemplates(unittest.TestCase):
         ):
             self.assertIn(name, names)
 
+    def test_template_ordinati_alfabeticamente_nelle_interfacce(self) -> None:
+        from ui.main_window import MainWindow
+        from ui.template_dialogs import TemplateManagerDialog
+
+        page = Page()
+        for name in ("Zeta layout", "Alfa layout"):
+            self.lib.add(template_from_page(page, name))
+
+        expected = sorted((template.name for template in self.lib.all()), key=str.casefold)
+        manager = TemplateManagerDialog(self.lib)
+        manager_names = [
+            manager.list.item(index).text() for index in range(manager.list.count())
+        ]
+        self.assertEqual(manager_names, expected)
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        window.controller.templates = lambda: self.lib
+        window.tools_panel.reload_templates()
+        window._rebuild_template_menu()
+        combo_names = [
+            window.tools_panel.templates.itemText(index).removeprefix("★ ")
+            for index in range(window.tools_panel.templates.count())
+        ]
+        self.assertEqual(combo_names, expected)
+        menu_names = [
+            action.text().removeprefix("★ ")
+            for action in window.template_menu.actions()
+            if not action.isSeparator() and action not in (window.act_save_template, window.act_manage_templates)
+        ]
+        self.assertEqual(menu_names, expected)
+
     def test_template_crea_vignette_con_nome_e_bloccate_sbloccabili(self) -> None:
         from PySide6.QtWidgets import QCheckBox
 
@@ -396,6 +428,36 @@ class TestTemplates(unittest.TestCase):
         lock_box.click()
         self.assertFalse(panel.locked)
         self.assertEqual(Panel.from_dict(panel.to_dict()).name, "Vignetta 1")
+
+    def test_sblocco_da_proprieta_si_applica_a_tutti_gli_oggetti_selezionati(self) -> None:
+        from PySide6.QtWidgets import QCheckBox
+
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+
+        controller = EditorController()
+        first = Panel(x=20, y=20, w=40, h=30, locked=True)
+        second = Panel(x=80, y=20, w=40, h=30, locked=True)
+        controller.add_element(first)
+        controller.add_element(second)
+        controller.scene.item_for(first).setSelected(True)
+        controller.scene.item_for(second).setSelected(True)
+
+        properties = PropertiesPanel(controller)
+        properties.show_element(first)
+        lock_box = next(
+            box for box in properties.findChildren(QCheckBox) if box.text() == "Vignetta bloccata"
+        )
+        lock_box.click()
+
+        self.assertFalse(first.locked)
+        self.assertFalse(second.locked)
+        controller.undo.undo()
+        self.assertTrue(first.locked)
+        self.assertTrue(second.locked)
+        controller.undo.redo()
+        self.assertFalse(first.locked)
+        self.assertFalse(second.locked)
 
     def test_tema_scuro_migliora_contrasto_dei_pulsanti(self) -> None:
         from PySide6.QtCore import Qt

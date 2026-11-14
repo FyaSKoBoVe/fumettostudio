@@ -42,6 +42,16 @@ def _iter_images(doc: ComicDocument):
     for page in doc.pages:
         if page.settings.background_image_path:
             yield page.settings
+        if page.title.banner_image_path:
+            yield page.title
+
+
+def _image_fields(image) -> tuple[str, str]:
+    if hasattr(image, "background_image_path"):
+        return "background_image_path", "background_image_rel_path"
+    if hasattr(image, "banner_image_path"):
+        return "banner_image_path", "banner_image_rel_path"
+    return "path", "rel_path"
 
 
 def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> str:
@@ -63,24 +73,22 @@ def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> s
     target = Path(path)
     if target.suffix.lower() != PROJECT_SUFFIX:
         target = target.with_suffix(PROJECT_SUFFIX)
-    data = doc.to_dict()
     assets: dict[str, bytes] = {}
     copied = 0
     for image in _iter_images(doc):
-        src = Path(image.background_image_path if hasattr(image, "background_image_path") else image.path)
+        path_attr, rel_attr = _image_fields(image)
+        src = Path(getattr(image, path_attr))
         if not src.exists():
             continue
         rel = f"{ASSETS_DIR}/{copied:03d}_{src.name}"
-        if hasattr(image, "background_image_path"):
-            image.background_image_rel_path = rel
-        else:
-            image.rel_path = rel
+        setattr(image, rel_attr, rel)
         copied += 1
         if embed_images:
             try:
                 assets[rel] = src.read_bytes()
             except OSError as exc:  # pragma: no cover
                 raise ProjectError(f"Impossibile leggere l'immagine {src.name}: {exc}") from exc
+    data = doc.to_dict()
     data["project_path"] = str(target)
     try:
         with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -91,27 +99,20 @@ def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> s
             assets_dir = target.with_suffix(".assets")
             assets_dir.mkdir(exist_ok=True)
             for image in _iter_images(doc):
-                path = image.background_image_path if hasattr(image, "background_image_path") else image.path
-                rel_path = (
-                    image.background_image_rel_path
-                    if hasattr(image, "background_image_path")
-                    else image.rel_path
-                )
-                src = Path(path)
+                path_attr, rel_attr = _image_fields(image)
+                src = Path(getattr(image, path_attr))
+                rel_path = getattr(image, rel_attr)
                 if src.exists() and rel_path:
                     dest = assets_dir / Path(rel_path).name
                     if not dest.exists() or dest.stat().st_size != src.stat().st_size:
                         shutil.copy2(src, dest)
             # aggiorna i rel_path alla cartella esterna
             for image in _iter_images(doc):
-                is_background = hasattr(image, "background_image_path")
-                rel_path = image.background_image_rel_path if is_background else image.rel_path
+                _path_attr, rel_attr = _image_fields(image)
+                rel_path = getattr(image, rel_attr)
                 if rel_path:
                     value = f"{assets_dir.name}/{Path(rel_path).name}"
-                    if is_background:
-                        image.background_image_rel_path = value
-                    else:
-                        image.rel_path = value
+                    setattr(image, rel_attr, value)
             with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 zf.writestr(PROJECT_JSON, json.dumps(doc.to_dict(), indent=1, ensure_ascii=False))
     except OSError as exc:
@@ -152,10 +153,10 @@ def load_project(path: str) -> ComicDocument:
 def _relink_assets(doc: ComicDocument, project_path: Path) -> None:
     """Risolve i percorsi delle foto: rel_path nell'assets → path originale."""
     assets_dir = project_path.with_suffix(".assets")
-    for photo in _iter_images(doc):
-        is_background = hasattr(photo, "background_image_path")
-        rel_path = photo.background_image_rel_path if is_background else photo.rel_path
-        image_path = photo.background_image_path if is_background else photo.path
+    for image in _iter_images(doc):
+        path_attr, rel_attr = _image_fields(image)
+        rel_path = getattr(image, rel_attr)
+        image_path = getattr(image, path_attr)
         candidates: list[Path] = []
         if rel_path:
             candidates.append(project_path.parent / rel_path)
@@ -164,10 +165,7 @@ def _relink_assets(doc: ComicDocument, project_path: Path) -> None:
             candidates.append(Path(image_path))
         for cand in candidates:
             if cand.exists():
-                if is_background:
-                    photo.background_image_path = str(cand)
-                else:
-                    photo.path = str(cand)
+                setattr(image, path_attr, str(cand))
                 break
 
 

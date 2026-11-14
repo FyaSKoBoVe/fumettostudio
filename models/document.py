@@ -43,6 +43,13 @@ BALLOON_KINDS: dict[str, str] = {
 }
 
 BORDER_STYLES: dict[str, str] = {"solid": "Netto", "rough": "A mano libera"}
+BANNER_BORDER_STYLES: dict[str, str] = {
+    "rect": "Rettangolare",
+    "zigzag": "Zig-zag",
+    "burst": "Esplosione",
+    "cloud": "Nuvola",
+    "wavy": "Ondulato",
+}
 
 PAPER_KINDS: dict[str, str] = {
     "white": "Bianco",
@@ -599,6 +606,9 @@ class TitleStyle:
     banner_color: str = "#ffd400"
     banner_border_color: str = "#111111"
     banner_border_pt: float = 2.5
+    banner_border_style: str = "rect"
+    banner_image_path: str = ""
+    banner_image_rel_path: str = ""
     rotation_deg: float = 0.0
     uppercase: bool = True
     bold: bool = False

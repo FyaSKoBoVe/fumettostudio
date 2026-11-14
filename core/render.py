@@ -1369,9 +1369,69 @@ def textbox_text_bounds(box: TextBox) -> RectMM:
     return RectMM(bounds.x(), bounds.y(), bounds.width(), bounds.height())
 
 
+def title_banner_path(title: TitleStyle) -> QPainterPath:
+    """Forma del banner del titolo, in coordinate pagina."""
+    rect = title.bounds()
+    corners = [(rect.x, rect.y), (rect.right, rect.y), (rect.right, rect.bottom), (rect.x, rect.bottom)]
+    style = title.banner_border_style
+    if style == "zigzag":
+        return rounded_polygon_path(_zigzag_outline(rect, max(12, int((rect.w + rect.h) / 4))), 0.0)
+    if style == "burst":
+        points = star_polygon(
+            corners,
+            spikes=max(12, int(2 * math.pi * max(rect.w, rect.h) / 7.0)),
+            depth_mm=min(rect.w, rect.h) * 0.14,
+        )
+        return rounded_polygon_path(points, 0.0)
+    if style == "cloud":
+        return _cloud_path(rect)
+    if style == "wavy":
+        points: list[Point] = []
+        edges = list(zip(corners, corners[1:] + corners[:1], strict=True))
+        for (x1, y1), (x2, y2) in edges:
+            length = math.hypot(x2 - x1, y2 - y1) or 1.0
+            cycles = max(2, round(length / 8.0))
+            amplitude = min(rect.w, rect.h) * 0.06
+            nx, ny = (y2 - y1) / length, -(x2 - x1) / length
+            for step in range(max(4, cycles * 8)):
+                t = step / max(4, cycles * 8)
+                offset = amplitude * math.sin(2.0 * math.pi * cycles * t)
+                points.append((x1 + (x2 - x1) * t + nx * offset, y1 + (y2 - y1) * t + ny * offset))
+        return rounded_polygon_path(smooth_closed_polygon(points, 4), 0.0)
+    path = QPainterPath()
+    path.addRect(QRectF(rect.x, rect.y, rect.w, rect.h))
+    return path
+
+
+def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, clip: QPainterPath) -> bool:
+    if not title.banner_image_path:
+        return False
+    image = QImage(title.banner_image_path)
+    if image.isNull():
+        return False
+    source = QRectF(0.0, 0.0, image.width(), image.height())
+    source_ratio = image.width() / image.height()
+    target_ratio = target.width() / target.height()
+    if source_ratio > target_ratio:
+        crop_width = image.height() * target_ratio
+        source.setX((image.width() - crop_width) / 2.0)
+        source.setWidth(crop_width)
+    else:
+        crop_height = image.width() / target_ratio
+        source.setY((image.height() - crop_height) / 2.0)
+        source.setHeight(crop_height)
+    painter.save()
+    painter.setClipPath(clip)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.setOpacity(max(0.0, min(1.0, title.opacity)))
+    painter.drawImage(target, image, source)
+    painter.restore()
+    return True
+
+
 def draw_title(painter: QPainter, title: TitleStyle) -> None:
     """Disegna il titolo/testata, eventualmente su banner."""
-    if not title.visible or not title.text.strip():
+    if not title.visible or (not title.text.strip() and not title.banner):
         return
     painter.save()
     r = title.bounds()
@@ -1381,30 +1441,37 @@ def draw_title(painter: QPainter, title: TitleStyle) -> None:
         painter.rotate(title.rotation_deg)
         painter.translate(-c[0], -c[1])
     if title.banner:
+        banner_path = title_banner_path(title)
+        banner_rect = banner_path.boundingRect()
+        painter.setPen(Qt.NoPen)
         painter.setBrush(qcolor(title.banner_color, title.opacity))
-        painter.setPen(_pen(title.banner_border_color, pt_to_mm(title.banner_border_pt), title.opacity))
-        painter.drawRect(QRectF(r.x, r.y, r.w, r.h))
-    font = make_font(title.font_family, title.font_size_pt, title.bold, title.italic, title.uppercase)
-    size = fitted_font_size(
-        title.text, title.font_family, title.font_size_pt, r.w * 0.96, r.h * 0.9, title.bold, title.italic, 1.0
-    )
-    font = make_font(title.font_family, size, title.bold, title.italic, title.uppercase)
-    draw_text_block(
-        painter,
-        title.text,
-        font,
-        RectMM(r.x + r.w * 0.02, r.y, r.w * 0.96, r.h),
-        title.color,
-        align=title.align,
-        valign="middle",
-        line_spacing=1.0,
-        outline_mm=pt_to_mm(title.outline_pt),
-        outline_color=title.outline_color,
-        opacity=title.opacity,
-        shadow=title.shadow,
-        shadow_color=title.shadow_color,
-        shadow_offset_mm=title.shadow_offset_mm,
-    )
+        painter.drawPath(banner_path)
+        _draw_banner_image(painter, title, banner_rect, banner_path)
+        if title.banner_border_pt > 0:
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(_pen(title.banner_border_color, pt_to_mm(title.banner_border_pt), title.opacity))
+            painter.drawPath(banner_path)
+    if title.text.strip():
+        size = fitted_font_size(
+            title.text, title.font_family, title.font_size_pt, r.w * 0.96, r.h * 0.9, title.bold, title.italic, 1.0
+        )
+        font = make_font(title.font_family, size, title.bold, title.italic, title.uppercase)
+        draw_text_block(
+            painter,
+            title.text,
+            font,
+            RectMM(r.x + r.w * 0.02, r.y, r.w * 0.96, r.h),
+            title.color,
+            align=title.align,
+            valign="middle",
+            line_spacing=1.0,
+            outline_mm=pt_to_mm(title.outline_pt),
+            outline_color=title.outline_color,
+            opacity=title.opacity,
+            shadow=title.shadow,
+            shadow_color=title.shadow_color,
+            shadow_offset_mm=title.shadow_offset_mm,
+        )
     painter.restore()
 
 

@@ -691,6 +691,18 @@ class EditorController(QObject):
         cmd = EditorCommand(text, lambda state: self._apply_state(element, state), old, new, merge_key)
         self.undo.push(cmd)
 
+    def set_title_banner_image(self, title: TitleStyle, path: str | None) -> None:
+        """Imposta o rimuove l'immagine del banner con supporto undo/redo."""
+        old = snapshot(title)
+        new = dict(old)
+        new["banner_image_path"] = path or ""
+        new["banner_image_rel_path"] = ""
+        if old == new:
+            return
+        if path:
+            self.last_photo_dir = os.path.dirname(os.path.abspath(path))
+        self._push_state("Immagine banner", title, old, new)
+
     def set_property(self, element, attr: str, value, text: str = "Modifica proprietà", merge: bool = False) -> None:
         """Cambia una proprietà con undo (e merge per gli slider)."""
         if attr in ("w", "h") and (group := self._group_for_element(element)) is not None:
@@ -1279,12 +1291,14 @@ class EditorController(QObject):
         self.undo.push(_ObjectStatesCommand(self, targets, old_states, new_states, command_text))
         self.refresh()
 
-    def toggle_lock(self, element) -> None:
+    def set_lock_state(self, element, locked: bool) -> None:
+        """Imposta il blocco sugli elementi selezionati, o sul solo elemento."""
         selected = self.selected_elements()
         elements = selected if element in selected else [element]
         if not elements:
             return
-        locked = not all(getattr(item, "locked", False) for item in elements)
+        if all(getattr(item, "locked", False) == locked for item in elements):
+            return
         old_states = {id(item): _pack_element(item) for item in elements}
         for item in elements:
             item.locked = locked
@@ -1301,6 +1315,14 @@ class EditorController(QObject):
         )
         self.document_changed.emit()
         self.layers_changed.emit()
+
+    def toggle_lock(self, element) -> None:
+        """Inverte il blocco per tutti gli elementi selezionati."""
+        selected = self.selected_elements()
+        elements = selected if element in selected else [element]
+        if not elements:
+            return
+        self.set_lock_state(element, not all(getattr(item, "locked", False) for item in elements))
 
     def toggle_visibility(self, element) -> None:
         old = snapshot(element)

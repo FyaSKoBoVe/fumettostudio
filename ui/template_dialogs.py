@@ -193,7 +193,7 @@ class TemplateManagerDialog(QDialog):
     # ------------------------------------------------------------------
     def refresh(self, select_id: str | None = None) -> None:
         self.list.clear()
-        for tpl in self.lib.all():
+        for tpl in sorted(self.lib.all(), key=lambda template: template.name.casefold()):
             item = QListWidgetItem(template_thumbnail(tpl, 110), tpl.name)
             item.setData(Qt.UserRole, tpl.id)
             item.setToolTip("Predefinito" if tpl.builtin else "Personalizzato")

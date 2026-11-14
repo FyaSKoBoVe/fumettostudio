@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from export.project_io import PROJECT_SUFFIX, ProjectError, default_project_path, load_project, save_project
 from models.document import Balloon, ComicDocument, Panel, TextBox, new_id
-from ui.canvas import TEMPLATES, EditorView
+from ui.canvas import EditorView
 from ui.controller import EditorController
 from ui.panels import LayersPanel, PagesPanel
 from ui.print_preview import PrintPreviewDialog
@@ -222,16 +222,10 @@ class ToolsPanel(QWidget):
         current = select_id or combo.currentData()
         combo.blockSignals(True)
         combo.clear()
-        from core.templates import BUILTIN_TEMPLATES
-
-        for tpl in BUILTIN_TEMPLATES:
-            combo.addItem(tpl.name, tpl.id)
         lib = self.controller.templates()
-        user = lib.user_templates()
-        if user:
-            combo.insertSeparator(combo.count())
-            for tpl in user:
-                combo.addItem(f"★ {tpl.name}", tpl.id)
+        for tpl in sorted(lib.all(), key=lambda template: template.name.casefold()):
+            label = tpl.name if tpl.builtin else f"★ {tpl.name}"
+            combo.addItem(label, tpl.id)
         idx = combo.findData(current)
         combo.setCurrentIndex(max(0, idx))
         combo.blockSignals(False)
@@ -753,12 +747,7 @@ class MainWindow(QMainWindow):
         m.addAction(self._act("Testo libero", self.add_text))
         m.addAction(self._act("Foto…", self.choose_photo))
         tpl = m.addMenu("Template di pagina")
-        for key, label in TEMPLATES.items():
-            tpl.addAction(self._act(label, lambda _=False, k=key: self.controller.apply_template(k)))
-        tpl.addSeparator()
         self.template_menu = tpl
-        tpl.addAction(self.act_save_template)
-        tpl.addAction(self.act_manage_templates)
         self._rebuild_template_menu()
         # Menu Testo
         m_text = mb.addMenu("&Testo")
@@ -836,23 +825,23 @@ class MainWindow(QMainWindow):
         m.addAction(self._act("Informazioni su Fumetto Studio", self.about))
 
     def _rebuild_template_menu(self) -> None:
-        """Aggiunge al menu «Template di pagina» i template salvati dall'utente."""
+        """Ordina alfabeticamente i template nel menu «Template di pagina»."""
         menu = getattr(self, "template_menu", None)
         if menu is None:
             return
-        # rimuove le voci dinamiche precedenti
-        for act in list(getattr(self, "_template_actions", [])):
-            menu.removeAction(act)
+        menu.clear()
         self._template_actions = []
-        user = self.controller.templates().user_templates()
-        if not user:
-            return
-        menu.addSeparator()
-        for tpl in user:
-            act = QAction(tpl.name, self)
-            act.triggered.connect(lambda _c=False, tid=tpl.id: self.apply_template_by_id(tid))
+        templates = sorted(self.controller.templates().all(), key=lambda template: template.name.casefold())
+        for tpl in templates:
+            label = tpl.name if tpl.builtin else f"★ {tpl.name}"
+            act = QAction(label, self)
+            act.triggered.connect(lambda _checked=False, tid=tpl.id: self.apply_template_by_id(tid))
             menu.addAction(act)
             self._template_actions.append(act)
+        if templates:
+            menu.addSeparator()
+        menu.addAction(self.act_save_template)
+        menu.addAction(self.act_manage_templates)
 
     def apply_template_by_id(self, template_id: str) -> None:
         """Applica un template della libreria alla pagina corrente."""

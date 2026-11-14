@@ -686,6 +686,9 @@ class TestRendering(unittest.TestCase):
         doc = self._doc()
         doc.pages[0].balloons.append(Balloon(kind="cloud", tail_base_t=0.37, tail_dots=6))
         doc.pages[0].settings.background_image_path = str(self.photo)
+        doc.pages[0].title.banner = True
+        doc.pages[0].title.banner_image_path = str(self.photo)
+        doc.pages[0].title.banner_border_style = "zigzag"
         doc.pages.append(Page(name="Pagina 2"))
         path = Path(self.tmp.name) / "progetto.fum"
         save_project(doc, str(path))
@@ -697,9 +700,61 @@ class TestRendering(unittest.TestCase):
         self.assertTrue(Path(photo.path).exists(), "foto non ritrovata dopo la riapertura")
         background = again.pages[0].settings.background_image_path
         self.assertTrue(Path(background).exists(), "immagine di sfondo non ritrovata dopo la riapertura")
+        title_image = again.pages[0].title.banner_image_path
+        self.assertTrue(Path(title_image).exists(), "immagine del banner non ritrovata dopo la riapertura")
+        self.assertEqual(again.pages[0].title.banner_border_style, "zigzag")
         balloon = again.pages[0].balloons[0]
         self.assertAlmostEqual(balloon.tail_base_t, 0.37)
         self.assertEqual(balloon.tail_dots, 6)
+
+    def test_banner_immagine_ritagliata_e_forma_nuvola(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+
+        from core.render import draw_title, title_banner_path
+        from models.document import TitleStyle
+
+        image_path = Path(self.tmp.name) / "banner.png"
+        Image.new("RGB", (200, 80), (20, 180, 90)).save(image_path)
+        title = TitleStyle(
+            text="",
+            x=20,
+            y=20,
+            w=100,
+            h=30,
+            banner=True,
+            banner_image_path=str(image_path),
+            banner_border_style="cloud",
+            shadow=False,
+            outline_pt=0,
+        )
+        canvas = QImage(150, 70, QImage.Format_ARGB32)
+        canvas.fill(0xFFFFFFFF)
+        painter = QPainter(canvas)
+        draw_title(painter, title)
+        painter.end()
+
+        self.assertEqual(canvas.pixelColor(70, 35).getRgb()[:3], (20, 180, 90))
+        self.assertEqual(canvas.pixelColor(20, 20).getRgb()[:3], (255, 255, 255))
+        self.assertNotEqual(
+            title_banner_path(title).boundingRect(),
+            title_banner_path(TitleStyle(x=20, y=20, w=100, h=30, banner_border_style="rect")).boundingRect(),
+        )
+        for style in ("rect", "zigzag", "burst", "cloud", "wavy"):
+            title.banner_border_style = style
+            self.assertFalse(title_banner_path(title).isEmpty(), f"forma non generata: {style}")
+
+    def test_immagine_banner_supporta_undo_redo(self) -> None:
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        title = controller.page.title
+        title.banner = True
+        controller.set_title_banner_image(title, str(self.photo))
+        self.assertEqual(title.banner_image_path, str(self.photo))
+        controller.undo.undo()
+        self.assertEqual(title.banner_image_path, "")
+        controller.undo.redo()
+        self.assertEqual(title.banner_image_path, str(self.photo))
 
     def test_pdf_pagina_e_dimensioni(self) -> None:
         from export.image_export import RenderOptions, render_page
