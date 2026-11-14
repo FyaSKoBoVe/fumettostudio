@@ -318,11 +318,11 @@ class EffectsPanel(QWidget):
         self.body.addWidget(separator())
         self._effect_controls["intensity"] = self._slider("Intensità", "intensity", 0.0, 1.0, 0.02, 2, effect)
         self._effect_controls["edge_px"] = self._slider(
-            "Spessore bordi", "edge_px", 0.5, 12.0, 0.5, 1, effect, suffix=" px"
+            "Spessore bordi", "edge_px", 0.1, 12.0, 0.1, 1, effect, suffix=" px"
         )
         self._effect_controls["colors"] = self._slider("Numero colori", "colors", 2, 32, 1, 0, effect)
         self._effect_controls["threshold"] = self._slider(
-            "Soglia", "threshold", 0.05, 0.95, 0.01, 2, effect
+            "Soglia", "threshold", 0.1, 1.0, 0.01, 2, effect
         )
 
         # --- parametri avanzati

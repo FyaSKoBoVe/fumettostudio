@@ -53,6 +53,8 @@ class PropertiesPanel(QScrollArea):
         self._element = None
         self._panel = None
         self._photo_offset_rows: dict[str, SliderRow] = {}
+        self._balloon_auto_size_check: QCheckBox | None = None
+        self._balloon_font_size_row: SliderRow | None = None
         self._building = False
         self._show_generation = 0
         self.setWidgetResizable(True)
@@ -200,6 +202,15 @@ class PropertiesPanel(QScrollArea):
     def _change(self, obj, attr: str, value, text: str = "Modifica", merge: bool = False) -> None:
         if getattr(obj, attr, None) == value:
             return
+        if (
+            isinstance(obj, Balloon)
+            and attr == "font_size_pt"
+            and self._balloon_auto_size_check is not None
+            and self._balloon_auto_size_check.isChecked()
+        ):
+            self._balloon_auto_size_check.blockSignals(True)
+            self._balloon_auto_size_check.setChecked(False)
+            self._balloon_auto_size_check.blockSignals(False)
         # Durante il merge, non ricostruire il pannello
         if merge:
             self._building = True
@@ -556,6 +567,8 @@ class PropertiesPanel(QScrollArea):
 
     # ------------------------------------------------------------------ fumetto
     def _build_balloon(self, b: Balloon) -> None:
+        self._balloon_auto_size_check = None
+        self._balloon_font_size_row = None
         lay = self._group("Fumetto")
         kind = QComboBox()
         for key, lab in BALLOON_KINDS.items():
@@ -589,7 +602,7 @@ class PropertiesPanel(QScrollArea):
 
         lay = self._group("Testo")
         self._font_combo(lay, b)
-        self._slider(lay, "Corpo", b, "font_size_pt", 5, 40, 0.5, 1, " pt")
+        self._balloon_font_size_row = self._slider(lay, "Corpo", b, "font_size_pt", 5, 40, 0.5, 1, " pt")
         self._color(lay, "Colore", b, "text_color")
         self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, b, "align")
         self._check(lay, "Grassetto", b, "bold")
@@ -601,7 +614,7 @@ class PropertiesPanel(QScrollArea):
         self._color(lay, "Bordo", b, "border_color")
         self._slider(lay, "Spessore bordo", b, "border_pt", 0, 12, 0.1, 1, " pt")
         self._slider(lay, "Trasparenza", b, "opacity", 0.1, 1, 0.05, 2)
-        self._check(lay, "Adatta al contenitore", b, "auto_size")
+        self._balloon_auto_size_check = self._check(lay, "Adatta al contenitore", b, "auto_size")
         self._slider(lay, "Rotazione", b, "rotation_deg", -45, 45, 1, 0, "°")
 
     def _change_balloon_kind(self, balloon: Balloon, kind: str) -> None:

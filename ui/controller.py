@@ -782,6 +782,8 @@ class EditorController(QObject):
 
         old = snapshot(element)
         setattr(element, attr, value)
+        if isinstance(element, Balloon) and attr == "font_size_pt":
+            element.auto_size = False
         if isinstance(element, TitleStyle) and attr == "banner" and value:
             content = self.page.settings.content_rect()
             element.x = content.x
@@ -792,7 +794,11 @@ class EditorController(QObject):
         merge_key = f"{id(element)}:{attr}" if merge else None
         self._push_state(text, element, old, new, merge_key)
         # Non fare refresh durante il merge per non interrompere il trascinamento dello slider
-        if not merge:
+        if merge:
+            item = self.scene.item_for(element)
+            if item is not None and hasattr(item, "sync_from_model"):
+                item.sync_from_model()
+        else:
             self.refresh()
         if isinstance(element, Panel) and attr == "kinetic_lines":
             item = self.scene.item_for(element)

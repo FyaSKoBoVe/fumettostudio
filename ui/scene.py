@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsScene
 
+from core import render as R
 from models.document import Balloon, ComicDocument, KineticLines, Page, Panel, TextBox
 from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem, _hand_cursor
 
@@ -228,13 +229,17 @@ class GroupSelectionItem(QGraphicsItem):
         if elements:
             rects: list[tuple[float, float, float, float]] = []
             for element in elements:
-                element_bounds = element.bounds()
-                x, y = element_bounds.x, element_bounds.y
-                item = self._scene_ref.item_for(element)
-                if item is not None:
-                    x = item.pos().x()
-                    y = item.pos().y()
-                rects.append((x, y, x + element_bounds.w, y + element_bounds.h))
+                if isinstance(element, TextBox):
+                    bounds = R.textbox_text_bounds(element)
+                    rects.append((bounds.x, bounds.y, bounds.right, bounds.bottom))
+                else:
+                    element_bounds = element.bounds()
+                    x, y = element_bounds.x, element_bounds.y
+                    item = self._scene_ref.item_for(element)
+                    if item is not None:
+                        x = item.pos().x()
+                        y = item.pos().y()
+                    rects.append((x, y, x + element_bounds.w, y + element_bounds.h))
             left = min(rect[0] for rect in rects)
             top = min(rect[1] for rect in rects)
             right = max(rect[2] for rect in rects)
@@ -325,15 +330,29 @@ class GroupSelectionItem(QGraphicsItem):
         vertical_sign = -1.0 if self._active_handle in ("nw", "n", "ne") else 1.0
         scale_x = 1.0
         scale_y = 1.0
-        if self._active_handle in ("nw", "w", "sw", "ne", "e", "se"):
+        position = event.scenePos()
+        horizontal = self._active_handle in ("nw", "w", "sw", "ne", "e", "se")
+        vertical = self._active_handle in ("nw", "n", "ne", "sw", "s", "se")
+        if horizontal or vertical:
+            excluded_items = {
+                item
+                for element in self._elements
+                if (item := self._scene_ref.item_for(element)) is not None
+            }
+            position = self._scene_ref.snap_point(
+                position,
+                exclude=excluded_items,
+                axes=tuple(axis for axis, active in (("x", horizontal), ("y", vertical)) if active),
+            )
+        if horizontal:
             scale_x = max(
                 0.05,
-                (event.scenePos().x() - self._anchor.x()) / (horizontal_sign * self._initial_width),
+                (position.x() - self._anchor.x()) / (horizontal_sign * self._initial_width),
             )
-        if self._active_handle in ("nw", "n", "ne", "sw", "s", "se"):
+        if vertical:
             scale_y = max(
                 0.05,
-                (event.scenePos().y() - self._anchor.y()) / (vertical_sign * self._initial_height),
+                (position.y() - self._anchor.y()) / (vertical_sign * self._initial_height),
             )
         self._scene_ref.controller.update_group_resize(
             scale_x,
@@ -723,7 +742,13 @@ class PageScene(QGraphicsScene):
         return count
 
     # ------------------------------------------------------------------ snap
-    def snap_point(self, point: QPointF, exclude=None, axes: tuple[str, ...] = ("x", "y")) -> QPointF:
+    def snap_point(
+        self,
+        point: QPointF,
+        exclude=None,
+        axes: tuple[str, ...] = ("x", "y"),
+        threshold_mm: float = 1.6,
+    ) -> QPointF:
         """Aggancia un punto a guide, bordi, oggetti o griglia più vicini.
 
         Args:
@@ -734,7 +759,6 @@ class PageScene(QGraphicsScene):
         """
         if not self.snap_enabled or self.page is None:
             return point
-        threshold = 1.6  # mm
         best = QPointF(point)
         candidates_x, candidates_y = self._snap_candidates(exclude)
         if self.show_grid and self.grid_mm > 0:
@@ -742,11 +766,11 @@ class PageScene(QGraphicsScene):
             candidates_y.append(round(point.y() / self.grid_mm) * self.grid_mm)
         if "x" in axes:
             nearest_x = min(candidates_x, key=lambda candidate: abs(point.x() - candidate))
-            if abs(point.x() - nearest_x) < threshold:
+            if abs(point.x() - nearest_x) < threshold_mm:
                 best.setX(nearest_x)
         if "y" in axes:
             nearest_y = min(candidates_y, key=lambda candidate: abs(point.y() - candidate))
-            if abs(point.y() - nearest_y) < threshold:
+            if abs(point.y() - nearest_y) < threshold_mm:
                 best.setY(nearest_y)
         return best
 

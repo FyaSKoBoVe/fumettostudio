@@ -83,8 +83,8 @@ class PageSettings:
     custom_h_mm: float = 297.0
     orientation: str = "portrait"
     margin_mm: float = 10.0
-    safe_mm: float = 8.0
-    bleed_mm: float = 3.0
+    safe_mm: float = 10.0
+    bleed_mm: float = 2.0
     gutter_mm: float = 4.0
     paper: str = "white"
     paper_color: str = "#ffffff"

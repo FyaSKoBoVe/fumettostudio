@@ -157,6 +157,10 @@ class TestEffectPresetLibrary(unittest.TestCase):
         self.assertTrue(rows["Intensità"].isEnabled())
         self.assertTrue(rows["Spessore bordi"].isEnabled())
         self.assertFalse(rows["Soglia"].isEnabled())
+        self.assertAlmostEqual(rows["Spessore bordi"].spin.minimum(), 0.1)
+        self.assertAlmostEqual(rows["Spessore bordi"].spin.maximum(), 12.0)
+        self.assertAlmostEqual(rows["Soglia"].spin.minimum(), 0.1)
+        self.assertAlmostEqual(rows["Soglia"].spin.maximum(), 1.0)
         self.assertFalse(rows["Retino (LPI)"].isEnabled())
         self.assertFalse(rows["Soglia"].spin.isEnabled())
         self.assertFalse(rows["Soglia"].slider.isEnabled())
@@ -915,6 +919,61 @@ class TestGuides(unittest.TestCase):
         item._resize_edge("right", QPointF(99.2, 45), QPointF(60, 45))
 
         self.assertAlmostEqual(panel.w, 80)
+
+    def test_snap_ridimensionamento_aggancia_il_bordo_non_la_posizione_del_cursore(self) -> None:
+        from PySide6.QtCore import QPointF
+
+        scene = self._scene()
+        scene.add_guide("v", 100)
+        scene.add_guide("o", 100)
+        cases = (
+            ("right", (20, 30, 40, 30), QPointF(61, 45), QPointF(99.2, 45), 100, 80),
+            ("left", (120, 30, 40, 30), QPointF(119, 45), QPointF(99.2, 45), 100, 60),
+            ("bottom", (30, 20, 30, 40), QPointF(45, 61), QPointF(45, 99.2), 100, 80),
+            ("top", (30, 120, 30, 40), QPointF(45, 119), QPointF(45, 99.2), 100, 60),
+        )
+        for edge, geometry, start, cursor, expected_edge, expected_size in cases:
+            with self.subTest(edge=edge):
+                panel = Panel(x=geometry[0], y=geometry[1], w=geometry[2], h=geometry[3])
+                item = scene.add_panel_item(panel)
+                item._resize_edge(
+                    edge,
+                    cursor,
+                    start=start,
+                    initial_bounds=geometry,
+                    initial_model_bounds=geometry,
+                )
+
+                actual_edge = {
+                    "right": panel.x + panel.w,
+                    "left": panel.x,
+                    "bottom": panel.y + panel.h,
+                    "top": panel.y,
+                }[edge]
+                actual_size = panel.w if edge in ("left", "right") else panel.h
+                self.assertAlmostEqual(actual_edge, expected_edge)
+                self.assertAlmostEqual(actual_size, expected_size)
+                scene.removeItem(item)
+
+    def test_snap_ridimensionamento_vignetta_poligonale_aggancia_il_bordo(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.controller import EditorController
+
+        controller = EditorController()
+        controller.load_page(0)
+        scene = controller.scene
+        scene.add_guide("v", 100)
+        panel = Panel(shape="polygon", polygon=[(20, 30), (60, 30), (60, 60), (20, 60)])
+        item = scene.add_panel_item(panel)
+        item._resize_polygon_edge(
+            "right",
+            QPointF(99.2, 45),
+            start=QPointF(61, 45),
+            initial_bounds=(20, 30, 40, 30),
+            initial_polygon=list(panel.polygon),
+        )
+
+        self.assertAlmostEqual(panel.bounds().right, 100)
 
     def test_inserimento_guida_chiede_orientamento(self) -> None:
         from unittest.mock import patch
@@ -1696,6 +1755,27 @@ class TestObjectGroups(unittest.TestCase):
         self.assertAlmostEqual(balloon.w, 40.0)
         self.assertAlmostEqual(text.x, 100.0)
         self.assertAlmostEqual(text.w, 50.0)
+
+    def test_snap_ridimensionamento_da_maniglia_selezione_vignetta(self) -> None:
+        from PySide6.QtCore import QPointF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        panel = Panel(x=20, y=30, w=40, h=20)
+        controller.add_element(panel)
+        controller.select(panel)
+        controller.scene.show_grid = False
+        controller.scene.add_guide("v", 100)
+        selection = controller.scene._group_selection_item
+        start = selection._handle_centers()["e"]
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        end = QPointF(99.2, start.y())
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+
+        self.assertAlmostEqual(panel.x + panel.w, 100)
+        self.assertAlmostEqual(panel.w, 80)
 
     def test_gruppo_vignette_mostra_bounding_box_e_quattro_maniglie_scalabili(self) -> None:
         from PySide6.QtCore import QPointF, QRectF

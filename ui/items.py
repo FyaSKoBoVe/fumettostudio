@@ -702,16 +702,12 @@ class PanelItem(QGraphicsItem):
         """
         p = self.panel
         b = RectMM(*initial_bounds) if initial_bounds is not None else p.bounds()
-        pos = scene_pos
 
         # Per vignette poligonali, usa il movimento dei vertici
         if p.shape == "polygon":
             self._resize_polygon_edge(edge, scene_pos, start, initial_bounds, initial_polygon)
             return
 
-        # Aggancia l'asse del bordo trascinato; l'altro non deve cambiare.
-        if self.scene() is not None and hasattr(self.scene(), "snap_point"):
-            pos = self.scene().snap_point(scene_pos, exclude=self, axes=("x" if edge in ("left", "right") else "y",))
         # delta del lato in millimetri rispetto all'inizio del trascinamento:
         # la geometria cambia a ogni movimento, quindi il riferimento è il punto
         # di pressione del mouse, non il bordo corrente.
@@ -720,12 +716,22 @@ class PanelItem(QGraphicsItem):
                 b.right if edge == "right" else (b.x if edge == "left" else b.center[0]),
                 b.bottom if edge == "bottom" else (b.y if edge == "top" else b.center[1]),
             )
-        if edge == "left" or edge == "right":
-            delta = pos.x() - start.x()
-        elif edge == "top":
-            delta = pos.y() - start.y()
-        else:
-            delta = pos.y() - start.y()
+        horizontal = edge in ("left", "right")
+        initial_edge = b.right if edge == "right" else b.x if edge == "left" else b.bottom if edge == "bottom" else b.y
+        requested_edge = initial_edge + (
+            scene_pos.x() - start.x() if horizontal else scene_pos.y() - start.y()
+        )
+        snap_point = QPointF(requested_edge, scene_pos.y()) if horizontal else QPointF(scene_pos.x(), requested_edge)
+        if self.scene() is not None and hasattr(self.scene(), "snap_point"):
+            pointer_offset = abs((start.x() if horizontal else start.y()) - initial_edge)
+            snapped_edge = self.scene().snap_point(
+                snap_point,
+                exclude=self,
+                axes=("x",) if horizontal else ("y",),
+                threshold_mm=1.6 + pointer_offset,
+            )
+            requested_edge = snapped_edge.x() if horizontal else snapped_edge.y()
+        delta = requested_edge - initial_edge
         q = p
         model_x, model_y, model_w, model_h = initial_model_bounds or (p.x, p.y, p.w, p.h)
         if edge == "left":
@@ -759,10 +765,6 @@ class PanelItem(QGraphicsItem):
         if p.shape != "polygon" or len(p.polygon) < 3:
             return
 
-        pos = scene_pos
-        if self.scene() is not None and hasattr(self.scene(), "snap_point"):
-            pos = self.scene().snap_point(scene_pos, exclude=self, axes=("x" if edge in ("left", "right") else "y",))
-
         b = RectMM(*initial_bounds) if initial_bounds is not None else p.bounds()
         if start is None:
             start = QPointF(
@@ -770,8 +772,24 @@ class PanelItem(QGraphicsItem):
                 b.bottom if edge == "bottom" else (b.y if edge == "top" else b.center[1]),
             )
 
-        delta_x = pos.x() - start.x()
-        delta_y = pos.y() - start.y()
+        horizontal = edge in ("left", "right")
+        initial_edge = b.right if edge == "right" else b.x if edge == "left" else b.bottom if edge == "bottom" else b.y
+        requested_edge = initial_edge + (
+            scene_pos.x() - start.x() if horizontal else scene_pos.y() - start.y()
+        )
+        snap_point = QPointF(requested_edge, scene_pos.y()) if horizontal else QPointF(scene_pos.x(), requested_edge)
+        if self.scene() is not None and hasattr(self.scene(), "snap_point"):
+            pointer_offset = abs((start.x() if horizontal else start.y()) - initial_edge)
+            snapped_edge = self.scene().snap_point(
+                snap_point,
+                exclude=self,
+                axes=("x",) if horizontal else ("y",),
+                threshold_mm=1.6 + pointer_offset,
+            )
+            requested_edge = snapped_edge.x() if horizontal else snapped_edge.y()
+        delta = requested_edge - initial_edge
+        delta_x = delta if horizontal else 0.0
+        delta_y = 0.0 if horizontal else delta
 
         # Identifica i vertici da spostare basandosi sulla loro posizione relativa nel poligono
         points = list(initial_polygon) if initial_polygon is not None else list(p.polygon)

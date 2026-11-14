@@ -1035,6 +1035,61 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertAlmostEqual(manual_size, 18)
         self.assertLess(small_size, 36)
 
+    def test_modifica_corpo_fumetto_disattiva_auto_fit_e_rispetta_il_contenitore(self) -> None:
+        from core import render
+
+        self.w.properties.show_element(self.balloon)
+        body_row = self.w.properties._balloon_font_size_row
+        auto_fit = self.w.properties._balloon_auto_size_check
+        self.assertIsNotNone(body_row)
+        self.assertIsNotNone(auto_fit)
+        body_row.spin.setValue(18.0)
+
+        self.assertFalse(self.balloon.auto_size)
+        self.assertFalse(auto_fit.isChecked())
+        fitted_size = render.fitted_font_size(
+            self.balloon.text,
+            self.balloon.font_family,
+            self.balloon.font_size_pt,
+            self.balloon.w,
+            self.balloon.h,
+            self.balloon.bold,
+            self.balloon.italic,
+            line_spacing=1.12,
+            min_size_pt=1.0,
+            uppercase=self.balloon.uppercase,
+        )
+        self.assertLessEqual(fitted_size, self.balloon.font_size_pt)
+
+    def test_ridimensionamento_selezione_testo_libero_segue_il_font(self) -> None:
+        from core.render import textbox_text_bounds
+        from models.document import TextBox
+
+        box = TextBox(
+            x=40,
+            y=60,
+            w=100,
+            h=30,
+            text="TESTO LIBERO",
+            font_size_pt=12,
+            shadow=False,
+            outline_pt=0,
+        )
+        self.c.add_element(box)
+        self.c.select(box)
+        selection = self.c.scene._group_selection_item
+        small_bounds = selection._selection_rect
+
+        self.c.set_property(box, "font_size_pt", 36.0, merge=True)
+        large_bounds = selection._selection_rect
+        text_bounds = textbox_text_bounds(box)
+
+        self.assertGreater(large_bounds.width(), small_bounds.width())
+        self.assertAlmostEqual(large_bounds.left(), text_bounds.x)
+        self.assertAlmostEqual(large_bounds.top(), text_bounds.y)
+        self.assertAlmostEqual(large_bounds.width(), text_bounds.w)
+        self.assertAlmostEqual(large_bounds.height(), text_bounds.h)
+
     def test_manuale_dialog(self) -> None:
         from ui.documentation_dialog import DocumentationDialog
 

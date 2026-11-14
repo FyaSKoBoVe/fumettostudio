@@ -111,6 +111,17 @@ class TestPageFormats(unittest.TestCase):
 class TestPageSettings(unittest.TestCase):
     """Geometria delle guide di pagina (usa models.PageSettings)."""
 
+    def test_valori_predefiniti_safe_area_e_bleed(self) -> None:
+        from models.document import PageSettings
+
+        settings = PageSettings()
+        self.assertEqual(settings.safe_mm, 10.0)
+        self.assertEqual(settings.bleed_mm, 2.0)
+
+        restored = PageSettings.from_dict({"format_key": "a4"})
+        self.assertEqual(restored.safe_mm, 10.0)
+        self.assertEqual(restored.bleed_mm, 2.0)
+
     def test_bleed_safe_content(self) -> None:
         from models.document import PageSettings
 
