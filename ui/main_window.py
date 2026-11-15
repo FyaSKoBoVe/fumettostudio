@@ -13,12 +13,13 @@ Tema chiaro/scuro commutabile (``Visualizza → Tema``), scorciatoie in italiano
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -45,6 +46,7 @@ from ui.controller import EditorController
 from ui.panels import LayersPanel, PagesPanel
 from ui.print_preview import PrintPreviewDialog
 from ui.properties import PropertiesPanel
+from ui.recovery import clear_recovery, save_recovery
 from ui.template_dialogs import SaveTemplateDialog, TemplateManagerDialog
 from ui.widgets import NumericSpinBox, section_label
 
@@ -311,9 +313,19 @@ class ToolsPanel(QWidget):
 class MainWindow(QMainWindow):
     """Finestra principale dell'applicazione."""
 
-    def __init__(self, doc: ComicDocument | None = None) -> None:
+    def __init__(
+        self,
+        doc: ComicDocument | None = None,
+        recovery_path: str | Path | None = None,
+        recovered: bool = False,
+    ) -> None:
         super().__init__()
         self.doc = doc or ComicDocument()
+        self._recovery_path = Path(recovery_path) if recovery_path is not None else None
+        self._recovery_timer = QTimer(self)
+        self._recovery_timer.setSingleShot(True)
+        self._recovery_timer.setInterval(1500)
+        self._recovery_timer.timeout.connect(self._save_recovery)
         self.controller = EditorController(self.doc)
         icon_file = _assets_dir() / "icon.png"
         if icon_file.exists():
@@ -342,7 +354,7 @@ class MainWindow(QMainWindow):
         self.controller.templates_changed.connect(self._rebuild_template_menu)
         self.controller.page_changed.connect(lambda i: self.pages_panel.refresh(i))
         self.controller.page_changed.connect(self._update_title)
-        self._dirty = False
+        self._dirty = recovered
         self._update_title()
 
     # ------------------------------------------------------------------ dock
@@ -966,6 +978,27 @@ class MainWindow(QMainWindow):
         self._dirty = True
         self._update_title()
         self.pages_panel.refresh()
+        if self._recovery_path is not None:
+            self._recovery_timer.start()
+
+    def _save_recovery(self) -> None:
+        if not self._dirty or self._recovery_path is None:
+            return
+        try:
+            save_recovery(self.doc, self._recovery_path)
+        except (OSError, TypeError, ValueError):
+            logging.exception("Impossibile salvare il file di recupero")
+            self._status("Impossibile creare il recupero automatico: controlla lo spazio e i permessi del disco.")
+
+    def _clear_recovery(self) -> None:
+        self._recovery_timer.stop()
+        if self._recovery_path is None:
+            return
+        try:
+            clear_recovery(self._recovery_path)
+        except OSError:
+            logging.exception("Impossibile rimuovere il file di recupero")
+            self._status("Impossibile rimuovere il file di recupero.")
 
     def _status(self, message: str) -> None:
         self.lbl_info.setText(message)
@@ -1070,6 +1103,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ file
     def new_document(self) -> None:
+        self._clear_recovery()
         self.doc = ComicDocument()
         self.controller.doc = self.doc
         self.controller.undo.clear()
@@ -1089,6 +1123,7 @@ class MainWindow(QMainWindow):
         except ProjectError as exc:
             QMessageBox.critical(self, "Apertura non riuscita", str(exc))
             return
+        self._clear_recovery()
         self.doc = doc
         self.controller.doc = doc
         self.controller.undo.clear()
@@ -1107,6 +1142,7 @@ class MainWindow(QMainWindow):
         except ProjectError as exc:
             QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
             return
+        self._clear_recovery()
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
@@ -1122,6 +1158,7 @@ class MainWindow(QMainWindow):
         except ProjectError as exc:
             QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
             return
+        self._clear_recovery()
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
@@ -1480,3 +1517,4 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         event.accept()
+        self._clear_recovery()

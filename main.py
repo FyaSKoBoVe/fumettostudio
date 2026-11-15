@@ -45,11 +45,13 @@ def main(argv: list[str] | None = None) -> int:
 
         return run()
 
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QStandardPaths
+    from PySide6.QtWidgets import QApplication, QMessageBox
 
     from core.fonts import missing_font_files, register_qt_fonts
     from models.document import ComicDocument
     from ui.main_window import MainWindow
+    from ui.recovery import RecoveryError, clear_recovery, load_recovery
 
     app = QApplication(argv)
     app.setApplicationName("Fumetto Studio")
@@ -72,8 +74,8 @@ def main(argv: list[str] | None = None) -> int:
             f"{'…' if len(missing) > 6 else ''} — esegui tools/download_fonts.py"
         )
 
-    doc = None
     files = [a for a in argv[1:] if not a.startswith("-")]
+    doc = None
     if files:
         try:
             from export.project_io import load_project
@@ -82,7 +84,34 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # pragma: no cover
             print(f"[progetto] impossibile aprire {files[0]}: {exc}")
 
-    window = MainWindow(doc or ComicDocument())
+    recovery_path = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
+    recovery_path /= "recovery.json"
+    recovered = False
+    if doc is None and not files and recovery_path.exists():
+        reply = QMessageBox.question(
+            None,
+            "Recupero lavoro",
+            "È stato trovato un lavoro non salvato dalla sessione precedente. Vuoi recuperarlo?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if reply == QMessageBox.Yes:
+            try:
+                doc = load_recovery(recovery_path)
+                recovered = True
+            except RecoveryError as exc:
+                QMessageBox.warning(
+                    None,
+                    "Recupero non riuscito",
+                    f"Il lavoro di recupero non può essere aperto:\n{exc}",
+                )
+        else:
+            try:
+                clear_recovery(recovery_path)
+            except OSError as exc:
+                print(f"[recupero] impossibile eliminare la copia precedente: {exc}")
+
+    window = MainWindow(doc or ComicDocument(), recovery_path=recovery_path, recovered=recovered)
     if doc is not None:
         window.controller.load_page(0)
         window.pages_panel.refresh()
