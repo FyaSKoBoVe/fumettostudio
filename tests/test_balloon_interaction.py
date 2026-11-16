@@ -981,7 +981,6 @@ class TestBalloonInteraction(unittest.TestCase):
     def test_rotazione_testo_libero_pivota_al_centro_del_riquadro_selezione(self) -> None:
         from PySide6.QtGui import QTransform
         from core.render import (
-            _rotate_textbox_paths,
             _textbox_curved_paths,
             _textbox_visual_bounds,
             make_font,

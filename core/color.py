@@ -134,11 +134,6 @@ def _np_to_image(arr: np.ndarray) -> Image.Image:
     return Image.fromarray(arr.astype(np.uint8), mode="RGB")
 
 
-def _image_to_np(img: Image.Image, keep_mode: bool = False):
-    """Immagine Pillow → array NumPy (RGB, L o CMYK 4 canali)."""
-    return np.asarray(img)
-
-
 def convert_rgb(
     arr: np.ndarray,
     target: str = "rgb",

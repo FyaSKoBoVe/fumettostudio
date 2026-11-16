@@ -378,32 +378,6 @@ class TestKineticLines(unittest.TestCase):
                     red_pixels += 1
         self.assertGreater(red_pixels, 0)
 
-    def test_linee_incluse_nell_export_vettoriale_pdf(self) -> None:
-        from export.pdf_export import _draw_vectors
-        from models.document import Page
-
-        page = Page()
-        panel = Panel(x=10, y=10, w=50, h=40)
-        panel.kinetic_lines = [
-            KineticLines(preset="radial", density=20, color="#e00000", opacity=1.0)
-        ]
-        page.panels.append(panel)
-        image = QImage(300, 240, QImage.Format_ARGB32)
-        image.fill(0)
-        painter = QPainter(image)
-        painter.scale(4.0, 4.0)
-        _draw_vectors(painter, page)
-        painter.end()
-        self.assertTrue(
-            any(
-                image.pixelColor(x, y).red() > 150
-                and image.pixelColor(x, y).green() < 80
-                and image.pixelColor(x, y).alpha() > 0
-                for y in range(image.height())
-                for x in range(image.width())
-            )
-        )
-
     def test_pannello_aggiunge_e_rimuove_livelli_indipendenti(self) -> None:
         from models.document import ComicDocument
         from ui.controller import EditorController

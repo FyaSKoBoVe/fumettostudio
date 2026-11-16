@@ -211,7 +211,6 @@ class TestRendering(unittest.TestCase):
             painter.end()
 
     def test_didascalia_rimane_dentro_il_bordo_inclinato(self) -> None:
-        from PySide6.QtCore import QPointF
         from PySide6.QtGui import QImage, QPainter
         from core.render import draw_caption
         from models.document import CaptionStyle
@@ -339,7 +338,6 @@ class TestRendering(unittest.TestCase):
 
     def test_menu_adatta_foto_modifica_proprieta_e_undo(self) -> None:
         from PySide6.QtWidgets import QComboBox
-        from ui.widgets import SliderRow
 
         from ui.controller import EditorController
         from ui.properties import PropertiesPanel

@@ -249,83 +249,51 @@ def render_page(
 
 
 def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage]) -> None:
-    """Disegna gli elementi di una pagina nell'ordine dei livelli (painter in mm)."""
-    layers = page.layers
-    order = [lay.kind for lay in layers]
-    panel_balloon_start = min(
-        (
-            order.index(kind)
-            for kind in ("panels", "balloons")
-            if kind in order and page.layer_visible(kind)
-        ),
-        default=-1,
+    """Disegna gli elementi nell'ordine z usato dalla scena (painter in mm)."""
+    drawable = []
+    drawable.extend(
+        (page.layer_index(panel.layer) * 1000.0 + panel.z, "panel", panel)
+        for panel in page.panels
+        if panel.visible and page.layer_visible(panel.layer)
     )
-    panel_balloon_drawn = False
-    # livelli dal fondo alla superficie
-    for layer_index, kind in enumerate(order):
-        lay = page.layer(kind)
-        if not lay.visible:
-            continue
-        if kind in ("panels", "balloons"):
-            if panel_balloon_drawn or layer_index != panel_balloon_start:
-                continue
-            panel_balloon_drawn = True
-            drawable = []
-            if page.layer_visible("panels"):
-                drawable.extend(
-                    (page.layer_index(panel.layer) * 1000.0 + panel.z, "panel", panel)
-                    for panel in page.panels
-                    if panel.visible
-                )
-            if page.layer_visible("balloons"):
-                drawable.extend(
-                    (page.layer_index("balloons") * 1000.0 + balloon.z, "balloon", balloon)
-                    for balloon in page.balloons
-                    if balloon.visible
-                )
-            for _z, element_kind, element in sorted(drawable, key=lambda entry: entry[0]):
-                if element_kind == "panel":
-                    panel = element
-                    img = images.get(panel.id)
-                    if img is not None:
-                        R.draw_photo_image(painter, img, panel)
-                    elif panel.photo is not None:
-                        painter.save()
-                        painter.setPen(Qt.NoPen)
-                        painter.setBrush(QColor("#e0e0e0"))
-                        b = panel.bounds()
-                        painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
-                        painter.restore()
-                    R.draw_kinetic_lines(painter, panel)
-                    R.draw_panel_border(painter, panel)
-                    if panel.caption.enabled:
-                        R.draw_caption(painter, panel)
-                else:
-                    R.draw_balloon(painter, element)
-        elif kind == "panels":
-            for panel in sorted(page.panels, key=lambda p: p.z):
-                if not panel.visible:
-                    continue
-                img = images.get(panel.id)
-                if img is not None:
-                    R.draw_photo_image(painter, img, panel)
-                elif panel.photo is not None:
-                    painter.save()
-                    painter.setPen(Qt.NoPen)
-                    painter.setBrush(QColor("#e0e0e0"))
-                    b = panel.bounds()
-                    painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
-                    painter.restore()
-                R.draw_kinetic_lines(painter, panel)
-                R.draw_panel_border(painter, panel)
-                if panel.caption.enabled:
-                    R.draw_caption(painter, panel)
+    drawable.extend(
+        (page.layer_index("balloons") * 1000.0 + balloon.z, "balloon", balloon)
+        for balloon in page.balloons
+        if balloon.visible and page.layer_visible("balloons")
+    )
+    drawable.extend(
+        (page.layer_index("text") * 1000.0 + box.z, "text", box)
+        for box in page.texts
+        if box.visible and page.layer_visible("text")
+    )
+    if page.title.enabled and page.layer_visible("title"):
+        drawable.append(
+            (page.layer_index("title") * 1000.0 + 10000.0 + page.title.z, "title", page.title)
+        )
+
+    for _z, kind, element in sorted(drawable, key=lambda entry: entry[0]):
+        if kind == "panel":
+            panel = element
+            img = images.get(panel.id)
+            if img is not None:
+                R.draw_photo_image(painter, img, panel)
+            elif panel.photo is not None:
+                painter.save()
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor("#e0e0e0"))
+                b = panel.bounds()
+                painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
+                painter.restore()
+            R.draw_kinetic_lines(painter, panel)
+            R.draw_panel_border(painter, panel)
+            if panel.caption.enabled:
+                R.draw_caption(painter, panel)
+        elif kind == "balloon":
+            R.draw_balloon(painter, element)
         elif kind == "text":
-            for box in sorted(page.texts, key=lambda t: t.z):
-                R.draw_textbox(painter, box)
-        elif kind == "title":
-            if page.title.enabled:
-                R.draw_title(painter, page.title)
+            R.draw_textbox(painter, element)
+        else:
+            R.draw_title(painter, element)
 
 
 def _tile_has_content(
@@ -345,7 +313,7 @@ def _tile_has_content(
     def hits(b) -> bool:
         return not (b.right < x0 or b.x > x1 or b.bottom < y0 or b.y > y1)
 
-    if page.layer_visible("panels") and any(p.visible and hits(p.bounds()) for p in page.panels):
+    if any(p.visible and page.layer_visible(p.layer) and hits(p.bounds()) for p in page.panels):
         return True
     if page.layer_visible("balloons") and any(b.visible and hits(b.bounds()) for b in page.balloons):
         return True

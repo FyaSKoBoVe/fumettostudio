@@ -152,33 +152,6 @@ class AddElementCommand(QUndoCommand):
         self._remove(self._element)
 
 
-class RemoveElementCommand(QUndoCommand):
-    """Elimina un elemento (``redo`` rimuove, ``undo`` ripristina).
-
-    Il controller inserisce l'elemento *prima* di creare il comando e lo stack
-    considera già eseguito il ``redo``: il primo annullamento lo rimuove.
-    """
-
-    def __init__(
-        self, text: str, add_fn: Callable[[Any], None], remove_fn: Callable[[Any], None], element: Any
-    ) -> None:
-        super().__init__(text)
-        self._add = add_fn
-        self._remove = remove_fn
-        self._element = element
-        self._first = True
-
-    def redo(self) -> None:
-        if self._first:
-            # il primo "redo" è la rimozione già eseguita dal controller
-            self._first = False
-            return
-        self._remove(self._element)
-
-    def undo(self) -> None:
-        self._add(self._element)
-
-
 class GeometryCommand(EditorCommand):
     """Spostamento/ridimensionamento di una vignetta (con snap)."""
 

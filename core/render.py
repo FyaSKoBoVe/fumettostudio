@@ -4,10 +4,8 @@ Lo stesso modulo serve a tre scenari:
 
 1. anteprima nell'editor (``QGraphicsItem.paint`` a DPI di schermo),
 2. tile rasterizzate per l'esportazione PNG,
-3. **render vettoriale nei PDF**: in quel caso la scala è
-   ``1 mm = 72/25.4 pt`` e i font sono quelli Qt caricati, il testo viene poi
-   emesso in output come ``QPainterPath`` (contorni) così non serve incorporare
-   il TTF ma il testo resta vettoriale e perfettamente identico all'anteprima.
+3. rendering per l'esportazione PDF: le pagine vengono rasterizzate dal modulo
+   di esportazione usando le stesse primitive di disegno.
 
 Convenzione: il painter arriva **già trasformato in millimetri** (1 unità = 1 mm),
 con origine nell'angolo in alto a sinistra della pagina.
@@ -54,27 +52,6 @@ _UNITS_PER_MM: float = 1.0
 
 PX_PER_PT: float = 25.4 / 72.0 * 10.0
 """Pixel per punto tipografico nelle metriche dei layout Qt (1 pt = 3,5277 px)."""
-
-
-def _detect_ui_dpi() -> float:
-    """DPI logico dell'applicazione (pixel per pollice dei font Qt)."""
-    try:
-        from PySide6.QtGui import QGuiApplication
-
-        app = QGuiApplication.instance()
-        if app is not None:
-            screen = app.primaryScreen()
-            if screen is not None:
-                dpi = float(screen.logicalDotsPerInchX())
-                if dpi > 1.0:
-                    return dpi
-    except Exception:  # pragma: no cover - ambienti senza schermo
-        pass
-    return 96.0
-
-
-# NB: dopo la creazione di QApplication chiamare ``refresh_ui_dpi()`` per
-# aggiornare il valore (Windows con scaling 125/150%, ecc.).
 
 
 # ---------------------------------------------------------------------------

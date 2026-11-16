@@ -856,7 +856,7 @@ class TestGuides(unittest.TestCase):
         return controller.scene
 
     def test_guide(self) -> None:
-        from PySide6.QtCore import QPointF, QRectF
+        from PySide6.QtCore import QPointF
 
         scene = self._scene()
         scene.add_guide("v", 100)
@@ -1339,7 +1339,7 @@ class TestPageTitleFormat(unittest.TestCase):
 
 
 class TestPanelBalloonOrdering(unittest.TestCase):
-    """Comandi di profondità condivisi fra vignette e fumetti."""
+    """Comandi di profondità condivisi fra gli elementi della pagina."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1359,13 +1359,17 @@ class TestPanelBalloonOrdering(unittest.TestCase):
         controller.add_element(panel)
         controller.add_element(balloon)
         controller.add_element(other_panel)
+        title_item = controller.scene.item_for(controller.page.title)
 
         controller.bring_to_front(panel)
         self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        self.assertGreater(controller.scene.item_for(panel).zValue(), title_item.zValue())
         controller.move_behind(panel)
-        self.assertLess(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        self.assertLess(controller.scene.item_for(panel).zValue(), title_item.zValue())
+        self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
         controller.undo.undo()
         self.assertGreater(controller.scene.item_for(panel).zValue(), controller.scene.item_for(balloon).zValue())
+        self.assertGreater(controller.scene.item_for(panel).zValue(), title_item.zValue())
         controller.send_to_back(other_panel)
         self.assertLess(controller.scene.item_for(other_panel).zValue(), controller.scene.item_for(panel).zValue())
 
@@ -1423,6 +1427,119 @@ class TestPanelBalloonOrdering(unittest.TestCase):
         self.assertLess(text_item.zValue(), balloon_item.zValue())
         controller.undo.redo()
         self.assertGreater(text_item.zValue(), balloon_item.zValue())
+
+    def test_comandi_ordine_titolo_con_undo_redo(self) -> None:
+        from models.document import Balloon, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        balloon = Balloon()
+        text = TextBox()
+        controller.add_element(balloon)
+        controller.add_element(text)
+        title = controller.page.title
+        title_item = controller.scene.item_for(title)
+        balloon_item = controller.scene.item_for(balloon)
+        text_item = controller.scene.item_for(text)
+        original_z = title.z
+
+        controller.bring_to_front(title)
+        front_z = title.z
+        self.assertGreater(title_item.zValue(), balloon_item.zValue())
+        self.assertGreater(title_item.zValue(), text_item.zValue())
+        controller.undo.undo()
+        self.assertEqual(title.z, original_z)
+        controller.undo.redo()
+        self.assertEqual(title.z, front_z)
+        self.assertGreater(title_item.zValue(), balloon_item.zValue())
+        self.assertGreater(title_item.zValue(), text_item.zValue())
+
+        controller.send_to_back(title)
+        back_z = title.z
+        self.assertLess(title_item.zValue(), balloon_item.zValue())
+        self.assertLess(title_item.zValue(), text_item.zValue())
+        controller.undo.undo()
+        self.assertEqual(title.z, front_z)
+        controller.undo.redo()
+        self.assertEqual(title.z, back_z)
+        self.assertLess(title_item.zValue(), balloon_item.zValue())
+        self.assertLess(title_item.zValue(), text_item.zValue())
+        controller.bring_to_front(balloon)
+        self.assertGreater(balloon_item.zValue(), title_item.zValue())
+
+    def test_sposta_titolo_di_un_posto_con_undo_redo(self) -> None:
+        from models.document import Balloon, TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        balloon = Balloon()
+        text = TextBox()
+        controller.add_element(balloon)
+        controller.add_element(text)
+        title = controller.page.title
+        title_item = controller.scene.item_for(title)
+        balloon_item = controller.scene.item_for(balloon)
+        text_item = controller.scene.item_for(text)
+        original_z = title.z
+
+        controller.move_behind(title)
+        behind_z = title.z
+        self.assertGreater(title_item.zValue(), balloon_item.zValue())
+        self.assertLess(title_item.zValue(), text_item.zValue())
+        controller.undo.undo()
+        self.assertEqual(title.z, original_z)
+        controller.undo.redo()
+        self.assertEqual(title.z, behind_z)
+        self.assertGreater(title_item.zValue(), balloon_item.zValue())
+        self.assertLess(title_item.zValue(), text_item.zValue())
+
+        controller.move_forward(title)
+        forward_z = title.z
+        self.assertGreater(title_item.zValue(), balloon_item.zValue())
+        self.assertGreater(title_item.zValue(), text_item.zValue())
+        controller.undo.undo()
+        self.assertEqual(title.z, behind_z)
+        controller.undo.redo()
+        self.assertEqual(title.z, forward_z)
+        self.assertGreater(title_item.zValue(), balloon_item.zValue())
+
+    def test_menu_contestuale_include_comandi_ordine_per_titolo(self) -> None:
+        from models.document import Balloon, TextBox
+        from PySide6.QtWidgets import QMenu
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        controller = window.controller
+        balloon = Balloon()
+        text = TextBox()
+        controller.add_element(balloon)
+        controller.add_element(text)
+        title = controller.page.title
+        title_item = controller.scene.item_for(title)
+        balloon_item = controller.scene.item_for(balloon)
+        text_item = controller.scene.item_for(text)
+        context_menu = QMenu()
+        controller.populate_context_menu(context_menu, title_item)
+        actions = {action.text(): action for action in context_menu.actions()}
+
+        self.assertIn("Porta in primo piano", actions)
+        self.assertIn("Sposta in avanti", actions)
+        self.assertIn("Sposta dietro", actions)
+        self.assertIn("Sposta sul fondo", actions)
+        original_z = title.z
+
+        actions["Sposta sul fondo"].trigger()
+        back_z = title.z
+        self.assertLess(title_item.zValue(), balloon_item.zValue())
+        self.assertLess(title_item.zValue(), text_item.zValue())
+        controller.undo.undo()
+        self.assertEqual(title.z, original_z)
+        controller.undo.redo()
+        self.assertEqual(title.z, back_z)
+        self.assertLess(title_item.zValue(), balloon_item.zValue())
+        self.assertLess(title_item.zValue(), text_item.zValue())
 
 
 class TestPanelAlignment(unittest.TestCase):

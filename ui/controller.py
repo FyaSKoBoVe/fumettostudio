@@ -33,7 +33,7 @@ from ui import photo_pipeline as pp
 from ui.canvas import EditorView, PhotoPreviewManager
 from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem
 from ui.scene import PageScene
-from ui.undo import AddElementCommand, EditorCommand, RemoveElementCommand, restore, snapshot
+from ui.undo import AddElementCommand, EditorCommand, restore, snapshot
 from ui.workers import EffectRunner
 
 
@@ -1287,7 +1287,7 @@ class EditorController(QObject):
         return candidates
 
     def _ordered_depth_items(self, targets: list) -> list:
-        items = self.page.panels + self.page.balloons + self.page.texts
+        items = self.page.panels + self.page.balloons + self.page.texts + [self.page.title]
         for target in targets:
             if all(target is not item for item in items):
                 items.append(target)
@@ -1347,12 +1347,9 @@ class EditorController(QObject):
 
     def _collection_for(self, element) -> list:
         page = self.page
-        if any(
-            candidate is element
-            for collection in (page.panels, page.balloons, page.texts)
-            for candidate in collection
-        ):
-            return page.panels + page.balloons + page.texts
+        items = page.panels + page.balloons + page.texts + [page.title]
+        if element is page.title or any(candidate is element for candidate in items):
+            return items
         return []
 
     def _set_deleted_objects(self, elements: list, groups: list[dict], deleted: bool) -> None:

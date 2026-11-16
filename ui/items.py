@@ -170,7 +170,7 @@ def _paint_lock_indicator(
     if unit <= 0:
         return
 
-    icon_w, icon_h = 11.0 * unit, 13.0 * unit
+    icon_w = 11.0 * unit
     x, y = width - icon_w - unit, unit
     painter.save()
     if abs(rotation_deg) > 0.01:
