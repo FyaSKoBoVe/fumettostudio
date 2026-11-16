@@ -66,6 +66,7 @@ class TestKineticLines(unittest.TestCase):
                 focus_x=0.2,
                 focus_y=0.7,
                 dashed=True,
+                focal_distance_mm=12.0,
                 density=36,
                 speed_area_width_mm=42.0,
                 speed_area_height_mm=16.0,
@@ -75,15 +76,227 @@ class TestKineticLines(unittest.TestCase):
         self.assertEqual(len(restored.kinetic_lines), 1)
         self.assertEqual(restored.kinetic_lines[0].to_dict(), panel.kinetic_lines[0].to_dict())
         legacy = KineticLines.from_dict({"preset": "radial"})
-        self.assertEqual(legacy.outer_length_mm, 25.0)
+        self.assertEqual(legacy.length_mm, 80.0)
+        self.assertEqual(legacy.focal_distance_mm, 0.0)
+        self.assertEqual(legacy.focal_zigzag_amplitude_mm, 3.0)
+        self.assertEqual(legacy.focal_zigzag_points, 8)
+        self.assertEqual(KineticLines.from_dict({"focal_distance_mm": -3}).focal_distance_mm, 0.0)
+        self.assertEqual(KineticLines.from_dict({"edge_distance_mm": -3}).edge_distance_mm, 0.0)
+        self.assertEqual(
+            KineticLines.from_dict({"focal_zigzag_amplitude_mm": -2}).focal_zigzag_amplitude_mm,
+            0.0,
+        )
+        self.assertEqual(KineticLines.from_dict({"focal_zigzag_points": 100}).focal_zigzag_points, 32)
+        legacy_radial = KineticLines.from_dict({"preset": "radial", "length_mm": 80, "outer_length_mm": 25})
+        self.assertEqual(legacy_radial.length_mm, 25.0)
         self.assertEqual(Panel.from_dict({"name": "legacy"}).kinetic_lines, [])
+
+    def test_distanza_focale_zoom_ha_profilo_a_zigzag_regolabile(self) -> None:
+        from core.render import _zoom_focal_distance
+
+        effect = KineticLines(
+            preset="zoom",
+            focal_distance_mm=8.0,
+            focal_zigzag_amplitude_mm=3.0,
+            focal_zigzag_points=6,
+        )
+        period = math.tau / effect.focal_zigzag_points
+        valley = _zoom_focal_distance(effect, 0.0, 0.0)
+        peak = _zoom_focal_distance(effect, period / 2.0, 0.0)
+        next_valley = _zoom_focal_distance(effect, period, 0.0)
+
+        self.assertAlmostEqual(valley, 5.0)
+        self.assertAlmostEqual(peak, 11.0)
+        self.assertAlmostEqual(next_valley, valley)
+        effect.focal_zigzag_amplitude_mm = 0.0
+        self.assertAlmostEqual(_zoom_focal_distance(effect, period / 2.0, 0.0), 8.0)
+
+    def test_zoom_rispetta_la_distanza_dal_punto_focale(self) -> None:
+        panel = Panel(x=0, y=0, w=100, h=100)
+        effect = KineticLines(
+            id="zoom-focus-gap",
+            preset="zoom",
+            focus_x=0.5,
+            focus_y=0.5,
+            direction_deg=0.0,
+            density=48,
+            length_mm=100,
+            focal_distance_mm=10,
+            stroke_mm=0.4,
+            color="#e00000",
+            opacity=1.0,
+        )
+        panel.kinetic_lines = [effect]
+        image = QImage(400, 400, QImage.Format_ARGB32)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.scale(4.0, 4.0)
+        draw_kinetic_lines(painter, panel)
+        painter.end()
+
+        center = QPointF(200, 200)
+        near_focus_pixels = [
+            image.pixelColor(x, y)
+            for y in range(image.height())
+            for x in range(image.width())
+            if math.hypot(x - center.x(), y - center.y()) < 7 * 4
+        ]
+        self.assertFalse(any(color.red() > 150 and color.green() < 80 and color.alpha() > 0 for color in near_focus_pixels))
+
+    def test_lunghezza_radiali_e_zoom_corrisponde_al_tratto_renderizzato(self) -> None:
+        for preset in ("radial", "zoom"):
+            with self.subTest(preset=preset):
+                panel = Panel(x=0, y=0, w=100, h=100)
+                panel.kinetic_lines = [
+                    KineticLines(
+                        id=f"{preset}-actual-length",
+                        preset=preset,
+                        focus_x=0.5,
+                        focus_y=0.5,
+                        density=1,
+                        length_mm=20,
+                        focal_distance_mm=5,
+                        focal_zigzag_amplitude_mm=0,
+                        edge_distance_mm=10,
+                        stroke_mm=0.4,
+                        color="#e00000",
+                        opacity=1.0,
+                    )
+                ]
+                image = QImage(400, 400, QImage.Format_ARGB32)
+                image.fill(0)
+                painter = QPainter(image)
+                painter.scale(4.0, 4.0)
+                draw_kinetic_lines(painter, panel)
+                painter.end()
+
+                red_x = [
+                    x
+                    for y in range(image.height())
+                    for x in range(image.width())
+                    if (color := image.pixelColor(x, y)).red() > 150 and color.green() < 80 and color.alpha() > 0
+                ]
+                self.assertTrue(red_x)
+                self.assertAlmostEqual(max(red_x) - min(red_x), 80, delta=4)
+
+    def test_pannello_mostra_distanza_focale_solo_per_zoom(self) -> None:
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.kinetic_panel import KineticLinesPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        controller.add_element(panel)
+        effect = KineticLines(preset="radial")
+        panel.kinetic_lines = [effect]
+        editor = KineticLinesPanel(controller)
+        editor.show_element(panel)
+        row = editor._control_rows["focal_distance_mm"]
+
+        self.assertEqual(row.label.text(), "Distanza dal punto focale")
+        self.assertFalse(row.isEnabled())
+        editor.effect_combo.setCurrentIndex(0)
+        panel.kinetic_lines[0].preset = "zoom"
+        editor.show_element(panel, selected_id=effect.id)
+        row = editor._control_rows["focal_distance_mm"]
+        self.assertTrue(row.isEnabled())
+        row.spin.setValue(12)
+        self.assertEqual(panel.kinetic_lines[0].focal_distance_mm, 12)
+
+    def test_pannello_mostra_regolazioni_zigzag_solo_per_zoom(self) -> None:
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.kinetic_panel import KineticLinesPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        controller.add_element(panel)
+        effect = KineticLines(preset="radial")
+        panel.kinetic_lines = [effect]
+        editor = KineticLinesPanel(controller)
+        editor.show_element(panel)
+
+        amplitude = editor._control_rows["focal_zigzag_amplitude_mm"]
+        points = editor._control_rows["focal_zigzag_points"]
+        self.assertFalse(amplitude.isEnabled())
+        self.assertFalse(points.isEnabled())
+
+        effect.preset = "zoom"
+        editor.show_element(panel, selected_id=effect.id)
+        amplitude = editor._control_rows["focal_zigzag_amplitude_mm"]
+        points = editor._control_rows["focal_zigzag_points"]
+        self.assertTrue(amplitude.isEnabled())
+        self.assertTrue(points.isEnabled())
+        amplitude.spin.setValue(5.5)
+        points.spin.setValue(12)
+        self.assertEqual(panel.kinetic_lines[0].focal_zigzag_amplitude_mm, 5.5)
+        self.assertEqual(panel.kinetic_lines[0].focal_zigzag_points, 12)
+
+    def test_pannello_mostra_distanza_bordo_solo_per_zoom_e_radiali(self) -> None:
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.kinetic_panel import KineticLinesPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        controller.add_element(panel)
+        effect = KineticLines(preset="speed")
+        panel.kinetic_lines = [effect]
+        editor = KineticLinesPanel(controller)
+        editor.show_element(panel)
+        row = editor._control_rows["edge_distance_mm"]
+
+        self.assertEqual(row.label.text(), "Distanza dal bordo")
+        self.assertFalse(row.isEnabled())
+        for preset in ("radial", "zoom"):
+            effect.preset = preset
+            editor.show_element(panel, selected_id=effect.id)
+            row = editor._control_rows["edge_distance_mm"]
+            self.assertTrue(row.isEnabled())
+            row.spin.setValue(14)
+            self.assertEqual(panel.kinetic_lines[0].edge_distance_mm, 14)
+
+    def test_zoom_e_radiali_lasciano_libera_la_distanza_dal_bordo(self) -> None:
+        for preset in ("radial", "zoom"):
+            with self.subTest(preset=preset):
+                panel = Panel(x=0, y=0, w=100, h=100)
+                panel.kinetic_lines = [
+                    KineticLines(
+                        id=f"{preset}-edge-gap",
+                        preset=preset,
+                        focus_x=0.5,
+                        focus_y=0.5,
+                        density=64,
+                        length_mm=100,
+                        edge_distance_mm=10,
+                        stroke_mm=0.4,
+                        color="#e00000",
+                        opacity=1.0,
+                    )
+                ]
+                image = QImage(400, 400, QImage.Format_ARGB32)
+                image.fill(0)
+                painter = QPainter(image)
+                painter.scale(4.0, 4.0)
+                draw_kinetic_lines(painter, panel)
+                painter.end()
+
+                edge_band = [
+                    image.pixelColor(x, y)
+                    for y in range(image.height())
+                    for x in range(image.width())
+                    if x < 20 or x >= 380 or y < 20 or y >= 380
+                ]
+                self.assertFalse(
+                    any(color.red() > 150 and color.green() < 80 and color.alpha() > 0 for color in edge_band)
+                )
 
     def test_raggi_radiali_partono_dal_bordo_e_lasciano_libero_il_fuoco(self) -> None:
         panel = Panel(x=10, y=10, w=50, h=40)
         panel.kinetic_lines = [
             KineticLines(
                 preset="radial",
-                outer_length_mm=5.0,
+                length_mm=5.0,
                 stroke_mm=0.35,
                 color="#e00000",
                 opacity=1.0,
@@ -241,11 +454,11 @@ class TestKineticLines(unittest.TestCase):
         self.assertEqual(editor.effect_combo.currentData(), selected_effect_id)
 
         editor.effect_combo.setCurrentIndex(0)
-        self.assertTrue(editor._control_rows["outer_length_mm"].isEnabled())
-        editor._control_rows["outer_length_mm"].spin.setValue(18)
-        self.assertEqual(panel.kinetic_lines[0].outer_length_mm, 18)
+        self.assertTrue(editor._control_rows["length_mm"].isEnabled())
+        editor._control_rows["length_mm"].spin.setValue(18)
+        self.assertEqual(panel.kinetic_lines[0].length_mm, 18)
         editor.effect_combo.setCurrentIndex(1)
-        self.assertFalse(editor._control_rows["outer_length_mm"].isEnabled())
+        self.assertTrue(editor._control_rows["length_mm"].isEnabled())
         self.assertTrue(editor._control_rows["speed_area_height_mm"].isEnabled())
         self.assertTrue(editor._control_rows["speed_area_width_mm"].isEnabled())
         editor._control_rows["speed_area_height_mm"].spin.setValue(18)

@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np
 
-from core.templates import TemplateLibrary, apply_template_to_page, template_from_page
+from core.templates import TemplateLibrary, apply_template_to_page, template_from_page, template_sort_key
 from core.effect_presets import EffectPresetLibrary
 from models.document import ComicDocument, Page, Panel, PhotoState
 
@@ -200,7 +200,10 @@ class TestEffectPresetLibrary(unittest.TestCase):
         self.assertIsNotNone(tabs)
         self.assertEqual(window.dockWidgetArea(dock), Qt.RightDockWidgetArea)
         self.assertGreaterEqual(dock.minimumWidth(), 360)
-        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Proprietà", "Effetti"])
+        self.assertEqual(
+            [tabs.tabText(i) for i in range(tabs.count())],
+            ["Proprietà", "Effetti", "Linee cinetiche"],
+        )
         self.assertIs(tabs.currentWidget(), window.properties)
 
         panel = Panel(photo=PhotoState(path="immagine-di-test.png"))
@@ -351,6 +354,11 @@ class TestTemplates(unittest.TestCase):
         names = [t.name for t in self.lib.all()]
         self.assertEqual(len(names), 23)
         self.assertTrue(any("splash" in n.lower() for n in names))
+        classic = sorted(
+            (template for template in self.lib.all() if template.name.startswith("Classico ")),
+            key=template_sort_key,
+        )
+        self.assertEqual([template.name for template in classic], [f"Classico {index}" for index in range(1, 10)])
         for name in (
             "Classico 1",
             "Layout open",
@@ -363,11 +371,11 @@ class TestTemplates(unittest.TestCase):
             "Manga style 2",
             "Classico 3",
             "Classico 4",
-            "Classica 5",
-            "Classica 6",
-            "Classica 7",
-            "Classica 8",
-            "Classica 9",
+            "Classico 5",
+            "Classico 6",
+            "Classico 7",
+            "Classico 8",
+            "Classico 9",
             "Oblique x3",
             "Obliquo x4",
         ):
@@ -381,7 +389,7 @@ class TestTemplates(unittest.TestCase):
         for name in ("Zeta layout", "Alfa layout"):
             self.lib.add(template_from_page(page, name))
 
-        expected = sorted((template.name for template in self.lib.all()), key=str.casefold)
+        expected = [template.name for template in sorted(self.lib.all(), key=template_sort_key)]
         manager = TemplateManagerDialog(self.lib)
         manager_names = [
             manager.list.item(index).text() for index in range(manager.list.count())
@@ -404,6 +412,27 @@ class TestTemplates(unittest.TestCase):
             if not action.isSeparator() and action not in (window.act_save_template, window.act_manage_templates)
         ]
         self.assertEqual(menu_names, expected)
+
+    def test_anteprima_template_si_aggiorna_al_passaggio_del_mouse(self) -> None:
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        window.controller.templates = lambda: self.lib
+        window.tools_panel.reload_templates()
+        window.show()
+        self.app.processEvents()
+
+        selector = window.tools_panel.templates
+        selector.template_hovered.emit(0)
+        self.app.processEvents()
+
+        preview = window.tools_panel._template_preview
+        self.assertTrue(preview.isVisible())
+        self.assertEqual(window.tools_panel._template_preview_name.text(), selector.itemText(0))
+        self.assertFalse(window.tools_panel._template_preview_image.pixmap().isNull())
+        selector.popup_hidden.emit()
+        self.assertFalse(preview.isVisible())
 
     def test_template_crea_vignette_con_nome_e_bloccate_sbloccabili(self) -> None:
         from PySide6.QtWidgets import QCheckBox
@@ -458,6 +487,29 @@ class TestTemplates(unittest.TestCase):
         controller.undo.redo()
         self.assertFalse(first.locked)
         self.assertFalse(second.locked)
+
+    def test_azione_sblocca_tutti_gli_elementi_bloccati_selezionati(self) -> None:
+        from ui.main_window import MainWindow
+
+        doc = ComicDocument()
+        panels = [
+            Panel(x=20 + index * 50, y=20, w=40, h=30, locked=True)
+            for index in range(3)
+        ]
+        doc.pages[0].panels.extend(panels)
+        window = MainWindow(doc)
+
+        for panel in panels:
+            window.controller.scene.item_for(panel).setSelected(True)
+        self.assertEqual(len(window.controller.selected_elements()), len(panels))
+
+        window.act_lock.trigger()
+
+        self.assertTrue(all(not panel.locked for panel in panels))
+        window.controller.undo.undo()
+        self.assertTrue(all(panel.locked for panel in panels))
+        window.controller.undo.redo()
+        self.assertTrue(all(not panel.locked for panel in panels))
 
     def test_tema_scuro_migliora_contrasto_dei_pulsanti(self) -> None:
         from PySide6.QtCore import Qt
@@ -798,6 +850,7 @@ class TestGuides(unittest.TestCase):
         from ui.controller import EditorController
 
         doc = ComicDocument()
+        doc.pages[0].title.enabled = False
         controller = EditorController(doc)
         controller.load_page(0)
         return controller.scene
@@ -1085,6 +1138,23 @@ class TestPageTitleFormat(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
 
         cls.app = QApplication.instance() or QApplication([])
+
+    def test_file_e_toolbar_usano_anteprima_esporta_senza_azione_pdf_separata(self) -> None:
+        from PySide6.QtWidgets import QToolBar
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        file_menu = next(action.menu() for action in window.menuBar().actions() if action.text() == "&File")
+        file_labels = [action.text() for action in file_menu.actions()]
+        toolbar = window.findChild(QToolBar, "toolbar_main")
+        toolbar_labels = [action.text() for action in toolbar.actions()]
+
+        self.assertIn("Anteprima/Esporta…", file_labels)
+        self.assertNotIn("Esporta PDF…", file_labels)
+        self.assertIn("Anteprima/Esporta…", toolbar_labels)
+        self.assertNotIn("Esporta PDF…", toolbar_labels)
+        self.assertFalse(hasattr(window, "act_export_pdf"))
 
     def test_pagine_aggiunte_ereditano_titolo_e_banner_riempie_contenuto(self) -> None:
         from ui.controller import EditorController
@@ -1908,6 +1978,31 @@ class TestObjectGroups(unittest.TestCase):
         self.assertAlmostEqual(second.x, 100)
         self.assertAlmostEqual(second.h, 20)
 
+    def test_selezione_multipla_di_elementi_bloccati_evidenzia_l_intero_gruppo(self) -> None:
+        from PySide6.QtCore import QRectF
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        first = Panel(x=20, y=30, w=40, h=20, locked=True)
+        second = Panel(x=100, y=80, w=50, h=20, locked=True)
+        controller.add_element(first)
+        controller.add_element(second)
+        controller.scene.item_for(first).setSelected(True)
+        controller.scene.item_for(second).setSelected(True)
+
+        selection = controller.scene._group_selection_item
+        self.assertTrue(selection.isVisible())
+        self.assertCountEqual(selection._elements, [first, second])
+        self.assertEqual(selection._selection_rect, QRectF(20, 30, 130, 70))
+        self.assertFalse(selection._can_resize)
+        self.assertIsNone(selection._handle_at(selection._handle_centers()["e"]))
+
+        controller.toggle_lock()
+        self.assertFalse(first.locked)
+        self.assertFalse(second.locked)
+
     def test_contorno_selezione_segue_il_trascinamento_prima_del_rilascio(self) -> None:
         from PySide6.QtCore import QPointF, QRectF
         from ui.main_window import MainWindow
@@ -2025,6 +2120,31 @@ class TestObjectGroups(unittest.TestCase):
                 self.assertAlmostEqual(element.h, original_height)
                 controller.undo.undo()
                 self.assertAlmostEqual(element.w, original_width)
+
+    def test_ridimensionamento_verticale_textbox_usa_dimensione_casella(self) -> None:
+        from PySide6.QtCore import QPointF
+        from models.document import TextBox
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        textbox = TextBox(x=140, y=20, w=40, h=30)
+        controller.add_element(textbox)
+        controller.scene.refresh_from_models()
+        controller.scene.item_for(textbox).setSelected(True)
+
+        selection = controller.scene._group_selection_item
+        start = selection._handle_centers()["s"]
+        end = start + QPointF(0, 8)
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+
+        self.assertAlmostEqual(textbox.w, 40)
+        self.assertAlmostEqual(textbox.h, 38)
+        controller.undo.undo()
+        self.assertAlmostEqual(textbox.h, 30)
 
     def test_ridimensionamento_lato_vignetta_scala_tutto_il_gruppo(self) -> None:
         from models.document import ElementGroup, TextBox
@@ -2293,9 +2413,9 @@ class TestPolygon(unittest.TestCase):
         painter.end()
 
         handle = image.pixelColor(round(panel.x + panel.w), round(panel.y + panel.h / 2))
-        self.assertGreater(handle.red(), 180)
-        self.assertGreater(handle.green(), 130)
-        self.assertLess(handle.blue(), 100)
+        self.assertGreater(handle.blue(), 180)
+        self.assertLess(handle.red(), 100)
+        self.assertGreater(handle.green(), 80)
 
     def test_ridimensionamento_agisce_solo_sulla_vignetta_agganciata(self) -> None:
         from PySide6.QtCore import QPointF

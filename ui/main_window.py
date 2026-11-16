@@ -19,13 +19,14 @@ import sys
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDockWidget,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -218,6 +219,8 @@ class ToolsPanel(QWidget):
 
     def reload_templates(self, select_id: str | None = None) -> None:
         """Ricarica l'elenco dei template (predefiniti + personalizzati)."""
+        from core.templates import template_sort_key
+
         combo = getattr(self, "templates", None)
         if combo is None:
             return
@@ -225,7 +228,7 @@ class ToolsPanel(QWidget):
         combo.blockSignals(True)
         combo.clear()
         lib = self.controller.templates()
-        for tpl in sorted(lib.all(), key=lambda template: template.name.casefold()):
+        for tpl in sorted(lib.all(), key=template_sort_key):
             label = tpl.name if tpl.builtin else f"★ {tpl.name}"
             combo.addItem(label, tpl.id)
         idx = combo.findData(current)
@@ -253,7 +256,22 @@ class ToolsPanel(QWidget):
             lay.addWidget(b)
 
         lay.addWidget(section_label("Template di pagina", theme_aware=True))
-        self.templates = QComboBox()
+        self.templates = TemplateComboBox()
+        self.templates.setObjectName("pageTemplateSelector")
+        self.templates.template_hovered.connect(self._show_template_preview)
+        self.templates.popup_hidden.connect(self._hide_template_preview)
+        self.templates.activated.connect(lambda _index: self._hide_template_preview())
+        self._template_preview = QFrame(self.window, Qt.ToolTip)
+        self._template_preview.setObjectName("pageTemplatePreview")
+        preview_layout = QVBoxLayout(self._template_preview)
+        preview_layout.setContentsMargins(6, 6, 6, 6)
+        self._template_preview_name = QLabel()
+        self._template_preview_name.setAlignment(Qt.AlignCenter)
+        self._template_preview_image = QLabel()
+        self._template_preview_image.setAlignment(Qt.AlignCenter)
+        preview_layout.addWidget(self._template_preview_name)
+        preview_layout.addWidget(self._template_preview_image)
+        self._template_preview.hide()
         lay.addWidget(self.templates)
         row_tpl = QHBoxLayout()
         b = QPushButton("Applica")
@@ -308,6 +326,57 @@ class ToolsPanel(QWidget):
         self.snap_button.toggled.connect(lambda v: setattr(self.controller.scene, "snap_enabled", v))
         lay.addWidget(self.snap_button)
         lay.addStretch(1)
+
+    def _show_template_preview(self, row: int) -> None:
+        template_id = self.templates.itemData(row)
+        template = self.controller.templates().get(template_id) if template_id else None
+        if template is None:
+            self._hide_template_preview()
+            return
+
+        from ui.template_dialogs import template_thumbnail
+
+        self._template_preview_name.setText(template.name)
+        self._template_preview_image.setPixmap(template_thumbnail(template, 110))
+        self._template_preview.adjustSize()
+        position = self.templates.mapToGlobal(self.templates.rect().topRight()) + QPoint(8, 0)
+        screen = QGuiApplication.screenAt(position)
+        if screen is not None:
+            available = screen.availableGeometry()
+            if position.x() + self._template_preview.width() > available.right():
+                position.setX(
+                    self.templates.mapToGlobal(self.templates.rect().topLeft()).x()
+                    - self._template_preview.width()
+                    - 8
+                )
+            if position.y() + self._template_preview.height() > available.bottom():
+                position.setY(available.bottom() - self._template_preview.height())
+        self._template_preview.move(position)
+        self._template_preview.show()
+        self._template_preview.raise_()
+
+    def _hide_template_preview(self) -> None:
+        self._template_preview.hide()
+
+
+class TemplateComboBox(QComboBox):
+    """Selettore template che espone gli eventi di anteprima al passaggio."""
+
+    template_hovered = Signal(int)
+    popup_hidden = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.view().setMouseTracking(True)
+        self.view().entered.connect(self._on_item_entered)
+
+    def _on_item_entered(self, index) -> None:
+        if index.isValid():
+            self.template_hovered.emit(index.row())
+
+    def hidePopup(self) -> None:
+        super().hidePopup()
+        self.popup_hidden.emit()
 
 
 class MainWindow(QMainWindow):
@@ -423,10 +492,9 @@ class MainWindow(QMainWindow):
         self.act_save = self._act("Salva progetto", self.save_project, "Ctrl+S")
         self.act_save_as = self._act("Salva con nome…", self.save_project_as, "Ctrl+Shift+S")
         self.act_import = self._act("Importa foto…", self.choose_photo, "Ctrl+I")
-        self.act_export_pdf = self._act("Esporta PDF…", self.export_pdf, "Ctrl+E")
         self.act_export_page = self._act("Esporta pagina…", self.export_page, "Ctrl+Shift+E")
         self.act_print = self._act("Stampa…", self.print_document, "Ctrl+Shift+P", "🖨")
-        self.act_print_preview = self._act("Anteprima di stampa…", self.print_preview, "Ctrl+P")
+        self.act_print_preview = self._act("Anteprima/Esporta…", self.print_preview, "Ctrl+P")
         self.act_quit = self._act("Esci", self.close, "Ctrl+Q")
         self.act_undo = self._act("Annulla", self.controller.undo.undo, "Ctrl+Z", "↶")
         self.act_redo = self._act("Ripeti", self.controller.undo.redo, "Ctrl+Y", "↷")
@@ -464,7 +532,7 @@ class MainWindow(QMainWindow):
         )
         self.act_group = self._act("Raggruppa", self.controller.group_selection, "Ctrl+G")
         self.act_ungroup = self._act("Separa gruppo", self.controller.ungroup_selection, "Ctrl+Alt+G")
-        self.act_lock = self._act("Blocca/sblocca", lambda: self._with_selection(self.controller.toggle_lock), "Ctrl+L")
+        self.act_lock = self._act("Blocca/sblocca", lambda _checked=False: self.controller.toggle_lock(), "Ctrl+L")
         self.act_crop = self._act(
             "Ritaglia foto", self.controller.toggle_crop_mode, "R", tip="Maniglie sui bordi e trascinamento della foto"
         )
@@ -575,7 +643,7 @@ class MainWindow(QMainWindow):
         for a in (self.act_undo, self.act_redo):
             tb.addAction(a)
         tb.addSeparator()
-        for a in (self.act_print, self.act_print_preview, self.act_export_pdf):
+        for a in (self.act_print, self.act_print_preview):
             tb.addAction(a)
         tb.addSeparator()
         for a in (self.act_zoom_out, self.act_fit, self.act_zoom_in):
@@ -717,7 +785,6 @@ class MainWindow(QMainWindow):
             self.act_import,
             self.act_print,
             self.act_print_preview,
-            self.act_export_pdf,
             self.act_export_page,
         ):
             m.addAction(a)
@@ -839,12 +906,14 @@ class MainWindow(QMainWindow):
 
     def _rebuild_template_menu(self) -> None:
         """Ordina alfabeticamente i template nel menu «Template di pagina»."""
+        from core.templates import template_sort_key
+
         menu = getattr(self, "template_menu", None)
         if menu is None:
             return
         menu.clear()
         self._template_actions = []
-        templates = sorted(self.controller.templates().all(), key=lambda template: template.name.casefold())
+        templates = sorted(self.controller.templates().all(), key=template_sort_key)
         for tpl in templates:
             label = tpl.name if tpl.builtin else f"★ {tpl.name}"
             act = QAction(label, self)
@@ -1178,9 +1247,6 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Errore di stampa", str(exc))
 
-    def export_pdf(self) -> None:
-        self.print_preview()
-
     def export_page(self) -> None:
         from export.image_export import RenderOptions, export_page_image
         from ui.export_dialogs import export_dialog_path, remember_export_path
@@ -1474,9 +1540,8 @@ class MainWindow(QMainWindow):
             "<tr><td><b>← ↑ → ↓</b></td><td>Sposta selezione di 1 mm (Maiusc: 10 mm)</td></tr>"
             "<tr><td><b>Ctrl+Shift+] / [</b></td><td>Porta avanti / In fondo</td></tr>"
             "<tr><td><b>Ctrl+L</b></td><td>Blocca / Sblocca elemento</td></tr>"
-            "<tr><td><b>Ctrl+P</b></td><td>Anteprima di stampa</td></tr>"
+            "<tr><td><b>Ctrl+P</b></td><td>Anteprima/Esporta</td></tr>"
             "<tr><td><b>Ctrl+Shift+P</b></td><td>Stampa</td></tr>"
-            "<tr><td><b>Ctrl+E</b></td><td>Esporta PDF</td></tr>"
             "<tr><td><b>Ctrl+T</b></td><td>Attiva/Disattiva tema scuro</td></tr>"
             "</table>"
         )

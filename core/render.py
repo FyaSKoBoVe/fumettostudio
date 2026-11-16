@@ -1035,6 +1035,14 @@ def draw_caption(painter: QPainter, panel: Panel) -> None:
     painter.restore()
 
 
+def _zoom_focal_distance(effect, angle: float, base_angle: float) -> float:
+    """Distanza dal fuoco modulata in un profilo triangolare a zig-zag."""
+    points = max(3, int(effect.focal_zigzag_points))
+    phase = ((angle - base_angle) / math.tau * points) % 1.0
+    triangle = 1.0 - 4.0 * abs(phase - 0.5)
+    return max(0.0, effect.focal_distance_mm + effect.focal_zigzag_amplitude_mm * triangle)
+
+
 def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
     """Disegna i livelli cinetici vettoriali ritagliati alla sagoma della vignetta."""
     if not panel.kinetic_lines:
@@ -1078,17 +1086,20 @@ def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
                     continue
                 radius = min(positive)
                 if effect.preset == "radial":
-                    length = min(effect.outer_length_mm, radius)
-                    start = radius - length
+                    end = max(0.0, radius - effect.edge_distance_mm)
+                    length = min(effect.length_mm, end)
+                    start = end - length
+                elif effect.preset == "zoom":
+                    end = max(0.0, radius - effect.edge_distance_mm)
+                    focal_distance = _zoom_focal_distance(effect, angle, base_angle)
+                    start = min(end, focal_distance)
+                    length = min(effect.length_mm, end - start)
                 else:
                     length = min(effect.length_mm, radius)
-                if effect.preset == "zoom":
-                    start = max(0.0, radius - length)
-                    length = radius - start
-                elif effect.preset == "impact":
+                if effect.preset == "impact":
                     start = rng.uniform(0.0, max(0.0, radius - length))
                     length = min(length * rng.uniform(0.25, 0.65), radius - start)
-                elif effect.preset != "radial":
+                elif effect.preset not in ("radial", "zoom"):
                     start = 0.0
                 painter.drawLine(
                     QPointF(focus.x() + dx * start, focus.y() + dy * start),

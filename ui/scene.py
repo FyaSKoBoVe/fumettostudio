@@ -58,6 +58,11 @@ class KineticFocusItem(QGraphicsObject):
 
     def sync(self) -> None:
         scene = self._scene_ref
+        if scene.controller is None:
+            self._panel = None
+            self._effect_id = None
+            self.setVisible(False)
+            return
         panel = scene.controller.selection
         effect = next(
             (item for item in panel.kinetic_lines if item.id == scene.active_kinetic_effect_id),
@@ -182,6 +187,9 @@ class GroupSelectionItem(QGraphicsItem):
         self._anchor = QPointF()
         self._initial_width = 0.0
         self._initial_height = 0.0
+        self._initial_handle = QPointF()
+        self._textbox_resize_size: tuple[float, float] | None = None
+        self._can_resize = False
         self.setZValue(100_000.0)
         self.setAcceptedMouseButtons(Qt.LeftButton)
         self.setAcceptHoverEvents(True)
@@ -212,20 +220,20 @@ class GroupSelectionItem(QGraphicsItem):
 
     def shape(self) -> QPainterPath:
         path = QPainterPath()
-        if self.isVisible():
+        if self.isVisible() and self._can_resize:
             for rect in self._handle_rects(self.HANDLE_HIT_SIZE):
                 path.addRect(rect)
         return path
 
     def sync_bounds(self) -> None:
         """Aggiorna contorno e maniglie in base al gruppo effettivamente selezionato."""
-        selected = self._scene_ref.controller.selected_elements()
-        elements = selected if not self._scene_ref.controller.crop_mode else []
-        if not elements or any(getattr(element, "locked", False) for element in elements):
-            elements = []
+        controller = self._scene_ref.controller
+        selected = controller.selected_elements() if controller is not None else []
+        elements = selected if controller is not None and not controller.crop_mode else []
 
         self.prepareGeometryChange()
         self._elements = elements
+        self._can_resize = bool(elements) and not any(getattr(element, "locked", False) for element in elements)
         if elements:
             rects: list[tuple[float, float, float, float]] = []
             for element in elements:
@@ -263,13 +271,16 @@ class GroupSelectionItem(QGraphicsItem):
         painter.setPen(pen)
         painter.setBrush(Qt.NoBrush)
         painter.drawRect(self._selection_rect)
-        painter.setPen(QPen(QColor("#ffffff"), 0.25))
-        painter.setBrush(QColor("#168cff"))
-        for rect in self._handle_rects():
-            painter.drawRect(rect)
+        if self._can_resize:
+            painter.setPen(QPen(QColor("#ffffff"), 0.25))
+            painter.setBrush(QColor("#168cff"))
+            for rect in self._handle_rects():
+                painter.drawRect(rect)
         painter.restore()
 
     def _handle_at(self, pos: QPointF) -> str | None:
+        if not self._can_resize:
+            return None
         return next(
             (
                 name
@@ -297,7 +308,7 @@ class GroupSelectionItem(QGraphicsItem):
         super().hoverLeaveEvent(event)
 
     def mousePressEvent(self, event) -> None:
-        if event.button() != Qt.LeftButton:
+        if event.button() != Qt.LeftButton or not self._can_resize:
             event.ignore()
             return
         pos = event.pos()
@@ -315,9 +326,14 @@ class GroupSelectionItem(QGraphicsItem):
             "w": "e",
             "se": "nw",
         }[self._active_handle]
-        self._anchor = self._handle_centers()[opposite]
+        handles = self._handle_centers()
+        self._initial_handle = handles[self._active_handle]
+        self._anchor = handles[opposite]
         self._initial_width = self._selection_rect.width()
         self._initial_height = self._selection_rect.height()
+        self._textbox_resize_size = None
+        if len(self._elements) == 1 and isinstance(self._elements[0], TextBox):
+            self._textbox_resize_size = (self._elements[0].w, self._elements[0].h)
         self.setCursor(_hand_cursor(True))
         self._scene_ref.controller.begin_group_resize(self._elements)
         event.accept()
@@ -345,15 +361,31 @@ class GroupSelectionItem(QGraphicsItem):
                 axes=tuple(axis for axis, active in (("x", horizontal), ("y", vertical)) if active),
             )
         if horizontal:
-            scale_x = max(
-                0.05,
-                (position.x() - self._anchor.x()) / (horizontal_sign * self._initial_width),
-            )
+            if self._textbox_resize_size is not None:
+                scale_x = max(
+                    0.05,
+                    1.0
+                    + (position.x() - self._initial_handle.x())
+                    / (horizontal_sign * max(self._textbox_resize_size[0], 1e-9)),
+                )
+            else:
+                scale_x = max(
+                    0.05,
+                    (position.x() - self._anchor.x()) / (horizontal_sign * self._initial_width),
+                )
         if vertical:
-            scale_y = max(
-                0.05,
-                (position.y() - self._anchor.y()) / (vertical_sign * self._initial_height),
-            )
+            if self._textbox_resize_size is not None:
+                scale_y = max(
+                    0.05,
+                    1.0
+                    + (position.y() - self._initial_handle.y())
+                    / (vertical_sign * max(self._textbox_resize_size[1], 1e-9)),
+                )
+            else:
+                scale_y = max(
+                    0.05,
+                    (position.y() - self._anchor.y()) / (vertical_sign * self._initial_height),
+                )
         self._scene_ref.controller.update_group_resize(
             scale_x,
             scale_y,
@@ -366,6 +398,7 @@ class GroupSelectionItem(QGraphicsItem):
         if self._active_handle is not None:
             self._scene_ref.controller.finish_group_resize()
             self._active_handle = None
+            self._textbox_resize_size = None
             self.sync_bounds()
             self._update_handle_cursor(event.pos())
             event.accept()
@@ -431,7 +464,7 @@ class PageScene(QGraphicsScene):
         self.page = page
         image_path = page.settings.background_image_path
         self._background_image = QImage(image_path) if image_path else QImage()
-        if image_path and self._background_image.isNull():
+        if image_path and self._background_image.isNull() and self.controller is not None:
             self.controller.status_message.emit(f"Impossibile caricare l'immagine di sfondo: {image_path}")
         w, h = page.settings.size()
         bleed = page.settings.bleed_mm

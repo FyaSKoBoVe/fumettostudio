@@ -159,6 +159,7 @@ class EditorView(QGraphicsView):
         super().__init__(scene, parent)
         self.controller = controller
         self._panning = False
+        self._context_selection_items = ()
         # creazione/trascinamento delle guide personalizzate
         self._dragging_guide = None  # ("v"/"o", indice)
         self._pressing_guide = None
@@ -252,6 +253,9 @@ class EditorView(QGraphicsView):
         super().keyReleaseEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.RightButton:
+            scene = self.scene()
+            self._context_selection_items = tuple(scene.selectedItems()) if scene is not None else ()
         if event.button() == Qt.LeftButton:
             scene = self.scene()
             sp = self.mapToScene(event.pos())
@@ -335,9 +339,19 @@ class EditorView(QGraphicsView):
         menu = QMenu(self)
         scene = self.scene()
         item = self._context_item_at(self.mapToScene(event.pos())) if scene else None
+        self._restore_context_selection_for_item(scene, item)
         if self.controller is not None:
             self.controller.populate_context_menu(menu, item)
         menu.exec(event.globalPos())
+
+    def _restore_context_selection_for_item(self, scene, item) -> None:
+        selected_before_context = self._context_selection_items
+        self._context_selection_items = ()
+        if scene is not None and item is not None and item in selected_before_context:
+            scene.clearSelection()
+            for selected_item in selected_before_context:
+                if selected_item.scene() is scene:
+                    selected_item.setSelected(True)
 
     def _context_item_at(self, scene_pos: QPointF):
         """Trova l'elemento contenuto sotto il cursore, ignorando guide e overlay."""

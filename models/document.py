@@ -278,13 +278,16 @@ class KineticLines:
     direction_deg: float = 0.0
     density: int = 28
     length_mm: float = 80.0
-    outer_length_mm: float = 25.0
     speed_area_width_mm: float = 70.0
     speed_area_height_mm: float = 35.0
     stroke_mm: float = 0.4
     color: str = "#111111"
     opacity: float = 0.7
     dashed: bool = False
+    focal_distance_mm: float = 0.0
+    edge_distance_mm: float = 0.0
+    focal_zigzag_amplitude_mm: float = 3.0
+    focal_zigzag_points: int = 8
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -295,7 +298,10 @@ class KineticLines:
             "direction_deg": self.direction_deg,
             "density": self.density,
             "length_mm": self.length_mm,
-            "outer_length_mm": self.outer_length_mm,
+            "focal_distance_mm": self.focal_distance_mm,
+            "edge_distance_mm": self.edge_distance_mm,
+            "focal_zigzag_amplitude_mm": self.focal_zigzag_amplitude_mm,
+            "focal_zigzag_points": self.focal_zigzag_points,
             "speed_area_width_mm": self.speed_area_width_mm,
             "speed_area_height_mm": self.speed_area_height_mm,
             "stroke_mm": self.stroke_mm,
@@ -310,15 +316,20 @@ class KineticLines:
         for key, value in (data or {}).items():
             if hasattr(effect, key):
                 setattr(effect, key, value)
+        if effect.preset == "radial" and "outer_length_mm" in (data or {}):
+            effect.length_mm = max(1.0, float(data["outer_length_mm"]))
         effect.focus_x = clamp(float(effect.focus_x), 0.0, 1.0)
         effect.focus_y = clamp(float(effect.focus_y), 0.0, 1.0)
         effect.density = max(1, min(120, int(effect.density)))
         effect.length_mm = max(1.0, float(effect.length_mm))
-        effect.outer_length_mm = max(1.0, float(effect.outer_length_mm))
+        effect.focal_distance_mm = max(0.0, float(effect.focal_distance_mm))
         effect.speed_area_width_mm = max(1.0, float(effect.speed_area_width_mm))
         effect.speed_area_height_mm = max(1.0, float(effect.speed_area_height_mm))
         effect.stroke_mm = max(0.05, float(effect.stroke_mm))
         effect.opacity = clamp(float(effect.opacity), 0.0, 1.0)
+        effect.edge_distance_mm = max(0.0, float(effect.edge_distance_mm))
+        effect.focal_zigzag_amplitude_mm = max(0.0, float(effect.focal_zigzag_amplitude_mm))
+        effect.focal_zigzag_points = max(3, min(32, int(effect.focal_zigzag_points)))
         return effect
 
 

@@ -36,7 +36,7 @@ class PrintPreviewDialog(QDialog):
         super().__init__(parent)
         self.doc = doc
         self.page_index = page_index
-        self.setWindowTitle("Anteprima di stampa")
+        self.setWindowTitle("Anteprima/Esporta")
         self.resize(1100, 800)
         lay = QHBoxLayout(self)
         self.preview = QLabel("Preparazione anteprima…")
@@ -70,19 +70,23 @@ class PrintPreviewDialog(QDialog):
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         side.addWidget(self.progress)
+        export_row = QHBoxLayout()
+        self.btn_pdf = QPushButton("Esporta PDF…")
+        self.btn_pdf.clicked.connect(self._export_pdf)
+        self.btn_cbz = QPushButton("Esporta CBZ…")
+        self.btn_cbz.clicked.connect(self._export_cbz)
+        btn_img = QPushButton("Esporta pagina PNG…")
+        btn_img.clicked.connect(self._export_png)
+        for button in (self.btn_pdf, self.btn_cbz, btn_img):
+            export_row.addWidget(button)
         row = QHBoxLayout()
         self.btn_print = QPushButton("Stampa…")
         self.btn_print.clicked.connect(self._print)
-        self.btn_pdf = QPushButton("Esporta PDF…")
-        self.btn_pdf.clicked.connect(self._export_pdf)
-        btn_img = QPushButton("Esporta pagina PNG…")
-        btn_img.clicked.connect(self._export_png)
         btn_close = QPushButton("Chiudi")
         btn_close.clicked.connect(self.reject)
         row.addWidget(self.btn_print)
-        row.addWidget(self.btn_pdf)
-        row.addWidget(btn_img)
         row.addWidget(btn_close)
+        side.addLayout(export_row)
         side.addLayout(row)
         side.addStretch(1)
         lay.addWidget(side_widget)
@@ -300,6 +304,46 @@ class PrintPreviewDialog(QDialog):
             self.btn_pdf.setEnabled(True)
             self.progress.setVisible(False)
         QMessageBox.information(self, "PDF esportato", f"File creato:\n{path}\n({os.path.getsize(path) / 1e6:.1f} MB)")
+
+    def _export_cbz(self) -> None:
+        from export.cbz_export import CBZOptions, export_cbz
+        from ui.export_dialogs import export_dialog_path, remember_export_path
+
+        filename = self.doc.title or "fumetto.cbz"
+        if not filename.lower().endswith(".cbz"):
+            filename += ".cbz"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Esporta CBZ", export_dialog_path(filename), "Comic Book Archive (*.cbz)"
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".cbz"):
+            path += ".cbz"
+        remember_export_path(path)
+        pdf_options = self._options()
+        options = CBZOptions(
+            dpi=pdf_options.dpi,
+            color_mode=pdf_options.color_mode,
+            jpeg_quality=pdf_options.jpeg_quality,
+            lossless=pdf_options.lossless,
+            pages=pdf_options.pages,
+        )
+        self.progress.setVisible(True)
+        self.progress.setValue(0)
+        self.btn_cbz.setEnabled(False)
+        try:
+            export_cbz(self.doc, path, options, lambda f, m: self._progress(f, m))
+        except Exception as exc:  # pragma: no cover
+            QMessageBox.critical(self, "Errore di esportazione", str(exc))
+            return
+        finally:
+            self.btn_cbz.setEnabled(True)
+            self.progress.setVisible(False)
+        QMessageBox.information(
+            self,
+            "CBZ esportato",
+            f"File creato:\n{path}\n({os.path.getsize(path) / 1e6:.1f} MB)",
+        )
 
     def _export_png(self) -> None:
         from export.image_export import RenderOptions, export_page_image

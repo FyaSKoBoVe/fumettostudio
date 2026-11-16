@@ -6,10 +6,10 @@ hiddenimports += collect_submodules('PySide6')
 
 
 a = Analysis(
-    ['/home/massimo/.abacusai-bot/session-home/fumetto/main.py'],
+    ['/home/massimo/Massimo/ProgettiPython/FumettoStudio/main.py'],
     pathex=[],
     binaries=[],
-    datas=[('/home/massimo/.abacusai-bot/session-home/fumetto/assets/fonts', 'assets/fonts'), ('/home/massimo/.abacusai-bot/session-home/fumetto/assets', 'assets')],
+    datas=[('/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/fonts', 'assets/fonts'), ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets', 'assets'), ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/core/builtin_templates.json', 'core')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
@@ -23,27 +23,21 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
+    a.binaries,
+    a.datas,
     [],
-    exclude_binaries=True,
     name='FumettoStudio',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['/home/massimo/.abacusai-bot/session-home/fumetto/assets/icon.png'],
-)
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
-    strip=False,
-    upx=True,
-    upx_exclude=[],
-    name='FumettoStudio',
+    icon=['/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/icon.png'],
 )

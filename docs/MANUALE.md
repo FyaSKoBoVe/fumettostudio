@@ -5,7 +5,7 @@ tipografia. Ogni sezione corrisponde a un pannello dell'interfaccia.
 
 > **In breve:** *File → Nuovo* → scegli formato e margini → applica un template →
 > trascina le foto nelle vignette → scegli gli effetti → aggiungi fumetti e testi →
-> *Anteprima di stampa → Esporta PDF*.
+> *Anteprima/Esporta → Esporta PDF*.
 
 ---
 
@@ -60,7 +60,7 @@ Nel pannello Strumenti scegli un template e premi **Applica**. Le vignette
 inserite dal template sono bloccate per evitare spostamenti accidentali; puoi
 sbloccarle dal pannello Proprietà, dal pannello Livelli o con `Ctrl+L`. Sono
 disponibili i layout originali e quelli creati nella libreria personale:
-Classico 1–4, Classica 5–9, Layout open, Azione dinamica, Struttura narrativa,
+Classico 1–9, Layout open, Azione dinamica, Struttura narrativa,
 Flusso orizzontale, Griglia sfalsata, Manga style, Manga style 2, Oblique x3 e
 Obliquo x4. I template si adattano al formato della pagina e rispettano gutter
 e margini.
@@ -207,7 +207,7 @@ una copia.
 
 ## 10. Esportare per la stampa
 
-**File → Anteprima di stampa** (`Ctrl+P`) apre la finestra con l'anteprima e le opzioni:
+**File → Anteprima/Esporta** (`Ctrl+P`) apre la finestra con l'anteprima e le opzioni:
 
 | Opzione | Consiglio |
 |---|---|
@@ -222,6 +222,10 @@ Sotto vedi **peso stimato** e **tempo stimato**. Poi:
 
 * **Esporta PDF…** → albo multipagina con dimensioni esatte in mm e la stessa
   composizione della stampa, rasterizzata alla risoluzione scelta.
+* **Esporta CBZ…** → archivio per lettori di fumetti con una pagina JPEG (o PNG
+  con "Compressione senza perdita") per tavola, numerate nell'ordine del documento.
+  Usa la risoluzione, la modalità colore e la qualità selezionate; non include bleed
+  né segni di taglio. "Solo la pagina corrente" esporta soltanto la tavola corrente.
 * **Esporta pagina PNG…** → immagine singola (PNG/JPG/TIFF) con i **DPI scritti nei metadati**.
 
 **Da consegnare alla tipografia:** il PDF (o i TIFF CMYK) e una nota con formato
@@ -258,7 +262,7 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 | `Ctrl+Shift+T` / `Ctrl+Alt+T` | salva layout come template / gestione template |
 | `Ctrl+Shift+F` | pannello Effetti |
 | `Ctrl+0` / `Ctrl+1` / rotella | adatta / 1:1 / zoom |
-| `Ctrl+P` / `Ctrl+E` / `Ctrl+Shift+E` | anteprima di stampa / PDF / pagina |
+| `Ctrl+P` / `Ctrl+Shift+E` | anteprima/esportazione / esporta pagina |
 
 ---
 

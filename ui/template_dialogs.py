@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from core.templates import PageTemplate, TemplateLibrary, template_from_page
+from core.templates import PageTemplate, TemplateLibrary, template_from_page, template_sort_key
 from models.document import Page
 
 TEMPLATE_SUFFIX = ".fumtpl"
@@ -193,7 +193,7 @@ class TemplateManagerDialog(QDialog):
     # ------------------------------------------------------------------
     def refresh(self, select_id: str | None = None) -> None:
         self.list.clear()
-        for tpl in sorted(self.lib.all(), key=lambda template: template.name.casefold()):
+        for tpl in sorted(self.lib.all(), key=template_sort_key):
             item = QListWidgetItem(template_thumbnail(tpl, 110), tpl.name)
             item.setData(Qt.UserRole, tpl.id)
             item.setToolTip("Predefinito" if tpl.builtin else "Personalizzato")

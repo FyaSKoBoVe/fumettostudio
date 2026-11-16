@@ -11,7 +11,7 @@ from models.document import KineticLines, Panel
 from ui.widgets import ColorButton, SliderRow
 
 PRESETS = {
-    "radial": ("Radiali", 28, 80.0),
+    "radial": ("Radiali", 28, 25.0),
     "speed": ("Velocità", 24, 70.0),
     "zoom": ("Zoom verso il centro", 32, 90.0),
     "impact": ("Impatto", 40, 35.0),
@@ -21,7 +21,10 @@ _CONTROLS = (
     ("direction_deg", "Direzione", -180.0, 180.0, 1.0, 0, "°"),
     ("density", "Densità", 2.0, 80.0, 1.0, 0, ""),
     ("length_mm", "Lunghezza", 5.0, 200.0, 1.0, 0, " mm"),
-    ("outer_length_mm", "Lunghezza dal bordo", 5.0, 120.0, 1.0, 0, " mm"),
+    ("focal_distance_mm", "Distanza dal punto focale", 0.0, 200.0, 1.0, 0, " mm"),
+    ("focal_zigzag_amplitude_mm", "Ampiezza zig-zag", 0.0, 30.0, 0.5, 1, " mm"),
+    ("focal_zigzag_points", "Punte zig-zag", 3.0, 32.0, 1.0, 0, ""),
+    ("edge_distance_mm", "Distanza dal bordo", 0.0, 200.0, 1.0, 0, " mm"),
     ("speed_area_height_mm", "Altezza area velocità", 1.0, 200.0, 1.0, 0, " mm"),
     ("speed_area_width_mm", "Larghezza area velocità", 1.0, 300.0, 1.0, 0, " mm"),
     ("stroke_mm", "Spessore", 0.1, 3.0, 0.1, 1, " mm"),
@@ -202,8 +205,10 @@ class KineticLinesPanel(QWidget):
                 value *= 100.0
             row = SliderRow(label, low, high, value, step, decimals, suffix)
             row.setProperty("kineticControl", True)
-            if attr == "outer_length_mm":
-                row.setEnabled(effect.preset == "radial")
+            if attr in ("focal_distance_mm", "focal_zigzag_amplitude_mm", "focal_zigzag_points"):
+                row.setEnabled(effect.preset == "zoom")
+            elif attr == "edge_distance_mm":
+                row.setEnabled(effect.preset in ("radial", "zoom"))
             elif attr in ("speed_area_height_mm", "speed_area_width_mm"):
                 row.setEnabled(effect.preset == "speed")
             row.value_changed.connect(lambda number, key=attr: self._update_effect(key, number))
@@ -253,7 +258,7 @@ class KineticLinesPanel(QWidget):
             return
         if attr in ("focus_x", "focus_y"):
             value = float(value) / 100.0
-        elif attr == "density":
+        elif attr in ("density", "focal_zigzag_points"):
             value = int(round(value))
         new_effects = copy.deepcopy(self.panel.kinetic_lines)
         for item in new_effects:

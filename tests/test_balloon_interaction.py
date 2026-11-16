@@ -497,6 +497,61 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertFalse(self.balloon.locked)
         self.assertFalse(panel.locked)
 
+    def test_menu_contestuale_sblocca_tutti_gli_elementi_selezionati(self) -> None:
+        from PySide6.QtWidgets import QMenu
+        from models.document import Panel
+
+        panel = Panel(x=120, y=80, w=45, h=30, locked=True)
+        self.balloon.locked = True
+        self.c.add_element(panel)
+        panel_item = self.c.scene.item_for(panel)
+        self.item.setSelected(True)
+        panel_item.setSelected(True)
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, self.item)
+        action = next(action for action in menu.actions() if action.text() == "Sblocca posizione")
+
+        action.trigger()
+
+        self.assertFalse(self.balloon.locked)
+        self.assertFalse(panel.locked)
+
+    def test_clic_destro_mantiene_la_selezione_multipla_per_lo_sblocco(self) -> None:
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QGraphicsView, QMenu
+        from models.document import Panel
+
+        panel = Panel(x=120, y=80, w=45, h=30, locked=True)
+        self.balloon.locked = True
+        self.c.add_element(panel)
+        panel_item = self.c.scene.item_for(panel)
+        self.item.setSelected(True)
+        panel_item.setSelected(True)
+
+        class RightClick:
+            @staticmethod
+            def button():
+                return Qt.RightButton
+
+        with patch.object(QGraphicsView, "mousePressEvent"):
+            self.w.view.mousePressEvent(RightClick())
+
+        self.c.scene.clearSelection()
+        self.w.view._restore_context_selection_for_item(self.c.scene, panel_item)
+        self.assertEqual(
+            {id(element) for element in self.c.selected_elements()},
+            {id(self.balloon), id(panel)},
+        )
+
+        menu = QMenu()
+        self.c.populate_context_menu(menu, panel_item)
+        action = next(action for action in menu.actions() if action.text() == "Sblocca posizione")
+        action.trigger()
+
+        self.assertFalse(self.balloon.locked)
+        self.assertFalse(panel.locked)
+
     def test_menu_contestuale_ignora_overlay_guide_e_include_riordino(self) -> None:
         from PySide6.QtWidgets import QMenu
 

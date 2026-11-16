@@ -817,6 +817,89 @@ class TestRendering(unittest.TestCase):
         filters = filters if isinstance(filters, list) else [filters]
         self.assertIn("/DCTDecode", [str(filter_name) for filter_name in filters])
 
+    def test_cbz_esporta_pagine_selezionate_nell_ordine_richiesto(self) -> None:
+        import zipfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from PySide6.QtGui import QColor, QImage
+
+        from export.cbz_export import CBZOptions, export_cbz
+        from models.document import Page
+
+        doc = self._doc()
+        doc.pages[0].title.enabled = False
+        doc.pages.append(Page(name="Pagina 2"))
+        path = Path(self.tmp.name) / "selezione.cbz"
+        rendered_colors = {
+            id(doc.pages[0]): QColor("#ff0000"),
+            id(doc.pages[1]): QColor("#00ff00"),
+        }
+
+        def fake_render(page, options, progress):
+            image = QImage(3, 2, QImage.Format_RGB32)
+            image.fill(rendered_colors[id(page)])
+            return SimpleNamespace(image=image)
+
+        with patch("export.image_export.render_page", side_effect=fake_render) as render:
+            export_cbz(doc, str(path), CBZOptions(dpi=72, pages=[1, 0]))
+
+        with zipfile.ZipFile(path) as archive:
+            self.assertEqual(archive.namelist(), ["page_0001.jpg", "page_0002.jpg"])
+            first = Image.open(archive.open("page_0001.jpg")).convert("RGB")
+            second = Image.open(archive.open("page_0002.jpg")).convert("RGB")
+            first_pixel = first.getpixel((1, 1))
+            second_pixel = second.getpixel((1, 1))
+            self.assertGreater(first_pixel[1], 240)
+            self.assertLess(first_pixel[0], 15)
+            self.assertGreater(second_pixel[0], 240)
+            self.assertLess(second_pixel[1], 15)
+
+        options = render.call_args.args[1]
+        self.assertEqual(options.dpi, 72)
+        self.assertFalse(options.include_bleed)
+        self.assertFalse(options.crop_marks)
+
+    def test_cbz_senza_perdita_usa_png(self) -> None:
+        import zipfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from PySide6.QtGui import QImage
+
+        from export.cbz_export import CBZOptions, export_cbz
+
+        doc = self._doc()
+        path = Path(self.tmp.name) / "senza_perdita.cbz"
+        with patch(
+            "export.image_export.render_page",
+            return_value=SimpleNamespace(image=QImage(2, 2, QImage.Format_RGB32)),
+        ):
+            export_cbz(doc, str(path), CBZOptions(lossless=True, pages=[0]))
+
+        with zipfile.ZipFile(path) as archive:
+            self.assertEqual(archive.namelist(), ["page_0001.png"])
+            self.assertTrue(Image.open(archive.open(archive.namelist()[0])).format == "PNG")
+
+    def test_cbz_rasterizza_la_pagina_senza_bleed(self) -> None:
+        import zipfile
+
+        from export.cbz_export import CBZOptions, export_cbz
+        from export.image_export import RenderOptions, page_pixel_size
+
+        doc = ComicDocument()
+        doc.pages[0].title.enabled = False
+        doc.pages[0].settings.bleed_mm = 8
+        path = Path(self.tmp.name) / "pagina_reale.cbz"
+        export_cbz(doc, str(path), CBZOptions(dpi=72, pages=[0]))
+
+        with zipfile.ZipFile(path) as archive:
+            with Image.open(archive.open("page_0001.jpg")) as exported:
+                self.assertEqual(
+                    exported.size,
+                    page_pixel_size(doc.pages[0], RenderOptions(dpi=72, include_bleed=False, crop_marks=False)),
+                )
+
     def test_anteprima_usa_dpi_selezionati_e_si_aggiorna(self) -> None:
         from PySide6.QtCore import QEventLoop, QTimer
         from export.image_export import RenderOptions, page_pixel_size
@@ -829,6 +912,8 @@ class TestRendering(unittest.TestCase):
         settings.custom_h_mm = 50
         dialog = PrintPreviewDialog(doc, 0)
         self.addCleanup(dialog.reject)
+        self.assertEqual(dialog.windowTitle(), "Anteprima/Esporta")
+        self.assertEqual(dialog.btn_cbz.text(), "Esporta CBZ…")
 
         def wait_for_width(width: int) -> None:
             loop = QEventLoop()

@@ -31,6 +31,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import sys
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -41,6 +42,14 @@ from core.geometry import RectMM, rect_to_polygon, shear_polygon
 from models.document import Page, PageSettings, Panel, new_id
 
 TEMPLATE_VERSION = 1
+
+
+def template_sort_key(template: PageTemplate) -> tuple[tuple[int, int | str], ...]:
+    """Chiave di ordinamento naturale per nomi di template con numeri."""
+    return tuple(
+        (1, int(part)) if part.isdigit() else (0, part)
+        for part in re.split(r"(\d+)", template.name.casefold())
+    )
 
 
 def _as_list(value: Any) -> list[dict[str, Any]]:

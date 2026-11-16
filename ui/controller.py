@@ -1307,6 +1307,9 @@ class EditorController(QObject):
         """Imposta il blocco sugli elementi selezionati, o sul solo elemento."""
         selected = self.selected_elements()
         elements = selected if element in selected else [element]
+        self._set_elements_lock_state(elements, locked)
+
+    def _set_elements_lock_state(self, elements: list, locked: bool) -> None:
         if not elements:
             return
         if all(getattr(item, "locked", False) == locked for item in elements):
@@ -1328,13 +1331,13 @@ class EditorController(QObject):
         self.document_changed.emit()
         self.layers_changed.emit()
 
-    def toggle_lock(self, element) -> None:
-        """Inverte il blocco per tutti gli elementi selezionati."""
+    def toggle_lock(self, element=None) -> None:
+        """Inverte il blocco della selezione, o del singolo elemento indicato."""
         selected = self.selected_elements()
-        elements = selected if element in selected else [element]
+        elements = selected if element is None or element in selected else [element]
         if not elements:
             return
-        self.set_lock_state(element, not all(getattr(item, "locked", False) for item in elements))
+        self._set_elements_lock_state(elements, not all(getattr(item, "locked", False) for item in elements))
 
     def toggle_visibility(self, element) -> None:
         old = snapshot(element)
@@ -1773,7 +1776,12 @@ class EditorController(QObject):
                 lock_elements = selected if element in selected else [element]
                 all_locked = all(getattr(target, "locked", False) for target in lock_elements)
                 lock_text = "Sblocca posizione" if all_locked else "Blocca in posizione"
-                menu.addAction(lock_text, lambda: self.toggle_lock(element))
+                menu.addAction(
+                    lock_text,
+                    lambda _checked=False, targets=tuple(lock_elements), locked=not all_locked: (
+                        self._set_elements_lock_state(list(targets), locked)
+                    ),
+                )
                 if not hasattr(element, "caption") and not hasattr(element, "enabled"):
                     menu.addAction("Elimina", self.delete_selection)
                 menu.addSeparator()
