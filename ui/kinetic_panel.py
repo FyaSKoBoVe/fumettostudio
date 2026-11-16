@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 
+import shiboken6
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
@@ -77,7 +78,7 @@ class KineticLinesPanel(QWidget):
     def _on_document_changed(self) -> None:
         if not isinstance(self.controller.selection, Panel):
             return
-        if self.panel is not self.controller.selection or not hasattr(self, "effect_combo"):
+        if self.panel is not self.controller.selection or not self._effect_combo_is_valid():
             self.show_element(self.controller.selection)
             return
 
@@ -121,7 +122,7 @@ class KineticLinesPanel(QWidget):
                 KineticLinesPanel._clear_layout(item.layout())
 
     def show_element(self, element, selected_id: str | None = None) -> None:
-        if selected_id is None and self.panel is element and hasattr(self, "effect_combo"):
+        if selected_id is None and self.panel is element and self._effect_combo_is_valid():
             selected_id = self.effect_combo.currentData()
         self._building = True
         self._clear()
@@ -164,7 +165,7 @@ class KineticLinesPanel(QWidget):
         self._building = False
 
     def _refresh_effect_choices(self, selected_id: str | None = None) -> None:
-        if self.panel is None:
+        if self.panel is None or not self._effect_combo_is_valid():
             return
         self.effect_combo.blockSignals(True)
         self.effect_combo.clear()
@@ -177,8 +178,12 @@ class KineticLinesPanel(QWidget):
                 self.effect_combo.setCurrentIndex(selected_index)
         self.effect_combo.blockSignals(False)
 
+    def _effect_combo_is_valid(self) -> bool:
+        combo = getattr(self, "effect_combo", None)
+        return combo is not None and shiboken6.isValid(combo)
+
     def _selected_effect(self) -> KineticLines | None:
-        if self.panel is None or not hasattr(self, "effect_combo"):
+        if self.panel is None or not self._effect_combo_is_valid():
             return None
         effect_id = self.effect_combo.currentData()
         return next((effect for effect in self.panel.kinetic_lines if effect.id == effect_id), None)

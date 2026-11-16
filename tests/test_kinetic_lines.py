@@ -203,6 +203,25 @@ class TestKineticLines(unittest.TestCase):
         row.spin.setValue(12)
         self.assertEqual(panel.kinetic_lines[0].focal_distance_mm, 12)
 
+    def test_pannello_ricrea_combo_effetti_se_widget_gia_eliminato(self) -> None:
+        import shiboken6
+
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.kinetic_panel import KineticLinesPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        panel.kinetic_lines = [KineticLines(preset="radial"), KineticLines(preset="speed")]
+        editor = KineticLinesPanel(controller)
+        editor.show_element(panel)
+        shiboken6.delete(editor.effect_combo)
+
+        editor.show_element(panel)
+
+        self.assertTrue(shiboken6.isValid(editor.effect_combo))
+        self.assertEqual(editor.effect_combo.currentData(), panel.kinetic_lines[0].id)
+
     def test_pannello_mostra_regolazioni_zigzag_solo_per_zoom(self) -> None:
         from models.document import ComicDocument
         from ui.controller import EditorController
