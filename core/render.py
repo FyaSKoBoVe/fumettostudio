@@ -941,7 +941,7 @@ def draw_page_background(
         col = color if paper == "color" else "#ffffff"
         painter.fillRect(QRectF(rect.x, rect.y, rect.w, rect.h), qcolor(col))
     if background_image is not None and not background_image.isNull():
-        painter.setClipRect(QRectF(rect.x, rect.y, rect.w, rect.h))
+        painter.setClipRect(QRectF(rect.x, rect.y, rect.w, rect.h), Qt.IntersectClip)
         painter.drawImage(QRectF(rect.x, rect.y, rect.w, rect.h), background_image)
     painter.restore()
 
@@ -993,7 +993,7 @@ def draw_caption(painter: QPainter, panel: Panel) -> None:
     r = panel.bounds()
     strip = RectMM(r.x, r.bottom - h, r.w, h)
     painter.save()
-    painter.setClipPath(panel_path(panel))
+    painter.setClipPath(panel_path(panel), Qt.IntersectClip)
     # Il bordo della vignetta è centrato sul contorno: la striscia copre il lato inferiore.
     painter.setPen(_pen(cap.border_color, pt_to_mm(cap.border_pt)))
     painter.setBrush(qcolor(cap.bg_color))
@@ -1027,7 +1027,7 @@ def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
     bounds = panel.bounds()
     clip = panel_path(panel)
     painter.save()
-    painter.setClipPath(clip)
+    painter.setClipPath(clip, Qt.IntersectClip)
     painter.setBrush(Qt.NoBrush)
 
     for effect in panel.kinetic_lines:
@@ -1414,7 +1414,7 @@ def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, cli
         source.setY((image.height() - crop_height) / 2.0)
         source.setHeight(crop_height)
     painter.save()
-    painter.setClipPath(clip)
+    painter.setClipPath(clip, Qt.IntersectClip)
     painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
     painter.setOpacity(max(0.0, min(1.0, title.opacity)))
     painter.drawImage(target, image, source)
@@ -1479,7 +1479,7 @@ def draw_photo_pixmap(painter: QPainter, pixmap: QPixmap, panel: Panel) -> None:
     r = panel.bounds()
     painter.save()
     clip = panel_path(panel, inset_mm=0.0)
-    painter.setClipPath(clip)
+    painter.setClipPath(clip, Qt.IntersectClip)
     pw, ph = pixmap.width(), pixmap.height()
     base_w, base_h = _fit_size(pw, ph, r.w, r.h, panel.photo.fit)
     scale = max(0.01, panel.photo.zoom)
@@ -1510,7 +1510,7 @@ def draw_photo_image(painter: QPainter, image, panel: Panel) -> None:
         return
     r = panel.bounds()
     painter.save()
-    painter.setClipPath(panel_path(panel))
+    painter.setClipPath(panel_path(panel), Qt.IntersectClip)
     painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
     painter.drawImage(QRectF(r.x, r.y, r.w, r.h), image, QRectF(0, 0, image.width(), image.height()))
     painter.restore()

@@ -284,6 +284,12 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
                 b = panel.bounds()
                 painter.drawRect(QRectF(b.x, b.y, b.w, b.h))
                 painter.restore()
+            else:
+                painter.save()
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor("#ffffff"))
+                painter.drawPath(R.panel_path(panel))
+                painter.restore()
             R.draw_kinetic_lines(painter, panel)
             R.draw_panel_border(painter, panel)
             if panel.caption.enabled:

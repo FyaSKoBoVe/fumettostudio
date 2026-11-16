@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from models.document import Balloon, Page
+from PySide6.QtGui import QColor, QImage
+
+from models.document import Balloon, ComicDocument, Page, Panel, PhotoState
 
 
 class TestRenderLayerOrder(unittest.TestCase):
@@ -52,6 +55,80 @@ class TestRenderLayerOrder(unittest.TestCase):
 
         page.title.z = 1
         rendered = render_page(page, RenderOptions(dpi=72, include_bleed=False, crop_marks=False)).image
+        self.assertEqual(rendered.pixelColor(*center).getRgb()[:3], (255, 0, 0))
+
+    def test_title_stays_in_front_of_photo_across_render_tiles(self) -> None:
+        from export.image_export import RenderOptions, render_page
+        from ui.controller import EditorController
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            photo_path = Path(temp_dir) / "photo.png"
+            photo = QImage(100, 100, QImage.Format_RGB32)
+            photo.fill(QColor("#0000ff"))
+            self.assertTrue(photo.save(str(photo_path)))
+
+            doc = ComicDocument()
+            page = doc.pages[0]
+            panel = Panel(
+                x=30,
+                y=30,
+                w=60,
+                h=50,
+                photo=PhotoState(path=str(photo_path), src_w=100, src_h=100),
+            )
+            page.panels.append(panel)
+            controller = EditorController(doc)
+            controller.scene.set_page(doc, page)
+
+            title = page.title
+            title.x = 30
+            title.y = 30
+            title.w = 60
+            title.h = 50
+            title.text = ""
+            title.banner = True
+            title.banner_color = "#ff0000"
+            title.banner_border_pt = 0
+            options = RenderOptions(dpi=72, include_bleed=False, crop_marks=False, tile_mm=120)
+            center = round(45 * 72 / 25.4), round(42 * 72 / 25.4)
+
+            controller.send_to_back(title)
+            rendered = render_page(page, options).image
+            self.assertEqual(rendered.pixelColor(*center).getRgb()[:3], (0, 0, 255))
+
+            controller.bring_to_front(title)
+            rendered = render_page(page, options).image
+            self.assertEqual(rendered.pixelColor(*center).getRgb()[:3], (255, 0, 0))
+
+    def test_title_stacking_with_empty_panel_matches_photo_panel(self) -> None:
+        from export.image_export import RenderOptions, render_page
+        from ui.controller import EditorController
+
+        doc = ComicDocument()
+        page = doc.pages[0]
+        panel = Panel(x=30, y=30, w=60, h=50)
+        page.panels.append(panel)
+        controller = EditorController(doc)
+        controller.scene.set_page(doc, page)
+
+        title = page.title
+        title.x = 30
+        title.y = 30
+        title.w = 60
+        title.h = 50
+        title.text = ""
+        title.banner = True
+        title.banner_color = "#ff0000"
+        title.banner_border_pt = 0
+        options = RenderOptions(dpi=72, include_bleed=False, crop_marks=False, tile_mm=120)
+        center = round(45 * 72 / 25.4), round(42 * 72 / 25.4)
+
+        controller.send_to_back(title)
+        rendered = render_page(page, options).image
+        self.assertEqual(rendered.pixelColor(*center).getRgb()[:3], (255, 255, 255))
+
+        controller.bring_to_front(title)
+        rendered = render_page(page, options).image
         self.assertEqual(rendered.pixelColor(*center).getRgb()[:3], (255, 0, 0))
 
 
