@@ -703,6 +703,19 @@ class EditorController(QObject):
             self.last_photo_dir = os.path.dirname(os.path.abspath(path))
         self._push_state("Immagine banner", title, old, new)
 
+    def reset_title_banner_image(self, title: TitleStyle) -> None:
+        """Ripristina adattamento e trasformazioni dell'immagine nel banner."""
+        old = snapshot(title)
+        title.banner_image_fit = "cover"
+        title.banner_image_zoom = 1.0
+        title.banner_image_offset_x_mm = 0.0
+        title.banner_image_offset_y_mm = 0.0
+        title.banner_image_rotation_deg = 0.0
+        title.banner_image_flip_h = False
+        new = snapshot(title)
+        if old != new:
+            self._push_state("Ripristina immagine banner", title, old, new)
+
     def show_title(self) -> None:
         """Mostra il titolo corrente e lo seleziona per consentirne la modifica."""
         title = self.page.title

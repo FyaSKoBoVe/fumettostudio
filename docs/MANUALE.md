@@ -169,6 +169,9 @@ Nel pannello Proprietà della pagina, sezione **Titolo della pagina**:
 attiva, scegli il **banner** stile copertina, font, colore, contorno, ombra,
 larghezza/altezza e rotazione. Il titolo è per pagina: puoi metterlo solo sulla
 prima o diverso su ciascuna.
+Se aggiungi un'immagine al banner, puoi scegliere come adattarla (**cover**,
+**contain** o **stretch**) e regolarne zoom, offset X/Y, rotazione e specchiatura
+dal pannello Proprietà; **Ripristina immagine banner** annulla queste trasformazioni.
 
 ---
 

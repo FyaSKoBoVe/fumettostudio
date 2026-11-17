@@ -1402,22 +1402,28 @@ def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, cli
     image = QImage(title.banner_image_path)
     if image.isNull():
         return False
-    source = QRectF(0.0, 0.0, image.width(), image.height())
-    source_ratio = image.width() / image.height()
-    target_ratio = target.width() / target.height()
-    if source_ratio > target_ratio:
-        crop_width = image.height() * target_ratio
-        source.setX((image.width() - crop_width) / 2.0)
-        source.setWidth(crop_width)
-    else:
-        crop_height = image.width() / target_ratio
-        source.setY((image.height() - crop_height) / 2.0)
-        source.setHeight(crop_height)
+    draw_w, draw_h = _fit_size(
+        image.width(), image.height(), target.width(), target.height(), title.banner_image_fit
+    )
+    zoom = max(0.01, title.banner_image_zoom)
+    draw_w *= zoom
+    draw_h *= zoom
+    center_x = target.center().x() + title.banner_image_offset_x_mm
+    center_y = target.center().y() + title.banner_image_offset_y_mm
+    image_target = QRectF(center_x - draw_w / 2.0, center_y - draw_h / 2.0, draw_w, draw_h)
     painter.save()
     painter.setClipPath(clip, Qt.IntersectClip)
+    if abs(title.banner_image_rotation_deg) > 0.01:
+        painter.translate(center_x, center_y)
+        painter.rotate(title.banner_image_rotation_deg)
+        painter.translate(-center_x, -center_y)
+    if title.banner_image_flip_h:
+        painter.translate(center_x, 0.0)
+        painter.scale(-1.0, 1.0)
+        painter.translate(-center_x, 0.0)
     painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
     painter.setOpacity(max(0.0, min(1.0, title.opacity)))
-    painter.drawImage(target, image, source)
+    painter.drawImage(image_target, image, QRectF(0.0, 0.0, image.width(), image.height()))
     painter.restore()
     return True
 

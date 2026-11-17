@@ -686,6 +686,12 @@ class TestRendering(unittest.TestCase):
         doc.pages[0].settings.background_image_path = str(self.photo)
         doc.pages[0].title.banner = True
         doc.pages[0].title.banner_image_path = str(self.photo)
+        doc.pages[0].title.banner_image_fit = "contain"
+        doc.pages[0].title.banner_image_zoom = 1.8
+        doc.pages[0].title.banner_image_offset_x_mm = 7.5
+        doc.pages[0].title.banner_image_offset_y_mm = -3.0
+        doc.pages[0].title.banner_image_rotation_deg = 25.0
+        doc.pages[0].title.banner_image_flip_h = True
         doc.pages[0].title.banner_border_style = "zigzag"
         doc.pages.append(Page(name="Pagina 2"))
         path = Path(self.tmp.name) / "progetto.fum"
@@ -701,6 +707,13 @@ class TestRendering(unittest.TestCase):
         title_image = again.pages[0].title.banner_image_path
         self.assertTrue(Path(title_image).exists(), "immagine del banner non ritrovata dopo la riapertura")
         self.assertEqual(again.pages[0].title.banner_border_style, "zigzag")
+        restored_title = again.pages[0].title
+        self.assertEqual(restored_title.banner_image_fit, "contain")
+        self.assertEqual(restored_title.banner_image_zoom, 1.8)
+        self.assertEqual(restored_title.banner_image_offset_x_mm, 7.5)
+        self.assertEqual(restored_title.banner_image_offset_y_mm, -3.0)
+        self.assertEqual(restored_title.banner_image_rotation_deg, 25.0)
+        self.assertTrue(restored_title.banner_image_flip_h)
         balloon = again.pages[0].balloons[0]
         self.assertAlmostEqual(balloon.tail_base_t, 0.37)
         self.assertEqual(balloon.tail_dots, 6)
@@ -741,6 +754,58 @@ class TestRendering(unittest.TestCase):
             title.banner_border_style = style
             self.assertFalse(title_banner_path(title).isEmpty(), f"forma non generata: {style}")
 
+    def test_banner_immagine_supporta_zoom_offset_adatta_e_specchio(self) -> None:
+        from PySide6.QtGui import QImage, QPainter
+
+        from core.render import draw_title
+        from models.document import TitleStyle
+
+        image_path = Path(self.tmp.name) / "banner_controls.png"
+        image = Image.new("RGB", (200, 80))
+        for x in range(200):
+            color = (255, 0, 0) if x < 100 else (0, 0, 255)
+            for y in range(80):
+                image.putpixel((x, y), color)
+        image.save(image_path)
+        title = TitleStyle(
+            text="",
+            x=20,
+            y=20,
+            w=100,
+            h=30,
+            banner=True,
+            banner_image_path=str(image_path),
+            banner_color="#ffff00",
+            banner_border_pt=0,
+            shadow=False,
+        )
+
+        def render_sample(sample_x: int, sample_y: int = 35) -> tuple[int, int, int]:
+            canvas = QImage(150, 70, QImage.Format_ARGB32)
+            canvas.fill(0xFFFFFFFF)
+            painter = QPainter(canvas)
+            draw_title(painter, title)
+            painter.end()
+            return canvas.pixelColor(sample_x, sample_y).getRgb()[:3]
+
+        self.assertEqual(render_sample(75), (0, 0, 255))
+        title.banner_image_offset_x_mm = 10.0
+        self.assertEqual(render_sample(75), (255, 0, 0))
+        title.banner_image_offset_x_mm = 0.0
+        title.banner_image_flip_h = True
+        self.assertEqual(render_sample(75), (255, 0, 0))
+        title.banner_image_flip_h = False
+        title.banner_image_fit = "contain"
+        self.assertEqual(render_sample(25, 35), (255, 255, 0))
+        title.banner_image_zoom = 2.0
+        title.banner_image_offset_x_mm = 10.0
+        self.assertEqual(render_sample(75), (255, 0, 0))
+        title.banner_image_fit = "cover"
+        title.banner_image_zoom = 1.0
+        title.banner_image_offset_x_mm = 0.0
+        title.banner_image_rotation_deg = 180.0
+        self.assertEqual(render_sample(75), (255, 0, 0))
+
     def test_banner_zigzag_ha_denti_regolari_su_tutti_i_lati(self) -> None:
         from core.render import _zigzag_outline
         from core.geometry import RectMM
@@ -763,10 +828,116 @@ class TestRendering(unittest.TestCase):
         title.banner = True
         controller.set_title_banner_image(title, str(self.photo))
         self.assertEqual(title.banner_image_path, str(self.photo))
+        title.banner_image_fit = "contain"
+        title.banner_image_zoom = 2.0
+        title.banner_image_offset_x_mm = 12.0
+        title.banner_image_offset_y_mm = -5.0
+        title.banner_image_rotation_deg = 30.0
+        title.banner_image_flip_h = True
+        controller.reset_title_banner_image(title)
+        self.assertEqual(title.banner_image_fit, "cover")
+        self.assertEqual(title.banner_image_zoom, 1.0)
+        self.assertEqual(title.banner_image_offset_x_mm, 0.0)
+        self.assertEqual(title.banner_image_offset_y_mm, 0.0)
+        self.assertEqual(title.banner_image_rotation_deg, 0.0)
+        self.assertFalse(title.banner_image_flip_h)
+        controller.undo.undo()
+        self.assertEqual(title.banner_image_fit, "contain")
+        self.assertEqual(title.banner_image_zoom, 2.0)
+        self.assertEqual(title.banner_image_offset_x_mm, 12.0)
+        self.assertEqual(title.banner_image_offset_y_mm, -5.0)
+        self.assertEqual(title.banner_image_rotation_deg, 30.0)
+        self.assertTrue(title.banner_image_flip_h)
+        controller.undo.redo()
+        self.assertEqual(title.banner_image_fit, "cover")
+        self.assertEqual(title.banner_image_zoom, 1.0)
+        self.assertEqual(title.banner_image_offset_x_mm, 0.0)
+        self.assertEqual(title.banner_image_offset_y_mm, 0.0)
+        self.assertEqual(title.banner_image_rotation_deg, 0.0)
+        self.assertFalse(title.banner_image_flip_h)
+        controller.undo.undo()
         controller.undo.undo()
         self.assertEqual(title.banner_image_path, "")
         controller.undo.redo()
         self.assertEqual(title.banner_image_path, str(self.photo))
+
+    def test_proprieta_immagine_banner_offrono_controlli_foto(self) -> None:
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QGroupBox, QPushButton
+
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.properties import PropertiesPanel
+        from ui.widgets import SliderRow
+
+        controller = EditorController(ComicDocument())
+        title = controller.page.title
+        title.banner = True
+        title.banner_image_path = str(self.photo)
+        properties = PropertiesPanel(controller)
+        properties.show_element(title)
+
+        fit = next(combo for combo in properties.findChildren(QComboBox) if combo.findData("cover") >= 0)
+        self.assertEqual(fit.currentData(), "cover")
+        title_group = next(group for group in properties.findChildren(QGroupBox) if group.title() == "Titolo")
+        layout_widgets = [
+            title_group.layout().itemAt(index).widget()
+            for index in range(title_group.layout().count())
+            if title_group.layout().itemAt(index).widget() is not None
+        ]
+        choose_index = next(
+            index
+            for index, widget in enumerate(layout_widgets)
+            if any(button.text() == "Immagine banner…" for button in widget.findChildren(QPushButton))
+        )
+        fit_index = next(
+            index
+            for index, widget in enumerate(layout_widgets)
+            if any(combo.findData("cover") >= 0 for combo in widget.findChildren(QComboBox))
+        )
+        self.assertLess(choose_index, fit_index)
+        self.assertEqual(layout_widgets[-1].text(), "Ripristina immagine banner")
+        rows = {row.label.text(): row for row in properties.findChildren(SliderRow)}
+        for label in ("Zoom immagine", "Offset X immagine", "Offset Y immagine", "Rotazione immagine"):
+            self.assertIn(label, rows)
+
+        fit.setCurrentIndex(fit.findData("contain"))
+        rows["Zoom immagine"].spin.setValue(2.0)
+        rows["Offset X immagine"].spin.setValue(10.0)
+        rows["Offset Y immagine"].spin.setValue(-5.0)
+        rows["Rotazione immagine"].spin.setValue(30.0)
+        self.assertEqual(title.banner_image_fit, "contain")
+        self.assertEqual(title.banner_image_zoom, 2.0)
+        self.assertEqual(title.banner_image_offset_x_mm, 10.0)
+        self.assertEqual(title.banner_image_offset_y_mm, -5.0)
+        self.assertEqual(title.banner_image_rotation_deg, 30.0)
+
+        specchia = next(
+            check for check in properties.findChildren(QCheckBox) if check.text() == "Specchia immagine"
+        )
+        specchia.setChecked(True)
+        self.assertTrue(title.banner_image_flip_h)
+        reset = next(
+            button
+            for button in properties.findChildren(QPushButton)
+            if button.text() == "Ripristina immagine banner"
+        )
+        reset.click()
+        self.assertEqual(title.banner_image_fit, "cover")
+        self.assertEqual(title.banner_image_zoom, 1.0)
+        self.assertEqual(title.banner_image_offset_x_mm, 0.0)
+        self.assertEqual(title.banner_image_offset_y_mm, 0.0)
+        self.assertEqual(title.banner_image_rotation_deg, 0.0)
+        self.assertFalse(title.banner_image_flip_h)
+        controller.undo.undo()
+        self.assertEqual(title.banner_image_fit, "contain")
+        self.assertEqual(title.banner_image_zoom, 2.0)
+        self.assertEqual(title.banner_image_offset_x_mm, 10.0)
+        self.assertEqual(title.banner_image_offset_y_mm, -5.0)
+        self.assertEqual(title.banner_image_rotation_deg, 30.0)
+        self.assertTrue(title.banner_image_flip_h)
+        controller.undo.redo()
+        self.assertEqual(title.banner_image_fit, "cover")
+        self.assertEqual(title.banner_image_zoom, 1.0)
 
     def test_pdf_pagina_e_dimensioni(self) -> None:
         from export.image_export import RenderOptions, render_page

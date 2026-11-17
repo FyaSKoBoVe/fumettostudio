@@ -7,6 +7,7 @@ riempire la cronologia durante il trascinamento degli slider.
 
 from __future__ import annotations
 
+import math
 import sys
 
 from PySide6.QtCore import QTimer
@@ -55,6 +56,7 @@ class PropertiesPanel(QScrollArea):
         self._element = None
         self._panel = None
         self._photo_offset_rows: dict[str, SliderRow] = {}
+        self._banner_image_offset_rows: dict[str, SliderRow] = {}
         self._balloon_auto_size_check: QCheckBox | None = None
         self._balloon_font_size_row: SliderRow | None = None
         self._building = False
@@ -107,6 +109,7 @@ class PropertiesPanel(QScrollArea):
         generation = self._show_generation
         self._element = element
         self._photo_offset_rows = {}
+        self._banner_image_offset_rows = {}
         self._building = True
         self._clear()
         try:
@@ -674,9 +677,25 @@ class PropertiesPanel(QScrollArea):
             self._color(lay, "Colore banner", t, "banner_color")
             self._combo(lay, "Forma bordo", BANNER_BORDER_STYLES, t, "banner_border_style")
             self._slider(lay, "Bordo banner", t, "banner_border_pt", 0, 12, 0.1, 1, " pt")
+        self._color(lay, "Colore bordo banner", t, "banner_border_color")
+        self._slider(lay, "Posizione X", t, "x", -200, 200, 0.5, 1, " mm")
+        self._slider(lay, "Posizione Y", t, "y", -200, 200, 0.5, 1, " mm")
+        self._font_combo(lay, t)
+        self._slider(lay, "Corpo", t, "font_size_pt", 8, 160, 1, 0, " pt")
+        self._color(lay, "Colore", t, "color")
+        self._slider(lay, "Contorno", t, "outline_pt", 0, 12, 0.1, 1, " pt")
+        self._color(lay, "Colore contorno", t, "outline_color")
+        self._check(lay, "Ombra", t, "shadow")
+        width_row = self._slider(lay, "Larghezza", t, "w", 20, 400, 1, 0, " mm")
+        height_row = self._slider(lay, "Altezza", t, "h", 5, 120, 1, 0, " mm")
+        width_row.value_changed.connect(lambda _v: self._update_banner_image_offset_ranges(t))
+        height_row.value_changed.connect(lambda _v: self._update_banner_image_offset_ranges(t))
+        self._slider(lay, "Rotazione", t, "rotation_deg", -45, 45, 1, 0, "°")
+        self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")
+        if t.banner:
             image_label = QLabel(t.banner_image_path or "Nessuna immagine")
             image_label.setToolTip(t.banner_image_path)
-            self._add(image_label)
+            lay.addWidget(image_label)
             image_row = QWidget()
             image_layout = QHBoxLayout(image_row)
             image_layout.setContentsMargins(0, 0, 0, 0)
@@ -687,20 +706,94 @@ class PropertiesPanel(QScrollArea):
                 remove_image = QPushButton("Rimuovi")
                 remove_image.clicked.connect(lambda: self.controller.set_title_banner_image(t, None))
                 image_layout.addWidget(remove_image)
-            self._add(image_row)
-        self._color(lay, "Colore bordo banner", t, "banner_border_color")
-        self._slider(lay, "Posizione X", t, "x", -200, 200, 0.5, 1, " mm")
-        self._slider(lay, "Posizione Y", t, "y", -200, 200, 0.5, 1, " mm")
-        self._font_combo(lay, t)
-        self._slider(lay, "Corpo", t, "font_size_pt", 8, 160, 1, 0, " pt")
-        self._color(lay, "Colore", t, "color")
-        self._slider(lay, "Contorno", t, "outline_pt", 0, 12, 0.1, 1, " pt")
-        self._color(lay, "Colore contorno", t, "outline_color")
-        self._check(lay, "Ombra", t, "shadow")
-        self._slider(lay, "Larghezza", t, "w", 20, 400, 1, 0, " mm")
-        self._slider(lay, "Altezza", t, "h", 5, 120, 1, 0, " mm")
-        self._slider(lay, "Rotazione", t, "rotation_deg", -45, 45, 1, 0, "°")
-        self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")
+            lay.addWidget(image_row)
+            if t.banner_image_path:
+                fit_combo = self._combo(
+                    lay, "Adatta immagine", FIT_MODES, t, "banner_image_fit", "Adatta immagine banner"
+                )
+                fit_combo.currentIndexChanged.connect(lambda _i: self._update_banner_image_offset_ranges(t))
+                zoom_row = self._slider(
+                    lay, "Zoom immagine", t, "banner_image_zoom", 0.1, 20.0, 0.05, 2, "×", "Zoom immagine banner"
+                )
+                zoom_row.value_changed.connect(lambda _v: self._update_banner_image_offset_ranges(t))
+                x_limit, y_limit = self._banner_image_offset_limits(t)
+                self._banner_image_offset_rows["banner_image_offset_x_mm"] = self._slider(
+                    lay,
+                    "Offset X immagine",
+                    t,
+                    "banner_image_offset_x_mm",
+                    -x_limit,
+                    x_limit,
+                    0.5,
+                    1,
+                    " mm",
+                    "Sposta immagine banner",
+                )
+                self._banner_image_offset_rows["banner_image_offset_y_mm"] = self._slider(
+                    lay,
+                    "Offset Y immagine",
+                    t,
+                    "banner_image_offset_y_mm",
+                    -y_limit,
+                    y_limit,
+                    0.5,
+                    1,
+                    " mm",
+                    "Sposta immagine banner",
+                )
+                rotation_row = self._slider(
+                    lay,
+                    "Rotazione immagine",
+                    t,
+                    "banner_image_rotation_deg",
+                    -180,
+                    180,
+                    1,
+                    0,
+                    "°",
+                    "Ruota immagine banner",
+                )
+                rotation_row.value_changed.connect(lambda _v: self._update_banner_image_offset_ranges(t))
+                self._check(lay, "Specchia immagine", t, "banner_image_flip_h", "Specchia immagine banner")
+                reset_image = QPushButton("Ripristina immagine banner")
+                reset_image.clicked.connect(lambda: self.controller.reset_title_banner_image(t))
+                lay.addWidget(reset_image)
+
+    def _banner_image_offset_limits(self, title: TitleStyle) -> tuple[float, float]:
+        from PySide6.QtGui import QImage
+
+        image = QImage(title.banner_image_path)
+        if image.isNull():
+            return max(1.0, title.w), max(1.0, title.h)
+        if title.banner_image_fit == "stretch":
+            draw_w, draw_h = title.w, title.h
+        else:
+            scale_x = title.w / image.width()
+            scale_y = title.h / image.height()
+            scale = (
+                max(scale_x, scale_y)
+                if title.banner_image_fit == "cover"
+                else min(scale_x, scale_y)
+            )
+            draw_w, draw_h = image.width() * scale, image.height() * scale
+        zoom = max(0.01, title.banner_image_zoom)
+        draw_w *= zoom
+        draw_h *= zoom
+        angle = math.radians(title.banner_image_rotation_deg)
+        cosine, sine = abs(math.cos(angle)), abs(math.sin(angle))
+        x_limit = (cosine * draw_w + sine * draw_h) / 2.0
+        y_limit = (sine * draw_w + cosine * draw_h) / 2.0
+        return (
+            max(1.0, x_limit, abs(title.banner_image_offset_x_mm)),
+            max(1.0, y_limit, abs(title.banner_image_offset_y_mm)),
+        )
+
+    def _update_banner_image_offset_ranges(self, title: TitleStyle) -> None:
+        if title is not self._element or not self._banner_image_offset_rows:
+            return
+        x_limit, y_limit = self._banner_image_offset_limits(title)
+        self._banner_image_offset_rows["banner_image_offset_x_mm"].set_range(-x_limit, x_limit)
+        self._banner_image_offset_rows["banner_image_offset_y_mm"].set_range(-y_limit, y_limit)
 
     def _choose_title_banner_image(self, title: TitleStyle) -> None:
         path, _ = QFileDialog.getOpenFileName(

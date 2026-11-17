@@ -620,6 +620,12 @@ class TitleStyle:
     banner_border_style: str = "rect"
     banner_image_path: str = ""
     banner_image_rel_path: str = ""
+    banner_image_fit: str = "cover"
+    banner_image_zoom: float = 1.0
+    banner_image_offset_x_mm: float = 0.0
+    banner_image_offset_y_mm: float = 0.0
+    banner_image_rotation_deg: float = 0.0
+    banner_image_flip_h: bool = False
     rotation_deg: float = 0.0
     uppercase: bool = True
     bold: bool = False
