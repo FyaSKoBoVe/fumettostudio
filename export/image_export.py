@@ -252,24 +252,22 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
     """Disegna gli elementi nell'ordine z usato dalla scena (painter in mm)."""
     drawable = []
     drawable.extend(
-        (page.layer_index(panel.layer) * 1000.0 + panel.z, "panel", panel)
+        (page.element_z(panel), "panel", panel)
         for panel in page.panels
         if panel.visible and page.layer_visible(panel.layer)
     )
     drawable.extend(
-        (page.layer_index("balloons") * 1000.0 + balloon.z, "balloon", balloon)
+        (page.element_z(balloon), "balloon", balloon)
         for balloon in page.balloons
         if balloon.visible and page.layer_visible("balloons")
     )
     drawable.extend(
-        (page.layer_index("text") * 1000.0 + box.z, "text", box)
+        (page.element_z(box), "text", box)
         for box in page.texts
         if box.visible and page.layer_visible("text")
     )
     if page.title.enabled and page.layer_visible("title"):
-        drawable.append(
-            (page.layer_index("title") * 1000.0 + 10000.0 + page.title.z, "title", page.title)
-        )
+        drawable.append((page.element_z(page.title), "title", page.title))
 
     for _z, kind, element in sorted(drawable, key=lambda entry: entry[0]):
         if kind == "panel":
@@ -287,7 +285,7 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
             else:
                 painter.save()
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor("#ffffff"))
+                painter.setBrush(QColor("#f2f2f2"))
                 painter.drawPath(R.panel_path(panel))
                 painter.restore()
             R.draw_kinetic_lines(painter, panel)

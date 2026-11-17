@@ -738,6 +738,24 @@ class Page:
                 return i
         return 0
 
+    def element_z(self, element: Any) -> float:
+        """Valore z effettivo condiviso da canvas e rendering di pagina."""
+        if isinstance(element, Panel):
+            layer = element.layer
+            offset = 0.0
+        elif isinstance(element, Balloon):
+            layer = "balloons"
+            offset = 0.0
+        elif isinstance(element, TextBox):
+            layer = "text"
+            offset = 0.0
+        elif element is self.title:
+            layer = "title"
+            offset = 10_000.0
+        else:
+            raise TypeError(f"Elemento non supportato per l'ordine z: {type(element).__name__}")
+        return self.layer_index(layer) * 1000.0 + offset + getattr(element, "z", 0.0)
+
     def all_panels_in_draw_order(self) -> list[Panel]:
         """Vignette ordinate per z crescente."""
         return sorted([p for p in self.panels if p.visible], key=lambda p: p.z)

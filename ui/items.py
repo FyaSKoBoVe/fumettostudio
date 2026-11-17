@@ -332,7 +332,7 @@ class PanelItem(QGraphicsItem):
         self.setPos(b.x, b.y)
         self.setRotation(0.0)
         self.setVisible(p.visible and (self.controller is None or self.controller.layer_visible(p.layer)))
-        self.setZValue(p.z + (self.controller.layer_z(p.layer) if self.controller else 0.0))
+        self.setZValue(self.controller.page.element_z(p) if self.controller else p.z)
         layer_locked = self.controller is not None and self.controller.layer_locked(p.layer)
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
@@ -874,7 +874,7 @@ class BalloonItem(QGraphicsObject):
         self.setPos(b.x, b.y)
         self.setTransform(QTransform())
         self.setVisible(b.visible and (self.controller is None or self.controller.layer_visible("balloons")))
-        self.setZValue(b.z + (self.controller.layer_z("balloons") if self.controller else 0.0))
+        self.setZValue(self.controller.page.element_z(b) if self.controller else b.z)
         layer_locked = self.controller is not None and self.controller.layer_locked("balloons")
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
@@ -1341,7 +1341,7 @@ class TextBoxItem(QGraphicsObject):
         self.prepareGeometryChange()
         self.setPos(b.x, b.y)
         self.setVisible(b.visible and (self.controller is None or self.controller.layer_visible("text")))
-        self.setZValue(b.z + (self.controller.layer_z("text") if self.controller else 0.0))
+        self.setZValue(self.controller.page.element_z(b) if self.controller else b.z)
         layer_locked = self.controller is not None and self.controller.layer_locked("text")
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
@@ -1456,7 +1456,7 @@ class TitleItem(QGraphicsObject):
             and (t.enabled if hasattr(t, "enabled") else True)
             and (self.controller is None or self.controller.layer_visible("title"))
         )
-        self.setZValue(t.z + (self.controller.layer_z("title") if self.controller else 0.0) + 10000)
+        self.setZValue(self.controller.page.element_z(t) if self.controller else t.z)
         layer_locked = self.controller is not None and self.controller.layer_locked("title")
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:

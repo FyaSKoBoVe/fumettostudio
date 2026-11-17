@@ -1393,17 +1393,8 @@ class EditorController(QObject):
         self.layers_changed.emit()
         self.refresh_photos()
 
-    def _element_layer_z(self, element) -> float:
-        if isinstance(element, Panel):
-            return self.layer_z(element.layer)
-        if isinstance(element, Balloon):
-            return self.layer_z("balloons")
-        if isinstance(element, TextBox):
-            return self.layer_z("text")
-        return self.layer_z("title") + 10_000.0
-
     def _element_scene_z(self, element) -> float:
-        return self._element_layer_z(element) + getattr(element, "z", 0.0)
+        return self.page.element_z(element)
 
     def set_page_background_image(self, path: str | None) -> None:
         """Imposta o rimuove l'immagine di sfondo della pagina corrente."""
