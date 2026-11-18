@@ -751,6 +751,56 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertEqual(curvature.spin.minimum(), -10.0)
         self.assertEqual(curvature.spin.maximum(), 10.0)
 
+    def test_spaziatura_lettere_testo_libero_accetta_valori_positivi_e_negativi(self) -> None:
+        from models.document import TextBox
+        from ui.widgets import SliderRow
+
+        box = TextBox()
+        self.w.properties.show_element(box)
+        spacing = next(
+            row
+            for row in self.w.properties.findChildren(SliderRow)
+            if row.label.text() == "Spaziatura lettere"
+        )
+        self.assertEqual(spacing.spin.minimum(), -2.0)
+        self.assertEqual(spacing.spin.maximum(), 5.0)
+        spacing.spin.setValue(1.25)
+        self.assertEqual(box.letter_spacing_mm, 1.25)
+        spacing.spin.setValue(-0.75)
+        self.assertEqual(box.letter_spacing_mm, -0.75)
+
+    def test_spaziatura_lettere_modifica_tracciato_dritto_e_curvo(self) -> None:
+        from core.render import _textbox_curved_paths, _textbox_straight_paths, make_font
+        from models.document import TextBox
+
+        box = TextBox(
+            text="LETTERE",
+            x=20,
+            y=20,
+            w=100,
+            h=60,
+            font_family="DejaVu Sans",
+            font_size_pt=24,
+            uppercase=False,
+            shadow=False,
+            outline_pt=0,
+        )
+        font = make_font(box.font_family, box.font_size_pt, box.bold, box.italic, box.uppercase)
+
+        for curvature, path_builder in (
+            (0.0, _textbox_straight_paths),
+            (0.8, _textbox_curved_paths),
+        ):
+            with self.subTest(curvature=curvature):
+                box.curvature = curvature
+                widths = []
+                for spacing in (-0.75, 0.0, 1.25):
+                    box.letter_spacing_mm = spacing
+                    path, _ = path_builder(box, font)
+                    widths.append(path.boundingRect().width())
+                self.assertLess(widths[0], widths[1])
+                self.assertLess(widths[1], widths[2])
+
     def test_ridimensionamento_testo_libero_mantiene_fermo_il_centro(self) -> None:
         from models.document import TextBox
 

@@ -563,6 +563,7 @@ class TextBox:
     shadow_offset_mm: float = 0.8
     align: str = "center"
     line_spacing: float = 1.05
+    letter_spacing_mm: float = 0.0
     curvature: float = 0.0  # -10..10, testo su arco
     rotation_deg: float = 0.0
     uppercase: bool = True

@@ -164,7 +164,8 @@ font, colore del testo e dello sfondo, bordo, allineamento.
 
 ### Testo libero (onomatopee)
 **T Testo** (`Ctrl+Shift+T`): scrivi "BOOM!", scegli font (Bangers è perfetto),
-contorno, ombra, curvatura, rotazione, interlinea, MAIUSCOLO.
+contorno, ombra, curvatura, **spaziatura lettere** (positiva o negativa),
+rotazione, interlinea, MAIUSCOLO.
 
 ---
 

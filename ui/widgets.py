@@ -27,12 +27,20 @@ QDoubleSpinBox:disabled {
 }
 """
 _DISABLED_SLIDER_STYLE = """
-QSlider::groove:horizontal { background-color: #c9ccd0; }
-QSlider::sub-page:horizontal { background-color: #aeb2b7; }
-QSlider::add-page:horizontal { background-color: #d7d9dc; }
-QSlider::handle:horizontal {
+QSlider::groove:horizontal:disabled {
+    height: 4px;
+    background-color: #d7d9dc;
+    border-radius: 2px;
+}
+QSlider::sub-page:horizontal:disabled { background-color: #aeb2b7; }
+QSlider::add-page:horizontal:disabled { background-color: #e2e4e7; }
+QSlider::handle:horizontal:disabled {
+    width: 8px;
+    height: 8px;
+    margin: -2px 0;
     background-color: #969ba1;
     border: 1px solid #858a90;
+    border-radius: 4px;
 }
 """
 

@@ -1251,8 +1251,19 @@ def _textbox_lines(text: str) -> list[str]:
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
+def _textbox_font(box: TextBox, font: QFont) -> QFont:
+    """Applica la spaziatura in mm come letter spacing nelle unità metriche Qt."""
+    spaced_font = QFont(font)
+    spaced_font.setLetterSpacing(
+        QFont.AbsoluteSpacing,
+        box.letter_spacing_mm / layout_to_units(spaced_font),
+    )
+    return spaced_font
+
+
 def _textbox_straight_paths(box: TextBox, font: QFont) -> tuple[QPainterPath, QPainterPath]:
     """Crea i tracciati delle righe di testo diritto e della relativa ombra."""
+    font = _textbox_font(box, font)
     text_path = QPainterPath()
     shadow_path = QPainterPath()
     rect = box.bounds()
@@ -1300,6 +1311,7 @@ def _textbox_straight_paths(box: TextBox, font: QFont) -> tuple[QPainterPath, QP
 
 def _textbox_curved_paths(box: TextBox, font: QFont) -> tuple[QPainterPath, QPainterPath]:
     """Crea i tracciati delle righe curve e delle relative ombre."""
+    font = _textbox_font(box, font)
     text_path = QPainterPath()
     shadow_path = QPainterPath()
     fm = QFontMetricsF(font)

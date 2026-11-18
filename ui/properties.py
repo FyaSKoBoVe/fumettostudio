@@ -656,6 +656,7 @@ class PropertiesPanel(QScrollArea):
         shadow_offset.setEnabled(t.shadow)
         shadow_check.toggled.connect(shadow_offset.setEnabled)
         self._slider(lay, "Curvatura", t, "curvature", -10, 10, 0.05, 2)
+        self._slider(lay, "Spaziatura lettere", t, "letter_spacing_mm", -2, 5, 0.05, 2, " mm")
         self._slider(lay, "Rotazione", t, "rotation_deg", -180, 180, 1, 0, "°")
         self._slider(lay, "Interlinea", t, "line_spacing", 0.8, 2.0, 0.05, 2)
         self._combo(lay, "Allineam.", {"left": "Sinistra", "center": "Centro", "right": "Destra"}, t, "align")

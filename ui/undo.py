@@ -39,6 +39,7 @@ RESETTABLE_ATTRS = (
     "italic",
     "align",
     "line_spacing",
+    "letter_spacing_mm",
     "outline_pt",
     "outline_color",
     "shadow",

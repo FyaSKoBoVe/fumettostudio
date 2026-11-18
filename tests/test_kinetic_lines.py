@@ -341,6 +341,9 @@ class TestKineticLines(unittest.TestCase):
 
         for preset, enabled_controls in expected_enabled.items():
             with self.subTest(preset=preset):
+                if preset == "radial":
+                    panel.kinetic_lines[0].focal_distance_mm = 24.0
+                    panel.kinetic_lines[0].speed_area_width_mm = 42.0
                 panel.kinetic_lines[0].preset = preset
                 editor.show_element(panel, selected_id=effect.id)
                 self.assertEqual(
@@ -355,7 +358,17 @@ class TestKineticLines(unittest.TestCase):
                     else:
                         self.assertIn("#777b80", row.label.styleSheet())
                         self.assertIn("#777b80", row.spin.styleSheet())
-                        self.assertIn("#969ba1", row.slider.styleSheet())
+                        self.assertIn("QSlider::sub-page:horizontal:disabled", row.slider.styleSheet())
+                        self.assertIn("#aeb2b7", row.slider.styleSheet())
+                        self.assertIn("QSlider::handle:horizontal:disabled", row.slider.styleSheet())
+                        self.assertIn("height: 4px", row.slider.styleSheet())
+                        self.assertFalse(row.isEnabled())
+                if preset == "radial":
+                    focal_distance = editor._control_rows["focal_distance_mm"]
+                    speed_width = editor._control_rows["speed_area_width_mm"]
+                    self.assertEqual(focal_distance.value(), 24.0)
+                    self.assertEqual(speed_width.value(), 42.0)
+                    self.assertEqual(focal_distance.slider.value(), 24)
 
     def test_pannello_ricrea_combo_effetti_se_widget_gia_eliminato(self) -> None:
         import shiboken6
