@@ -1581,6 +1581,26 @@ def draw_photo_image(painter: QPainter, image, panel: Panel) -> None:
     painter.restore()
 
 
+def draw_sticker(painter: QPainter, image: QImage, sticker) -> None:
+    """Disegna uno sticker raster con alpha nella sua geometria di pagina."""
+    if image.isNull():
+        return
+    bounds = sticker.bounds()
+    center_x, center_y = bounds.center
+    painter.save()
+    if abs(sticker.rotation_deg) > 0.01:
+        painter.translate(center_x, center_y)
+        painter.rotate(sticker.rotation_deg)
+        painter.translate(-center_x, -center_y)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.drawImage(
+        QRectF(bounds.x, bounds.y, bounds.w, bounds.h),
+        image,
+        QRectF(0.0, 0.0, image.width(), image.height()),
+    )
+    painter.restore()
+
+
 def _fit_size(src_w: float, src_h: float, box_w: float, box_h: float, fit: str) -> tuple[float, float]:
     """Dimensioni di disegno della foto nel box, secondo la modalità di adattamento."""
     if src_w <= 0 or src_h <= 0:

@@ -71,6 +71,7 @@ def build(onefile: bool = False, clean: bool = False, console: bool = False) -> 
         f"{ROOT / 'assets' / 'fonts'}{separator}assets/fonts",
         f"{ICON_PNG}{separator}assets",
         f"{ROOT / 'assets' / 'checkbox-check.svg'}{separator}assets",
+        f"{ROOT / 'assets' / 'stickers'}{separator}assets/stickers",
         f"{ROOT / 'core' / 'builtin_templates.json'}{separator}core",
     ]
     icc = ROOT / "assets" / "icc"

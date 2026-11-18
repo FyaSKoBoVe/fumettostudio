@@ -25,13 +25,14 @@ from models.document import (
     PageSettings,
     Panel,
     PhotoState,
+    Sticker,
     TextBox,
     TitleStyle,
     new_id,
 )
 from ui import photo_pipeline as pp
 from ui.canvas import EditorView, PhotoPreviewManager
-from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem
+from ui.items import BalloonItem, PanelItem, StickerItem, TextBoxItem, TitleItem
 from ui.scene import PageScene
 from ui.undo import AddElementCommand, EditorCommand, restore, snapshot
 from ui.workers import EffectRunner
@@ -230,7 +231,7 @@ class EditorController(QObject):
 
     @staticmethod
     def _element_for_item(item):
-        for attr in ("panel", "balloon", "box", "title"):
+        for attr in ("panel", "balloon", "box", "sticker", "title"):
             element = getattr(item, attr, None)
             if element is not None and not callable(element):
                 return element
@@ -877,7 +878,7 @@ class EditorController(QObject):
         old_page_settings = PageSettings.from_dict(old)
         old_width, old_height = old_page_settings.size()
         new_width, new_height = page.settings.size()
-        elements = page.panels + page.balloons + page.texts + [page.title]
+        elements = page.panels + page.balloons + page.texts + page.stickers + [page.title]
         old_elements = {id(element): _pack_element(element) for element in elements}
         new_elements = old_elements
         if (old_width, old_height) != (new_width, new_height):
@@ -1055,7 +1056,7 @@ class EditorController(QObject):
     def _add_element(self, element) -> None:
         """Inserisce l'elemento nel modello e nella scena (usato anche da undo/redo)."""
         page = self.page
-        from models.document import Balloon, TextBox, TitleStyle
+        from models.document import Balloon, Sticker, TextBox, TitleStyle
 
         if isinstance(element, Panel):
             page.panels.append(element)
@@ -1066,6 +1067,9 @@ class EditorController(QObject):
         elif isinstance(element, TextBox):
             page.texts.append(element)
             self.scene.add_textbox_item(element)
+        elif isinstance(element, Sticker):
+            page.stickers.append(element)
+            self.scene.add_sticker_item(element)
         elif isinstance(element, TitleStyle):
             page.title = element
             self.scene.add_title_item(element)
@@ -1076,7 +1080,7 @@ class EditorController(QObject):
 
     def _remove_element(self, element) -> None:
         page = self.page
-        from models.document import Balloon, TextBox
+        from models.document import Balloon, Sticker, TextBox
 
         if isinstance(element, Panel):
             if element in page.panels:
@@ -1087,6 +1091,9 @@ class EditorController(QObject):
         elif isinstance(element, TextBox):
             if element in page.texts:
                 page.texts.remove(element)
+        elif isinstance(element, Sticker):
+            if element in page.stickers:
+                page.stickers.remove(element)
         self.scene.remove_element(element)
         self.refresh()
 
@@ -1300,7 +1307,7 @@ class EditorController(QObject):
         return candidates
 
     def _ordered_depth_items(self, targets: list) -> list:
-        items = self.page.panels + self.page.balloons + self.page.texts + [self.page.title]
+        items = self.page.panels + self.page.balloons + self.page.texts + self.page.stickers + [self.page.title]
         for target in targets:
             if all(target is not item for item in items):
                 items.append(target)
@@ -1360,7 +1367,7 @@ class EditorController(QObject):
 
     def _collection_for(self, element) -> list:
         page = self.page
-        items = page.panels + page.balloons + page.texts + [page.title]
+        items = page.panels + page.balloons + page.texts + page.stickers + [page.title]
         if element is page.title or any(candidate is element for candidate in items):
             return items
         return []
@@ -1374,6 +1381,8 @@ class EditorController(QObject):
                 collection = self.page.balloons
             elif isinstance(element, TextBox):
                 collection = self.page.texts
+            elif isinstance(element, Sticker):
+                collection = self.page.stickers
             else:
                 continue
             if deleted:
@@ -1386,6 +1395,8 @@ class EditorController(QObject):
                     self.page.balloons.append(element)
                 elif isinstance(element, TextBox):
                     self.page.texts.append(element)
+                elif isinstance(element, Sticker):
+                    self.page.stickers.append(element)
         self.page.groups = [ElementGroup.from_dict(group) for group in groups]
         self.scene.set_page(self.doc, self.page)
         self.selection = None
@@ -1750,6 +1761,8 @@ class EditorController(QObject):
                 element = item.balloon
             elif isinstance(item, TextBoxItem):
                 element = item.box
+            elif isinstance(item, StickerItem):
+                element = item.sticker
             elif isinstance(item, TitleItem):
                 element = item.title
             else:

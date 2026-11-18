@@ -107,6 +107,22 @@ def _prepare_photos(page: Page, options: RenderOptions, progress: Progress | Non
     return images
 
 
+def _prepare_stickers(page: Page) -> dict[str, QImage]:
+    """Carica gli sticker visibili una sola volta prima del rendering a tasselli."""
+    from core.stickers import load_sticker_image
+
+    return {
+        sticker.id: load_sticker_image(
+            sticker.image_path,
+            sticker.color_mode,
+            sticker.contrast,
+            sticker.brightness,
+        )
+        for sticker in page.stickers
+        if sticker.visible and page.layer_visible("overlay")
+    }
+
+
 def _convert_mode(img: QImage, mode: str) -> np.ndarray:
     """QImage → array NumPy nel formato colore richiesto."""
     img = img.convertToFormat(QImage.Format_RGB32)
@@ -152,6 +168,8 @@ def render_page(
     width_px, height_px = page_pixel_size(page, options)
 
     images = _prepare_photos(page, options, progress)
+    stickers = _prepare_stickers(page)
+    images.update(stickers)
 
     px_per_mm = options.dpi / 25.4
     image = QImage(width_px, height_px, QImage.Format_RGB32)
@@ -266,6 +284,11 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
         for box in page.texts
         if box.visible and page.layer_visible("text")
     )
+    drawable.extend(
+        (page.element_z(sticker), "sticker", sticker)
+        for sticker in page.stickers
+        if sticker.visible and page.layer_visible("overlay")
+    )
     if page.title.enabled and page.layer_visible("title"):
         drawable.append((page.element_z(page.title), "title", page.title))
 
@@ -296,6 +319,8 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
             R.draw_balloon(painter, element)
         elif kind == "text":
             R.draw_textbox(painter, element)
+        elif kind == "sticker":
+            R.draw_sticker(painter, images.get(element.id, QImage()), element)
         else:
             R.draw_title(painter, element)
 
@@ -322,6 +347,10 @@ def _tile_has_content(
     if page.layer_visible("balloons") and any(b.visible and hits(b.bounds()) for b in page.balloons):
         return True
     if page.layer_visible("text") and any(t.visible and hits(t.bounds()) for t in page.texts):
+        return True
+    if page.layer_visible("overlay") and any(
+        sticker.visible and hits(sticker.bounds()) for sticker in page.stickers
+    ):
         return True
     return page.layer_visible("title") and page.title.enabled and hits(page.title.bounds())
 

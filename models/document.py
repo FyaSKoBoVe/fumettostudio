@@ -593,6 +593,44 @@ class TextBox:
         return clone
 
 
+@dataclass
+class Sticker:
+    """Immagine decorativa trasparente posizionata liberamente sulla pagina."""
+
+    id: str = field(default_factory=lambda: new_id("stk"))
+    image_path: str = ""
+    color_mode: str = "color"
+    contrast: float = 0.0
+    brightness: float = 0.0
+    x: float = 80.0
+    y: float = 100.0
+    w: float = 40.0
+    h: float = 30.0
+    rotation_deg: float = 0.0
+    z: float = 0.0
+    visible: bool = True
+    locked: bool = False
+
+    def bounds(self) -> RectMM:
+        return RectMM(self.x, self.y, self.w, self.h)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> Sticker:
+        out = Sticker()
+        for key, value in (data or {}).items():
+            if hasattr(out, key):
+                setattr(out, key, value)
+        return out
+
+    def copy(self) -> Sticker:
+        clone = Sticker.from_dict(copy.deepcopy(self.to_dict()))
+        clone.id = new_id("stk")
+        return clone
+
+
 # ---------------------------------------------------------------------------
 # Titolo / testata
 # ---------------------------------------------------------------------------
@@ -723,6 +761,7 @@ class Page:
     panels: list[Panel] = field(default_factory=list)
     balloons: list[Balloon] = field(default_factory=list)
     texts: list[TextBox] = field(default_factory=list)
+    stickers: list[Sticker] = field(default_factory=list)
     title: TitleStyle = field(default_factory=TitleStyle)
     groups: list[ElementGroup] = field(default_factory=list)
     layers: list[LayerState] = field(default_factory=default_layers)
@@ -759,6 +798,9 @@ class Page:
         elif isinstance(element, TextBox):
             layer = "text"
             offset = 0.0
+        elif isinstance(element, Sticker):
+            layer = "overlay"
+            offset = 0.0
         elif element is self.title:
             layer = "title"
             offset = 10_000.0
@@ -775,7 +817,7 @@ class Page:
         return max([getattr(e, "z", 0.0) for e in elements] + [0.0]) + 1.0
 
     def find_element(self, element_id: str) -> Any | None:
-        for coll in (self.panels, self.balloons, self.texts):
+        for coll in (self.panels, self.balloons, self.texts, self.stickers):
             for el in coll:
                 if el.id == element_id:
                     return el
@@ -791,6 +833,7 @@ class Page:
             "panels": [p.to_dict() for p in self.panels],
             "balloons": [b.to_dict() for b in self.balloons],
             "texts": [t.to_dict() for t in self.texts],
+            "stickers": [sticker.to_dict() for sticker in self.stickers],
             "title": self.title.to_dict(),
             "groups": [group.to_dict() for group in self.groups],
             "layers": [lay.to_dict() for lay in self.layers],
@@ -805,6 +848,7 @@ class Page:
         out.panels = [Panel.from_dict(p) for p in d.get("panels", [])]
         out.balloons = [Balloon.from_dict(b) for b in d.get("balloons", [])]
         out.texts = [TextBox.from_dict(t) for t in d.get("texts", [])]
+        out.stickers = [Sticker.from_dict(sticker) for sticker in d.get("stickers", [])]
         out.title = TitleStyle.from_dict(d.get("title", {}))
         out.groups = [ElementGroup.from_dict(group) for group in d.get("groups", [])]
         layers = [LayerState.from_dict(lay) for lay in d.get("layers", [])]
@@ -828,6 +872,9 @@ class Page:
         for t in clone.texts:
             id_map[t.id] = new_id("txt")
             t.id = id_map[t.id]
+        for sticker in clone.stickers:
+            id_map[sticker.id] = new_id("stk")
+            sticker.id = id_map[sticker.id]
         id_map["title"] = "title"
         for group in clone.groups:
             group.members = [id_map[member] for member in group.members if member in id_map]
@@ -927,6 +974,7 @@ __all__ = [
     "Panel",
     "PhotoState",
     "TextBox",
+    "Sticker",
     "TitleStyle",
     "clamp",
     "default_layers",

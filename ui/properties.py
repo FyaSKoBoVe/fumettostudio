@@ -40,6 +40,7 @@ from models.document import (
     Page,
     PageSettings,
     Panel,
+    Sticker,
     TextBox,
     TitleStyle,
 )
@@ -125,6 +126,9 @@ class PropertiesPanel(QScrollArea):
             elif isinstance(element, TextBox):
                 self.header.setText("Testo")
                 self._build_textbox(element)
+            elif isinstance(element, Sticker):
+                self.header.setText("Sticker")
+                self._build_sticker(element)
             elif isinstance(element, TitleStyle):
                 self.header.setText("Titolo")
                 self._build_title(element)
@@ -637,6 +641,34 @@ class PropertiesPanel(QScrollArea):
         lay.addWidget(b)
 
     # ------------------------------------------------------------------ testo
+    def _build_sticker(self, sticker: Sticker) -> None:
+        layout = self._group("Aspetto")
+        self._combo(
+            layout,
+            "Modalità colore",
+            {"color": "A colori", "bw": "Bianco e nero"},
+            sticker,
+            "color_mode",
+            "Cambia modalità colore sticker",
+        )
+        self._slider(layout, "Contrasto", sticker, "contrast", -100, 100, 1, 0)
+        self._slider(layout, "Luminosità", sticker, "brightness", -100, 100, 1, 0)
+        layout = self._group("Dimensioni e rotazione")
+        self._slider(layout, "Larghezza", sticker, "w", 1.0, 300.0, 1.0, 1, " mm", "Ridimensiona sticker")
+        self._slider(layout, "Altezza", sticker, "h", 1.0, 300.0, 1.0, 1, " mm", "Ridimensiona sticker")
+        self._slider(
+            layout,
+            "Rotazione",
+            sticker,
+            "rotation_deg",
+            -180.0,
+            180.0,
+            1.0,
+            0,
+            "°",
+            "Ruota sticker",
+        )
+
     def _build_textbox(self, t: TextBox) -> None:
         lay = self._group("Testo libero")
         self._plain_text_button(lay, t)

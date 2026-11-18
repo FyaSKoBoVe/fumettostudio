@@ -32,7 +32,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QStyleOptionGraphi
 import core.render as R
 from core.geometry import RectMM
 from core.units import pt_to_mm
-from models.document import Balloon, Panel, TextBox, TitleStyle
+from models.document import Balloon, Panel, Sticker, TextBox, TitleStyle
 
 # ---------------------------------------------------------------------------
 # Conversione array → QImage/QPixmap (layout BGR richiesto da Format_RGB32)
@@ -1423,6 +1423,91 @@ class TextBoxItem(QGraphicsObject):
         result = super().itemChange(change, value)
         if change == QGraphicsItem.ItemPositionHasChanged:
             self.box.x, self.box.y = self.pos().x(), self.pos().y()
+            self.update()
+        _sync_selection_overlay(self, change)
+        return result
+
+
+class StickerItem(QGraphicsObject):
+    """Sticker PNG selezionabile e trascinabile sulla pagina."""
+
+    def __init__(self, sticker: Sticker, controller=None) -> None:
+        super().__init__()
+        self.sticker = sticker
+        self.controller = controller
+        self._snap_dragging = False
+        self.setAcceptHoverEvents(True)
+        self.sync_from_model()
+
+    def sync_from_model(self) -> None:
+        sticker = self.sticker
+        self.prepareGeometryChange()
+        self.setPos(sticker.x, sticker.y)
+        self.setTransform(QTransform())
+        if abs(sticker.rotation_deg) > 0.01:
+            transform = QTransform()
+            transform.translate(sticker.w / 2.0, sticker.h / 2.0)
+            transform.rotate(sticker.rotation_deg)
+            transform.translate(-sticker.w / 2.0, -sticker.h / 2.0)
+            self.setTransform(transform)
+        self.setVisible(
+            sticker.visible and (self.controller is None or self.controller.layer_visible("overlay"))
+        )
+        self.setZValue(self.controller.page.element_z(sticker) if self.controller else sticker.z)
+        layer_locked = self.controller is not None and self.controller.layer_locked("overlay")
+        flags = QGraphicsItem.ItemSendsGeometryChanges
+        if not layer_locked:
+            flags |= QGraphicsItem.ItemIsSelectable
+        if not sticker.locked and not layer_locked:
+            flags |= QGraphicsItem.ItemIsMovable
+        self.setFlags(flags)
+        self.update()
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(0.0, 0.0, self.sticker.w, self.sticker.h)
+
+    def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
+        from core.stickers import load_sticker_image
+
+        painter.save()
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        image = load_sticker_image(
+            self.sticker.image_path,
+            self.sticker.color_mode,
+            self.sticker.contrast,
+            self.sticker.brightness,
+        )
+        painter.drawImage(QRectF(0.0, 0.0, self.sticker.w, self.sticker.h), image)
+        painter.restore()
+        if self.sticker.locked:
+            _paint_lock_indicator(painter, self.sticker.w, self.sticker.h, self.scene())
+
+    def mousePressEvent(self, event) -> None:
+        if self.controller is not None and self.controller.layer_locked("overlay"):
+            event.ignore()
+            return
+        if self.controller is not None and not self.sticker.locked:
+            self.controller.begin_drag(self.sticker)
+        self._snap_dragging = not self.sticker.locked
+        super().mousePressEvent(event)
+        if not self.sticker.locked and self.scene() is not None:
+            self.scene().begin_snap_drag(self)
+
+    def mouseReleaseEvent(self, event) -> None:
+        super().mouseReleaseEvent(event)
+        self._snap_dragging = False
+        self.sticker.x, self.sticker.y = self.pos().x(), self.pos().y()
+        if self.controller is not None:
+            self.controller.end_drag(self.sticker)
+        if self.scene() is not None:
+            self.scene().end_snap_drag()
+
+    def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
+        if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
+            return self.scene().snap_item_position(self, value)
+        result = super().itemChange(change, value)
+        if change == QGraphicsItem.ItemPositionHasChanged:
+            self.sticker.x, self.sticker.y = self.pos().x(), self.pos().y()
             self.update()
         _sync_selection_overlay(self, change)
         return result

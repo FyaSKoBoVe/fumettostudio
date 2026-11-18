@@ -10,6 +10,7 @@ datas = [
     ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/fonts', 'assets/fonts'),
     ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/icon.png', 'assets'),
     ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/checkbox-check.svg', 'assets'),
+    ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/stickers', 'assets/stickers'),
     ('/home/massimo/Massimo/ProgettiPython/FumettoStudio/core/builtin_templates.json', 'core'),
 ]
 icc_dir = '/home/massimo/Massimo/ProgettiPython/FumettoStudio/assets/icc'

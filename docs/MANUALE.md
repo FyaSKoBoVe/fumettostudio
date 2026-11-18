@@ -179,9 +179,22 @@ Se aggiungi un'immagine al banner, puoi scegliere come adattarla (**cover**,
 **contain** o **stretch**) e regolarne zoom, offset X/Y, rotazione e specchiatura
 dal pannello Proprietà; **Ripristina immagine banner** annulla queste trasformazioni.
 
+## 8. Stickers
+
+Nella scheda **Stickers**, accanto a **Linee cinetiche**, scegli uno dei fogli
+**ModernComics**, **BronzeAge**, **SilverAge** o **SteamPunk**. Fai doppio clic
+sull'anteprima desiderata per inserirla al centro dell'area utile della pagina.
+Lo sticker mantiene la trasparenza, si può spostare e ridimensionare sul canvas;
+nel pannello Proprietà puoi regolarne larghezza, altezza e rotazione. L'inserimento
+è annullabile e lo sticker viene mantenuto nel progetto e nell'esportazione/stampa.
+Per cambiare aspetto seleziona lo sticker e scegli **A colori** o
+**Bianco e nero** in *Proprietà → Aspetto → Modalità colore*. La scelta viene
+salvata nel progetto e applicata anche all'anteprima e alla stampa. Puoi inoltre
+regolare **Contrasto** e **Luminosità** con i rispettivi cursori, da -100 a +100.
+
 ---
 
-## 8. Pagine, livelli e annulla
+## 9. Pagine, livelli e annulla
 
 * **Pagine** (in basso a sinistra): `+` aggiunge, `⧉` duplica, `−` elimina;
   trascina le miniature per riordinarle.
@@ -205,7 +218,7 @@ dal pannello Proprietà; **Ripristina immagine banner** annulla queste trasforma
 
 ---
 
-## 9. Salvare il progetto
+## 10. Salvare il progetto
 
 **File → Salva** (`Ctrl+S`) crea un file `.fum`: è un archivio con il progetto
 (JSON) e le copie delle foto usate, quindi riapre esattamente com'era anche se
@@ -214,7 +227,7 @@ una copia.
 
 ---
 
-## 10. Esportare per la stampa
+## 11. Esportare per la stampa
 
 **File → Anteprima/Esporta** (`Ctrl+P`) apre la finestra con l'anteprima e le opzioni:
 

@@ -13,8 +13,8 @@ from PySide6.QtGui import QBrush, QColor, QFont, QImage, QPainter, QPainterPath,
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsScene
 
 from core import render as R
-from models.document import Balloon, ComicDocument, KineticLines, Page, Panel, TextBox
-from ui.items import BalloonItem, PanelItem, TextBoxItem, TitleItem, _hand_cursor
+from models.document import Balloon, ComicDocument, KineticLines, Page, Panel, Sticker, TextBox
+from ui.items import BalloonItem, PanelItem, StickerItem, TextBoxItem, TitleItem, _hand_cursor
 
 TEMPLATE_COLORS = {
     "trim": QColor(0, 0, 0, 90),
@@ -485,6 +485,8 @@ class PageScene(QGraphicsScene):
             self.add_balloon_item(balloon)
         for box in page.texts:
             self.add_textbox_item(box)
+        for sticker in page.stickers:
+            self.add_sticker_item(sticker)
         self.add_title_item(page.title)
         self.refresh_from_models()
         self.update()
@@ -526,6 +528,11 @@ class PageScene(QGraphicsScene):
     def add_textbox_item(self, box: TextBox) -> TextBoxItem:
         item = TextBoxItem(box, self.controller)
         self._register(box.id, item)
+        return item
+
+    def add_sticker_item(self, sticker: Sticker) -> StickerItem:
+        item = StickerItem(sticker, self.controller)
+        self._register(sticker.id, item)
         return item
 
     def add_title_item(self, title) -> TitleItem:

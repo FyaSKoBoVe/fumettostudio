@@ -452,14 +452,17 @@ class MainWindow(QMainWindow):
         self.properties = PropertiesPanel(self.controller)
         from ui.effects_panel import EffectsPanel
         from ui.kinetic_panel import KineticLinesPanel
+        from ui.stickers_panel import StickersPanel
 
         self.effects = EffectsPanel(self.controller)
         self.kinetic_lines = KineticLinesPanel(self.controller)
+        self.stickers = StickersPanel(self.controller)
         self.right_panel_tabs = QTabWidget()
         self.right_panel_tabs.setObjectName("right_panel_tabs")
         self.right_panel_tabs.addTab(self.properties, "Proprietà")
         self.right_panel_tabs.addTab(self.effects, "Effetti")
         self.right_panel_tabs.addTab(self.kinetic_lines, "Linee cinetiche")
+        self.right_panel_tabs.addTab(self.stickers, "Stickers")
         self.right_panel_tabs.currentChanged.connect(
             lambda index: self.controller.scene.set_kinetic_editing(
                 self.right_panel_tabs.widget(index) is self.kinetic_lines
