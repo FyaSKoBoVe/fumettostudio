@@ -281,6 +281,7 @@ class KineticLines:
     speed_area_width_mm: float = 70.0
     speed_area_height_mm: float = 35.0
     stroke_mm: float = 0.4
+    stroke_growth_mm: float = 0.25
     color: str = "#111111"
     opacity: float = 0.7
     dashed: bool = False
@@ -305,6 +306,7 @@ class KineticLines:
             "speed_area_width_mm": self.speed_area_width_mm,
             "speed_area_height_mm": self.speed_area_height_mm,
             "stroke_mm": self.stroke_mm,
+            "stroke_growth_mm": self.stroke_growth_mm,
             "color": self.color,
             "opacity": self.opacity,
             "dashed": self.dashed,
@@ -326,6 +328,7 @@ class KineticLines:
         effect.speed_area_width_mm = max(1.0, float(effect.speed_area_width_mm))
         effect.speed_area_height_mm = max(1.0, float(effect.speed_area_height_mm))
         effect.stroke_mm = max(0.05, float(effect.stroke_mm))
+        effect.stroke_growth_mm = max(0.0, float(effect.stroke_growth_mm))
         effect.opacity = clamp(float(effect.opacity), 0.0, 1.0)
         effect.edge_distance_mm = max(0.0, float(effect.edge_distance_mm))
         effect.focal_zigzag_amplitude_mm = max(0.0, float(effect.focal_zigzag_amplitude_mm))

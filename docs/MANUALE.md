@@ -139,6 +139,11 @@ L'anteprima si aggiorna in tempo reale su una versione leggera della foto;
 **all'esportazione** la foto originale viene rielaborata a 300/600 DPI con gli
 stessi parametri scalati: il risultato stampato è identico, solo più definito.
 
+Nella scheda **Linee cinetiche**, gli effetti **Radiali** e **Zoom verso il
+centro** assottigliano le linee fino a una punta verso il fuoco e le allargano
+verso il bordo. Il controllo **Incremento spessore** regola quanto aumenta lo
+spessore all'estremità esterna.
+
 ---
 
 ## 6. Fumetti (balloon), didascalie e testi

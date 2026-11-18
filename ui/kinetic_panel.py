@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from models.document import KineticLines, Panel
-from ui.widgets import ColorButton, SliderRow
+from ui.widgets import ColorButton, SliderRow, set_slider_row_enabled
 
 PRESETS = {
     "radial": ("Radiali", 28, 25.0),
@@ -29,10 +29,21 @@ _CONTROLS = (
     ("speed_area_height_mm", "Altezza area velocità", 1.0, 200.0, 1.0, 0, " mm"),
     ("speed_area_width_mm", "Larghezza area velocità", 1.0, 300.0, 1.0, 0, " mm"),
     ("stroke_mm", "Spessore", 0.1, 3.0, 0.1, 1, " mm"),
+    ("stroke_growth_mm", "Incremento spessore", 0.0, 3.0, 0.05, 2, " mm"),
     ("focus_x", "Punto focale X", 0.0, 100.0, 1.0, 0, "%"),
     ("focus_y", "Punto focale Y", 0.0, 100.0, 1.0, 0, "%"),
     ("opacity", "Opacità", 0.0, 1.0, 0.05, 2, ""),
 )
+
+_CONTROL_PRESETS = {
+    "focal_distance_mm": {"zoom"},
+    "focal_zigzag_amplitude_mm": {"zoom"},
+    "focal_zigzag_points": {"zoom"},
+    "edge_distance_mm": {"radial", "zoom"},
+    "speed_area_height_mm": {"speed"},
+    "speed_area_width_mm": {"speed"},
+    "stroke_growth_mm": {"radial", "zoom"},
+}
 
 
 class KineticLinesPanel(QWidget):
@@ -98,6 +109,7 @@ class KineticLinesPanel(QWidget):
             if attr.startswith("focus_"):
                 value *= 100.0
             row.set_value(value)
+        self._update_control_enabled_states(effect)
         self.color_button.set_color(effect.color)
         self.dashed_checkbox.blockSignals(True)
         self.dashed_checkbox.setChecked(effect.dashed)
@@ -210,15 +222,10 @@ class KineticLinesPanel(QWidget):
                 value *= 100.0
             row = SliderRow(label, low, high, value, step, decimals, suffix)
             row.setProperty("kineticControl", True)
-            if attr in ("focal_distance_mm", "focal_zigzag_amplitude_mm", "focal_zigzag_points"):
-                row.setEnabled(effect.preset == "zoom")
-            elif attr == "edge_distance_mm":
-                row.setEnabled(effect.preset in ("radial", "zoom"))
-            elif attr in ("speed_area_height_mm", "speed_area_width_mm"):
-                row.setEnabled(effect.preset == "speed")
             row.value_changed.connect(lambda number, key=attr: self._update_effect(key, number))
             self._control_rows[attr] = row
             self.body.addWidget(row)
+        self._update_control_enabled_states(effect)
 
         color_row = QWidget()
         color_layout = QHBoxLayout(color_row)
@@ -235,6 +242,11 @@ class KineticLinesPanel(QWidget):
         self.dashed_checkbox.setProperty("kineticControl", True)
         self.dashed_checkbox.toggled.connect(lambda checked: self._update_effect("dashed", checked))
         self.body.addWidget(self.dashed_checkbox)
+
+    def _update_control_enabled_states(self, effect: KineticLines) -> None:
+        for attr, row in self._control_rows.items():
+            allowed_presets = _CONTROL_PRESETS.get(attr)
+            set_slider_row_enabled(row, allowed_presets is None or effect.preset in allowed_presets)
 
     def _add_effect(self) -> None:
         if self.panel is None:

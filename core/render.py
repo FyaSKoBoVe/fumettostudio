@@ -1020,6 +1020,51 @@ def _zoom_focal_distance(effect, angle: float, base_angle: float) -> float:
     return max(0.0, effect.focal_distance_mm + effect.focal_zigzag_amplitude_mm * triangle)
 
 
+def _draw_tapered_kinetic_line(
+    painter: QPainter,
+    start: QPointF,
+    end: QPointF,
+    effect,
+) -> None:
+    """Disegna una linea puntiforme all'inizio e più spessa verso l'esterno."""
+    dx, dy = end.x() - start.x(), end.y() - start.y()
+    length = math.hypot(dx, dy)
+    if length <= 1e-9:
+        return
+
+    original_pen = painter.pen()
+    pen = QPen(original_pen)
+    pen.setStyle(Qt.SolidLine)
+    pen.setCapStyle(Qt.RoundCap)
+    start_width = 0.02
+    end_width = max(0.05, effect.stroke_mm + effect.stroke_growth_mm)
+
+    def draw_interval(begin: float, finish: float) -> None:
+        steps = max(1, int(math.ceil((finish - begin) * length / 1.0)))
+        for step in range(steps):
+            t0 = begin + (finish - begin) * step / steps
+            t1 = begin + (finish - begin) * (step + 1) / steps
+            middle = (t0 + t1) / 2.0
+            pen.setWidthF(max(0.05, start_width + (end_width - start_width) * middle))
+            painter.setPen(pen)
+            painter.drawLine(
+                QPointF(start.x() + dx * t0, start.y() + dy * t0),
+                QPointF(start.x() + dx * t1, start.y() + dy * t1),
+            )
+
+    if effect.dashed:
+        dash_length = max(0.25, effect.stroke_mm * 4.0)
+        gap_length = max(0.25, effect.stroke_mm * 2.0)
+        cursor = 0.0
+        while cursor < length:
+            dash_end = min(length, cursor + dash_length)
+            draw_interval(cursor / length, dash_end / length)
+            cursor = dash_end + gap_length
+    else:
+        draw_interval(0.0, 1.0)
+    painter.setPen(original_pen)
+
+
 def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
     """Disegna i livelli cinetici vettoriali ritagliati alla sagoma della vignetta."""
     if not panel.kinetic_lines:
@@ -1078,10 +1123,12 @@ def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
                     length = min(length * rng.uniform(0.25, 0.65), radius - start)
                 elif effect.preset not in ("radial", "zoom"):
                     start = 0.0
-                painter.drawLine(
-                    QPointF(focus.x() + dx * start, focus.y() + dy * start),
-                    QPointF(focus.x() + dx * (start + length), focus.y() + dy * (start + length)),
-                )
+                line_start = QPointF(focus.x() + dx * start, focus.y() + dy * start)
+                line_end = QPointF(focus.x() + dx * (start + length), focus.y() + dy * (start + length))
+                if effect.preset in ("radial", "zoom"):
+                    _draw_tapered_kinetic_line(painter, line_start, line_end, effect)
+                else:
+                    painter.drawLine(line_start, line_end)
         elif effect.preset == "speed":
             angle = base_angle
             dx, dy = math.cos(angle), math.sin(angle)

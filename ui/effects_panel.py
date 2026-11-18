@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from core.effect_presets import EffectPresetLibrary
 from effects.engine import list_effects
 from models.document import EffectParams, Panel
-from ui.widgets import SliderRow, section_label, separator
+from ui.widgets import SliderRow, section_label, separator, set_slider_row_enabled
 
 PRESETS: dict[str, dict[str, object]] = {
     "Comic classico": {"effect_id": "cartoon", "colors": 8, "mono": "color", "intensity": 0.75, "edge_px": 2.5},
@@ -62,24 +62,6 @@ PRESETS: dict[str, dict[str, object]] = {
     "Ink Brush": {"effect_id": "ink", "mono": "bw", "intensity": 0.7, "edge_px": 1.5},
     "Cross‑Hatch": {"effect_id": "hatching", "mono": "bw", "hatch_px": 0.5, "intensity": 0.5},
 }
-
-_DISABLED_LABEL_STYLE = "QLabel:disabled { color: #777b80; }"
-_DISABLED_SPIN_STYLE = """
-QDoubleSpinBox:disabled {
-    background-color: #e2e4e7;
-    color: #777b80;
-    border: 1px solid #c2c5c9;
-}
-"""
-_DISABLED_SLIDER_STYLE = """
-QSlider::groove:horizontal { background-color: #c9ccd0; }
-QSlider::sub-page:horizontal { background-color: #aeb2b7; }
-QSlider::add-page:horizontal { background-color: #d7d9dc; }
-QSlider::handle:horizontal {
-    background-color: #969ba1;
-    border: 1px solid #858a90;
-}
-"""
 
 _EFFECT_CONTROLS: dict[str, set[str]] = {
     "none": {"brightness", "contrast", "saturation"},
@@ -398,10 +380,7 @@ class EffectsPanel(QWidget):
             enabled = enabled - {"colors", "saturation"}
         for attr, row in self._effect_controls.items():
             is_enabled = attr in enabled
-            row.setEnabled(is_enabled)
-            row.label.setStyleSheet("" if is_enabled else _DISABLED_LABEL_STYLE)
-            row.spin.setStyleSheet("" if is_enabled else _DISABLED_SPIN_STYLE)
-            row.slider.setStyleSheet("" if is_enabled else _DISABLED_SLIDER_STYLE)
+            set_slider_row_enabled(row, is_enabled)
         if self._mono_control is not None:
             self._mono_control.setEnabled(effect.effect_id not in ("none", "noir"))
 

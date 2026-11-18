@@ -18,6 +18,32 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+_DISABLED_LABEL_STYLE = "QLabel:disabled { color: #777b80; }"
+_DISABLED_SPIN_STYLE = """
+QDoubleSpinBox:disabled {
+    background-color: #e2e4e7;
+    color: #777b80;
+    border: 1px solid #c2c5c9;
+}
+"""
+_DISABLED_SLIDER_STYLE = """
+QSlider::groove:horizontal { background-color: #c9ccd0; }
+QSlider::sub-page:horizontal { background-color: #aeb2b7; }
+QSlider::add-page:horizontal { background-color: #d7d9dc; }
+QSlider::handle:horizontal {
+    background-color: #969ba1;
+    border: 1px solid #858a90;
+}
+"""
+
+
+def set_slider_row_enabled(row: SliderRow, enabled: bool) -> None:
+    """Imposta lo stato e la resa visiva coerente della riga slider."""
+    row.setEnabled(enabled)
+    row.label.setStyleSheet("" if enabled else _DISABLED_LABEL_STYLE)
+    row.spin.setStyleSheet("" if enabled else _DISABLED_SPIN_STYLE)
+    row.slider.setStyleSheet("" if enabled else _DISABLED_SLIDER_STYLE)
+
 
 class ColorButton(QPushButton):
     """Pulsante che mostra un colore e apre il selettore colori."""

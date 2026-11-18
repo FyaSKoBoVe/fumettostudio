@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import math
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -70,11 +71,13 @@ class TestKineticLines(unittest.TestCase):
                 density=36,
                 speed_area_width_mm=42.0,
                 speed_area_height_mm=16.0,
+                stroke_growth_mm=0.7,
             )
         ]
         restored = Panel.from_dict(panel.to_dict())
         self.assertEqual(len(restored.kinetic_lines), 1)
         self.assertEqual(restored.kinetic_lines[0].to_dict(), panel.kinetic_lines[0].to_dict())
+        self.assertEqual(KineticLines.from_dict({"stroke_growth_mm": -2}).stroke_growth_mm, 0.0)
         legacy = KineticLines.from_dict({"preset": "radial"})
         self.assertEqual(legacy.length_mm, 80.0)
         self.assertEqual(legacy.focal_distance_mm, 0.0)
@@ -179,6 +182,57 @@ class TestKineticLines(unittest.TestCase):
                 self.assertTrue(red_x)
                 self.assertAlmostEqual(max(red_x) - min(red_x), 80, delta=4)
 
+    def test_radiali_e_zoom_si_ispessiscono_dal_fuoco_verso_il_bordo(self) -> None:
+        for preset in ("radial", "zoom"):
+            with self.subTest(preset=preset):
+                panel = Panel(x=0, y=0, w=200, h=200)
+                panel.kinetic_lines = [
+                    KineticLines(
+                        id=f"{preset}-taper",
+                        preset=preset,
+                        focus_x=0.5,
+                        focus_y=0.5,
+                        direction_deg=0,
+                        density=1,
+                        length_mm=80,
+                        focal_distance_mm=10,
+                        focal_zigzag_amplitude_mm=0,
+                        edge_distance_mm=0,
+                        stroke_mm=0.2,
+                        stroke_growth_mm=2.0,
+                        color="#e00000",
+                        opacity=1.0,
+                    )
+                ]
+                image = QImage(800, 800, QImage.Format_ARGB32)
+                image.fill(0)
+                painter = QPainter(image)
+                painter.scale(4.0, 4.0)
+                draw_kinetic_lines(painter, panel)
+                painter.end()
+
+                angle = random.Random(f"{preset}-taper").uniform(-0.035, 0.035)
+                inner_distance = 20.5 if preset == "radial" else 10.5
+                outer_distance = 98.0 if preset == "radial" else 88.0
+
+                def red_width_at(distance: float) -> int:
+                    point_x = 400 + distance * 4.0 * math.cos(angle)
+                    point_y = 400 + distance * 4.0 * math.sin(angle)
+                    normal_x, normal_y = -math.sin(angle), math.cos(angle)
+                    pixels = {
+                        (round(point_x + normal_x * offset), round(point_y + normal_y * offset))
+                        for offset in range(-20, 21)
+                    }
+                    return sum(
+                        1
+                        for x, y in pixels
+                        if (color := image.pixelColor(x, y)).red() > 150
+                        and color.green() < 80
+                        and color.alpha() > 0
+                    )
+
+                self.assertGreater(red_width_at(outer_distance), red_width_at(inner_distance))
+
     def test_pannello_mostra_distanza_focale_solo_per_zoom(self) -> None:
         from models.document import ComicDocument
         from ui.controller import EditorController
@@ -202,6 +256,106 @@ class TestKineticLines(unittest.TestCase):
         self.assertTrue(row.isEnabled())
         row.spin.setValue(12)
         self.assertEqual(panel.kinetic_lines[0].focal_distance_mm, 12)
+
+    def test_incremento_spessore_e_disponibile_solo_per_radiali_e_zoom(self) -> None:
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.kinetic_panel import KineticLinesPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        effect = KineticLines(preset="radial")
+        panel.kinetic_lines = [effect]
+        editor = KineticLinesPanel(controller)
+        editor.show_element(panel)
+        growth = editor._control_rows["stroke_growth_mm"]
+        self.assertEqual(growth.label.text(), "Incremento spessore")
+        self.assertTrue(growth.isEnabled())
+        growth.spin.setValue(0.8)
+        self.assertEqual(panel.kinetic_lines[0].stroke_growth_mm, 0.8)
+
+        panel.kinetic_lines[0].preset = "speed"
+        editor.show_element(panel, selected_id=effect.id)
+        self.assertFalse(editor._control_rows["stroke_growth_mm"].isEnabled())
+        panel.kinetic_lines[0].preset = "zoom"
+        editor.show_element(panel, selected_id=effect.id)
+        self.assertTrue(editor._control_rows["stroke_growth_mm"].isEnabled())
+
+    def test_comandi_disabilitati_se_non_previsti_dal_preset(self) -> None:
+        from models.document import ComicDocument
+        from ui.controller import EditorController
+        from ui.kinetic_panel import KineticLinesPanel
+
+        controller = EditorController(ComicDocument())
+        panel = Panel()
+        effect = KineticLines()
+        panel.kinetic_lines = [effect]
+        editor = KineticLinesPanel(controller)
+        expected_enabled = {
+            "radial": {
+                "direction_deg",
+                "density",
+                "length_mm",
+                "edge_distance_mm",
+                "stroke_mm",
+                "stroke_growth_mm",
+                "focus_x",
+                "focus_y",
+                "opacity",
+            },
+            "speed": {
+                "direction_deg",
+                "density",
+                "length_mm",
+                "speed_area_height_mm",
+                "speed_area_width_mm",
+                "stroke_mm",
+                "focus_x",
+                "focus_y",
+                "opacity",
+            },
+            "zoom": {
+                "direction_deg",
+                "density",
+                "length_mm",
+                "focal_distance_mm",
+                "focal_zigzag_amplitude_mm",
+                "focal_zigzag_points",
+                "edge_distance_mm",
+                "stroke_mm",
+                "stroke_growth_mm",
+                "focus_x",
+                "focus_y",
+                "opacity",
+            },
+            "impact": {
+                "direction_deg",
+                "density",
+                "length_mm",
+                "stroke_mm",
+                "focus_x",
+                "focus_y",
+                "opacity",
+            },
+        }
+
+        for preset, enabled_controls in expected_enabled.items():
+            with self.subTest(preset=preset):
+                panel.kinetic_lines[0].preset = preset
+                editor.show_element(panel, selected_id=effect.id)
+                self.assertEqual(
+                    {attr for attr, row in editor._control_rows.items() if row.isEnabled()},
+                    enabled_controls,
+                )
+                for attr, row in editor._control_rows.items():
+                    if attr in enabled_controls:
+                        self.assertEqual(row.label.styleSheet(), "")
+                        self.assertEqual(row.spin.styleSheet(), "")
+                        self.assertEqual(row.slider.styleSheet(), "")
+                    else:
+                        self.assertIn("#777b80", row.label.styleSheet())
+                        self.assertIn("#777b80", row.spin.styleSheet())
+                        self.assertIn("#969ba1", row.slider.styleSheet())
 
     def test_pannello_ricrea_combo_effetti_se_widget_gia_eliminato(self) -> None:
         import shiboken6
