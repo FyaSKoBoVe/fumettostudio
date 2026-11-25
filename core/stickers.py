@@ -3,25 +3,36 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import shutil
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtGui import QImage
 
 from core.assets import asset_path
 
-STICKER_SHEETS = ("ModernComics", "BronzeAge", "SilverAge", "SteamPunk")
 STICKER_PREFIX = "stickers/"
+
+_STICKERS_DIR = asset_path(STICKER_PREFIX.lstrip("/"))
+
+
+def list_sticker_categories() -> tuple[str, ...]:
+    """Restituisce i nomi delle categorie (sottocartelle) presenti in assets/stickers/."""
+    if not _STICKERS_DIR.is_dir():
+        return ()
+    return tuple(p.name for p in _STICKERS_DIR.iterdir() if p.is_dir())
 
 
 def sticker_paths(sheet_name: str) -> list[str]:
     """Percorsi relativi agli asset degli sticker del foglio scelto."""
-    if sheet_name not in STICKER_SHEETS:
+    categories = list_sticker_categories()
+    if sheet_name not in categories:
         raise ValueError(f"Foglio sticker non riconosciuto: {sheet_name}")
-    folder = asset_path(f"{STICKER_PREFIX}{sheet_name}")
+    folder = _STICKERS_DIR / sheet_name
     if not folder.is_dir():
         raise FileNotFoundError(f"Cartella sticker non trovata: {folder}")
     return [
-        f"{STICKER_PREFIX}{sheet_name}/{path.name}"
+        f"stickers/{sheet_name}/{path.name}"
         for path in sorted(folder.glob("*.png"))
     ]
 

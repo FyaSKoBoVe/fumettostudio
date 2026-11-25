@@ -650,6 +650,13 @@ class EditorController(QObject):
         if isinstance(element, Panel):
             if element.shape == "polygon" and state.get("polygon"):
                 element.polygon = [(x + dx, y + dy) for x, y in state["polygon"]]
+                # Mantieni coerenti anche x/y (e w/h) col bounding box del
+                # poligono spostato.
+                b = element.bounds()
+                element.x = b.x
+                element.y = b.y
+                element.w = b.w
+                element.h = b.h
             else:
                 element.x = state["x"] + dx
                 element.y = state["y"] + dy
@@ -679,6 +686,13 @@ class EditorController(QObject):
         if isinstance(element, Panel) and element.shape == "polygon":
             self.scene.set_page(self.doc, self.page)
             self.select(element)
+            # La scena è stata ricostruita: tutti gli item ripartono da
+            # pixmap = None, quindi va richiesto di nuovo l'anteprima di
+            # ogni foto, altrimenti tutte le vignette restano grigie.
+            if self.preview is not None:
+                for panel in self.page.panels:
+                    if panel.photo is not None:
+                        self.preview.invalidate(panel, immediate=True)
             return
         item = self.scene.item_for(element)
         if item is not None and hasattr(item, "sync_from_model"):

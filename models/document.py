@@ -27,10 +27,11 @@ LAYER_KINDS: dict[str, str] = {
     "balloons": "Fumetti",
     "text": "Testo",
     "title": "Titolo",
+    "stickers": "Stickers",
     "overlay": "Elementi fuori vignetta",
 }
 
-LAYER_ORDER: list[str] = ["background", "panels", "photos", "effects", "overlay", "balloons", "text", "title"]
+LAYER_ORDER: list[str] = ["background", "panels", "photos", "effects", "overlay", "stickers", "balloons", "text", "title"]
 
 BALLOON_KINDS: dict[str, str] = {
     "rect": "Rettangolare",
@@ -799,7 +800,7 @@ class Page:
             layer = "text"
             offset = 0.0
         elif isinstance(element, Sticker):
-            layer = "overlay"
+            layer = "stickers"
             offset = 0.0
         elif element is self.title:
             layer = "title"

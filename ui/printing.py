@@ -22,13 +22,17 @@ def _configure_page(printer: QPrinter, page: Page, options: PdfOptions) -> bool:
     width_mm += 2 * (bleed + margins)
     height_mm += 2 * (bleed + margins)
     orientation = QPageLayout.Portrait if width_mm <= height_mm else QPageLayout.Landscape
+    # Usa FuzzyMatch invece di ExactMatch per permettere alla stampante di adattare
+    # il formato personalizzato alle sue capacità. Mantieni i margini predefiniti
+    # della stampante invece di forzarli a zero.
     size = QPageSize(
         QSizeF(min(width_mm, height_mm), max(width_mm, height_mm)),
         QPageSize.Millimeter,
         f"Fumetto {width_mm:g} x {height_mm:g} mm",
-        QPageSize.ExactMatch,
+        QPageSize.SizeMatchPolicy.FuzzyMatch,
     )
-    layout = QPageLayout(size, orientation, QMarginsF(0, 0, 0, 0))
+    default_margins = printer.pageLayout().margins()
+    layout = QPageLayout(size, orientation, default_margins)
     return printer.setPageLayout(layout)
 
 

@@ -44,6 +44,24 @@ class _FakePrinter:
         self.layout = layout
         return self.accept_layout
 
+    def pageLayout(self):
+        """Return a mock page layout with default margins."""
+        from PySide6.QtCore import QMarginsF
+        from PySide6.QtGui import QPageSize, QPageLayout
+
+        class _MockLayout:
+            def __init__(self):
+                self._margins = QMarginsF(14, 14, 14, 14)
+
+            def margins(self):
+                return self._margins
+
+            def fullRect(self, unit):
+                from PySide6.QtCore import QRectF
+                return QRectF(0, 0, 210, 297)
+
+        return _MockLayout()
+
     def printRange(self):
         return self.range
 

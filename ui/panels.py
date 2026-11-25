@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from models.document import LAYER_KINDS, ComicDocument, Page
+from models.document import LAYER_KINDS, LAYER_ORDER, ComicDocument, Page
 
 
 def page_thumbnail(page: Page, width: int = 120) -> QPixmap:
@@ -247,9 +247,9 @@ class LayersPanel(QWidget):
     def _move_selected(self, delta: int) -> None:
         el = self.controller.selection
         kind = None
-        for k in ("panels", "balloons", "text", "title"):
+        for k in ("panels", "balloons", "text", "stickers", "title"):
             page = self.controller.page
-            coll = {"panels": page.panels, "balloons": page.balloons, "text": page.texts}.get(k, [])
+            coll = {"panels": page.panels, "balloons": page.balloons, "text": page.texts, "stickers": page.stickers}.get(k, [])
             if el is not None and (el in coll or (k == "title" and el is page.title)):
                 kind = k
         if kind:

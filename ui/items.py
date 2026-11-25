@@ -653,6 +653,14 @@ class PanelItem(QGraphicsItem):
             dy = self.pos().y() - self._move_start[1]
             if self.panel.shape == "polygon" and len(self.panel.polygon) >= 3:
                 self.panel.polygon = [(x + dx, y + dy) for x, y in self.panel.polygon]
+                # Mantieni coerenti anche x/y (e w/h) col bounding box del
+                # poligono spostato, così il resto del codice che li legge
+                # (anziché bounds()) vede la posizione aggiornata.
+                b = self.panel.bounds()
+                self.panel.x = b.x
+                self.panel.y = b.y
+                self.panel.w = b.w
+                self.panel.h = b.h
             else:
                 self.panel.x += dx
                 self.panel.y += dy
@@ -1451,10 +1459,10 @@ class StickerItem(QGraphicsObject):
             transform.translate(-sticker.w / 2.0, -sticker.h / 2.0)
             self.setTransform(transform)
         self.setVisible(
-            sticker.visible and (self.controller is None or self.controller.layer_visible("overlay"))
+            sticker.visible and (self.controller is None or self.controller.layer_visible("stickers"))
         )
         self.setZValue(self.controller.page.element_z(sticker) if self.controller else sticker.z)
-        layer_locked = self.controller is not None and self.controller.layer_locked("overlay")
+        layer_locked = self.controller is not None and self.controller.layer_locked("stickers")
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
             flags |= QGraphicsItem.ItemIsSelectable
@@ -1483,7 +1491,7 @@ class StickerItem(QGraphicsObject):
             _paint_lock_indicator(painter, self.sticker.w, self.sticker.h, self.scene())
 
     def mousePressEvent(self, event) -> None:
-        if self.controller is not None and self.controller.layer_locked("overlay"):
+        if self.controller is not None and self.controller.layer_locked("stickers"):
             event.ignore()
             return
         if self.controller is not None and not self.sticker.locked:
