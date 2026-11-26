@@ -144,8 +144,8 @@ class TestRendering(unittest.TestCase):
         page = self._doc().pages[0]
         opts = RenderOptions(dpi=150, include_bleed=True, crop_marks=True)
         w_px, h_px = page_pixel_size(page, opts)
-        # A4 210×297 + bleed 6 + margini 20 = 236×323 mm a 150 DPI
-        self.assertEqual(w_px, round(236 * 150 / 25.4))
+        # A4 210×297 + bleed 2*2mm + crop marks 2*10mm = 234×321 mm a 150 DPI
+        self.assertEqual(w_px, round(234 * 150 / 25.4))
         out = Path(self.tmp.name) / "a4.png"
         export_page_image(page, str(out), opts)
         with Image.open(out) as im:

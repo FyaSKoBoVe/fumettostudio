@@ -542,7 +542,7 @@ class TestKineticLines(unittest.TestCase):
 
         window = MainWindow()
         labels = [window.right_panel_tabs.tabText(index) for index in range(window.right_panel_tabs.count())]
-        self.assertEqual(labels, ["Proprietà", "Effetti", "Linee cinetiche"])
+        self.assertEqual(labels, ["Proprietà", "Effetti", "Linee cinetiche", "Stickers"])
         window.close()
 
     def test_linee_incluse_nell_esportazione_immagine(self) -> None:

@@ -970,6 +970,31 @@ class EditorController(QObject):
             item.sync_from_model()
         self.document_changed.emit()
 
+    # ------------------------------------------------------------ fumetti immagine
+    def set_balloon_image(self, balloon: Balloon, path: str | None) -> None:
+        """Imposta o rimuove l'immagine del fumetto con supporto undo/redo."""
+        old = snapshot(balloon)
+        new = dict(old)
+        new["image_path"] = path or ""
+        if old == new:
+            return
+        if path:
+            self.last_photo_dir = os.path.dirname(os.path.abspath(path))
+        self._push_state("Immagine fumetto", balloon, old, new)
+
+    def reset_balloon_image(self, balloon: Balloon) -> None:
+        """Ripristina adattamento e trasformazioni dell'immagine nel fumetto."""
+        old = snapshot(balloon)
+        balloon.image_fit = "cover"
+        balloon.image_zoom = 1.0
+        balloon.image_offset_x_mm = 0.0
+        balloon.image_offset_y_mm = 0.0
+        balloon.image_rotation_deg = 0.0
+        balloon.image_flip_h = False
+        new = snapshot(balloon)
+        if old != new:
+            self._push_state("Ripristina immagine fumetto", balloon, old, new)
+
     # ------------------------------------------------------------ pagine
     def add_page(self) -> None:
         """Aggiunge una pagina (stesso formato e titolo della corrente)."""

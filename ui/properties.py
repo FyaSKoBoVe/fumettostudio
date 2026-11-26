@@ -152,8 +152,18 @@ class PropertiesPanel(QScrollArea):
 
     def _restore_scroll_position(self, generation: int, value: int) -> None:
         """Ripristina lo scroll dopo il layout, se nel frattempo non è cambiata selezione."""
-        if generation == self._show_generation:
-            self.verticalScrollBar().setValue(value)
+        if generation != self._show_generation:
+            return
+        # Aspetta che il layout sia calcolato e la scrollbar abbia il range corretto
+        scrollbar = self.verticalScrollBar()
+        max_value = scrollbar.maximum()
+        if max_value == 0:
+            # Layout non pronto, riprova tra poco
+            QTimer.singleShot(0, lambda: self._restore_scroll_position(generation, value))
+            return
+        # Clampa il valore al range attuale
+        clamped_value = min(value, max_value)
+        scrollbar.setValue(clamped_value)
 
     # ------------------------------------------------------------------ utils
     def _add(self, widget: QWidget) -> None:
@@ -581,6 +591,7 @@ class PropertiesPanel(QScrollArea):
     def _build_balloon(self, b: Balloon) -> None:
         self._balloon_auto_size_check = None
         self._balloon_font_size_row = None
+        self._balloon_image_offset_rows = {}
         lay = self._group("Fumetto")
         kind = QComboBox()
         for key, lab in BALLOON_KINDS.items():
@@ -628,6 +639,80 @@ class PropertiesPanel(QScrollArea):
         self._slider(lay, "Trasparenza", b, "opacity", 0.1, 1, 0.05, 2)
         self._balloon_auto_size_check = self._check(lay, "Adatta al contenitore", b, "auto_size")
         self._slider(lay, "Rotazione", b, "rotation_deg", -45, 45, 1, 0, "°")
+
+        # Immagine di riempimento
+        lay = self._group("Immagine")
+        image_label = QLabel(b.image_path or "Nessuna immagine")
+        image_label.setToolTip(b.image_path)
+        lay.addWidget(image_label)
+        image_row = QWidget()
+        image_layout = QHBoxLayout(image_row)
+        image_layout.setContentsMargins(0, 0, 0, 0)
+        choose_image = QPushButton("Immagine fumetto…")
+        choose_image.clicked.connect(lambda: self._choose_balloon_image(b))
+        image_layout.addWidget(choose_image)
+        if b.image_path:
+            remove_image = QPushButton("Rimuovi")
+            remove_image.clicked.connect(lambda: self.controller.set_balloon_image(b, None))
+            image_layout.addWidget(remove_image)
+        lay.addWidget(image_row)
+        if b.image_path:
+            fit_combo = self._combo(
+                lay, "Adatta immagine", FIT_MODES, b, "image_fit", "Adatta immagine fumetto"
+            )
+            fit_combo.currentIndexChanged.connect(lambda _i: self._update_balloon_image_offset_ranges(b))
+            zoom_row = self._slider(
+                lay, "Zoom immagine", b, "image_zoom", 0.1, 20.0, 0.05, 2, "×", "Zoom immagine fumetto"
+            )
+            zoom_row.value_changed.connect(lambda _v: self._update_balloon_image_offset_ranges(b))
+            x_limit, y_limit = self._balloon_image_offset_limits(b)
+            self._balloon_image_offset_rows["image_offset_x_mm"] = self._slider(
+                lay,
+                "Offset X immagine",
+                b,
+                "image_offset_x_mm",
+                -x_limit,
+                x_limit,
+                0.5,
+                1,
+                " mm",
+                "Sposta immagine fumetto",
+            )
+            self._balloon_image_offset_rows["image_offset_y_mm"] = self._slider(
+                lay,
+                "Offset Y immagine",
+                b,
+                "image_offset_y_mm",
+                -y_limit,
+                y_limit,
+                0.5,
+                1,
+                " mm",
+                "Sposta immagine fumetto",
+            )
+            rotation_row = self._slider(
+                lay,
+                "Rotazione immagine",
+                b,
+                "image_rotation_deg",
+                -180,
+                180,
+                1,
+                0,
+                "°",
+                "Ruota immagine fumetto",
+            )
+            rotation_row.value_changed.connect(lambda _v: self._update_balloon_image_offset_ranges(b))
+            self._check(lay, "Specchia immagine", b, "image_flip_h", "Specchia immagine fumetto")
+            reset_image = QPushButton("Ripristina immagine fumetto")
+            reset_image.clicked.connect(lambda: self.controller.reset_balloon_image(b))
+            lay.addWidget(reset_image)
+
+        # Effetti immagine - apre il dock effetti
+        if b.image_path:
+            effects_btn = QPushButton("Effetti immagine…")
+            effects_btn.clicked.connect(lambda: self._open_effects_dock(b))
+            lay.addWidget(effects_btn)
 
     def _change_balloon_kind(self, balloon: Balloon, kind: str) -> None:
         """Cambia il tipo di fumetto e adatta la coda (evento unico, annullabile)."""
@@ -843,3 +928,68 @@ class PropertiesPanel(QScrollArea):
             QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
             return
         self.controller.set_title_banner_image(title, path)
+
+    # ------------------------------------------------------------------ fumetto immagine
+    def _choose_balloon_image(self, balloon: Balloon) -> None:
+        """Dialogo di scelta file per l'immagine del fumetto."""
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Scegli immagine per il fumetto",
+            self.controller.last_photo_dir,
+            "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+        )
+        if not path:
+            return
+        from PySide6.QtGui import QImage
+
+        if QImage(path).isNull():
+            QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+            return
+        self.controller.set_balloon_image(balloon, path)
+
+    def _balloon_image_offset_limits(self, balloon: Balloon) -> tuple[float, float]:
+        """Calcola i limiti di offset per l'immagine nel fumetto."""
+        from PySide6.QtGui import QImage
+
+        image = QImage(balloon.image_path)
+        if image.isNull():
+            return max(1.0, balloon.w), max(1.0, balloon.h)
+        if balloon.image_fit == "stretch":
+            draw_w, draw_h = balloon.w, balloon.h
+        else:
+            scale_x = balloon.w / image.width()
+            scale_y = balloon.h / image.height()
+            scale = (
+                max(scale_x, scale_y)
+                if balloon.image_fit == "cover"
+                else min(scale_x, scale_y)
+            )
+            draw_w, draw_h = image.width() * scale, image.height() * scale
+        zoom = max(0.01, balloon.image_zoom)
+        draw_w *= zoom
+        draw_h *= zoom
+        angle = math.radians(balloon.image_rotation_deg)
+        cosine, sine = abs(math.cos(angle)), abs(math.sin(angle))
+        x_limit = (cosine * draw_w + sine * draw_h) / 2.0
+        y_limit = (sine * draw_w + cosine * draw_h) / 2.0
+        return (
+            max(1.0, x_limit, abs(balloon.image_offset_x_mm)),
+            max(1.0, y_limit, abs(balloon.image_offset_y_mm)),
+        )
+
+    def _update_balloon_image_offset_ranges(self, balloon: Balloon) -> None:
+        """Aggiorna i range degli slider di offset quando cambia fit/zoom/rotazione."""
+        if balloon is not self._element or not self._balloon_image_offset_rows:
+            return
+        x_limit, y_limit = self._balloon_image_offset_limits(balloon)
+        self._balloon_image_offset_rows["image_offset_x_mm"].set_range(-x_limit, x_limit)
+        self._balloon_image_offset_rows["image_offset_y_mm"].set_range(-y_limit, y_limit)
+
+    def _open_effects_dock(self, balloon: Balloon) -> None:
+        """Apre il dock degli effetti per l'immagine del fumetto."""
+        win = self.window()
+        if hasattr(win, "effects_dock"):
+            dock = win.effects_dock()
+            if dock is not None:
+                dock.raise_()
+                win.effects.show_element(balloon)

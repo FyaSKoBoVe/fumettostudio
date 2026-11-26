@@ -1165,8 +1165,86 @@ def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
     painter.restore()
 
 
-def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None = None) -> None:
-    """Disegna un fumetto con testo auto-adattato."""
+def _draw_balloon_image(painter: QPainter, balloon: Balloon) -> None:
+    """Disegna l'immagine del fumetto ritagliata al percorso del fumetto (incluso coda)."""
+    if not balloon.image_path:
+        return
+    image = QImage(balloon.image_path)
+    if image.isNull():
+        return
+
+    r = balloon.bounds()
+    painter.save()
+
+    # Crea il percorso di ritaglio (include la coda)
+    clip_path = balloon_path(balloon)
+    painter.setClipPath(clip_path, Qt.IntersectClip)
+
+    # Applica trasformazioni: rotazione, flip
+    cx = r.center[0] + balloon.image_offset_x_mm
+    cy = r.center[1] + balloon.image_offset_y_mm
+
+    if abs(balloon.image_rotation_deg) > 0.01:
+        painter.translate(cx, cy)
+        painter.rotate(balloon.image_rotation_deg)
+        painter.translate(-cx, -cy)
+
+    if balloon.image_flip_h:
+        painter.translate(cx, 0)
+        painter.scale(-1, 1)
+        painter.translate(-cx, 0)
+
+    # Calcola dimensioni in base alla modalità di adattamento
+    draw_w, draw_h = _fit_size(
+        image.width(), image.height(), r.w, r.h, balloon.image_fit
+    )
+    zoom = max(0.01, balloon.image_zoom)
+    draw_w *= zoom
+    draw_h *= zoom
+
+    target = QRectF(cx - draw_w / 2.0, cy - draw_h / 2.0, draw_w, draw_h)
+
+    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    painter.setOpacity(max(0.0, min(1.0, balloon.opacity)))
+    painter.drawImage(target, image, QRectF(0.0, 0.0, image.width(), image.height()))
+
+    painter.restore()
+
+
+def _apply_balloon_image_effects(image: QImage, balloon: Balloon, dpi: float) -> QImage:
+    """Applica gli effetti all'immagine del fumetto e restituisce una nuova QImage."""
+    if not balloon.image_effect.enabled or balloon.image_effect.effect_id == "none":
+        return image
+
+    try:
+        from effects.engine import apply_effect, EffectParams
+        import numpy as np
+        from PySide6.QtGui import QImage
+
+        # Converte QImage in array RGB
+        img_rgb = image.convertToFormat(QImage.Format_RGB888)
+        w, h = img_rgb.width(), img_rgb.height()
+        ptr = img_rgb.constBits()
+        arr = np.frombuffer(ptr, np.uint8).reshape((h, img_rgb.bytesPerLine()))[:, : w * 3]
+        arr = arr.reshape((h, w, 3))
+
+        # Crea una copia dei parametri effetto con render_dpi
+        effect_params = EffectParams.from_dict(balloon.image_effect.to_dict())
+        effect_params.render_dpi = float(dpi)
+
+        # Applica l'effetto
+        result = apply_effect(arr, effect_params, image_id=balloon.id)
+
+        # Converte di nuovo in QImage
+        result_img = QImage(result.data, result.shape[1], result.shape[0], result.strides[0], QImage.Format_RGB888)
+        return result_img.copy()  # Forza copia per evitare problemi di lifetime
+    except Exception as exc:
+        print(f"[render] effetto immagine fumetto non applicato: {exc}")
+        return image
+
+
+def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None = None, dpi: float = 72.0) -> None:
+    """Disegna un fumetto con testo auto-adattato e opzionale immagine interna."""
     if not baloon.visible:
         return
     painter.save()
@@ -1175,7 +1253,10 @@ def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None 
         painter.translate(c[0], c[1])
         painter.rotate(baloon.rotation_deg)
         painter.translate(-c[0], -c[1])
+
     path = balloon_path(baloon)
+
+    # Prima disegna il riempimento e il bordo (sfondo del fumetto)
     painter.setBrush(qcolor(baloon.fill, baloon.opacity))
     if baloon.kind == "dashed" or baloon.kind == "radio":
         pen = _pen(baloon.border_color, pt_to_mm(baloon.border_pt), baloon.opacity, Qt.DashLine)
@@ -1183,6 +1264,11 @@ def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None 
         pen = _pen(baloon.border_color, pt_to_mm(baloon.border_pt), baloon.opacity)
     painter.setPen(pen)
     painter.drawPath(path)
+
+    # Poi disegna l'immagine CLIPPATA al path del fumetto (sopra il riempimento)
+    if baloon.image_path:
+        # Per l'anteprima non applichiamo effetti (troppo lento), solo per export
+        _draw_balloon_image(painter, baloon)
 
     pad_x, pad_y = _balloon_text_padding_mm(painter, baloon)
     inner = RectMM(
@@ -1455,12 +1541,49 @@ def title_banner_path(title: TitleStyle) -> QPainterPath:
     return path
 
 
-def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, clip: QPainterPath) -> bool:
+def _apply_banner_image_effects(image: QImage, title: TitleStyle, dpi: float) -> QImage:
+    """Applica gli effetti all'immagine del banner e restituisce una nuova QImage."""
+    if not title.banner_image_effect.enabled or title.banner_image_effect.effect_id == "none":
+        return image
+
+    try:
+        from effects.engine import apply_effect, EffectParams
+        import numpy as np
+        from PySide6.QtGui import QImage
+
+        # Converte QImage in array RGB
+        img_rgb = image.convertToFormat(QImage.Format_RGB888)
+        w, h = img_rgb.width(), img_rgb.height()
+        ptr = img_rgb.constBits()
+        arr = np.frombuffer(ptr, np.uint8).reshape((h, img_rgb.bytesPerLine()))[:, : w * 3]
+        arr = arr.reshape((h, w, 3))
+
+        # Crea una copia dei parametri effetto con render_dpi
+        effect_params = EffectParams.from_dict(title.banner_image_effect.to_dict())
+        effect_params.render_dpi = float(dpi)
+
+        # Applica l'effetto
+        result = apply_effect(arr, effect_params, image_id=f"banner_{title.id}")
+
+        # Converte di nuovo in QImage
+        result_img = QImage(result.data, result.shape[1], result.shape[0], result.strides[0], QImage.Format_RGB888)
+        return result_img.copy()  # Forza copia per evitare problemi di lifetime
+    except Exception as exc:
+        print(f"[render] effetto immagine banner non applicato: {exc}")
+        return image
+
+
+def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, clip: QPainterPath, dpi: float = 72.0) -> bool:
     if not title.banner_image_path:
         return False
     image = QImage(title.banner_image_path)
     if image.isNull():
         return False
+
+    # Applica effetti se abilitati (per export DPI > 72)
+    if dpi > 72.0:
+        image = _apply_banner_image_effects(image, title, dpi)
+
     draw_w, draw_h = _fit_size(
         image.width(), image.height(), target.width(), target.height(), title.banner_image_fit
     )
@@ -1487,7 +1610,7 @@ def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, cli
     return True
 
 
-def draw_title(painter: QPainter, title: TitleStyle) -> None:
+def draw_title(painter: QPainter, title: TitleStyle, dpi: float = 72.0) -> None:
     """Disegna il titolo/testata, eventualmente su banner."""
     if not title.visible or (not title.text.strip() and not title.banner):
         return
@@ -1504,7 +1627,7 @@ def draw_title(painter: QPainter, title: TitleStyle) -> None:
         painter.setPen(Qt.NoPen)
         painter.setBrush(qcolor(title.banner_color, title.opacity))
         painter.drawPath(banner_path)
-        _draw_banner_image(painter, title, banner_rect, banner_path)
+        _draw_banner_image(painter, title, banner_rect, banner_path, dpi)
         if title.banner_border_pt > 0:
             painter.setBrush(Qt.NoBrush)
             painter.setPen(_pen(title.banner_border_color, pt_to_mm(title.banner_border_pt), title.opacity))

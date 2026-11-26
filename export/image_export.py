@@ -169,7 +169,9 @@ def render_page(
 
     images = _prepare_photos(page, options, progress)
     stickers = _prepare_stickers(page)
+    balloon_images = _prepare_balloon_images(page, options)
     images.update(stickers)
+    images.update(balloon_images)
 
     px_per_mm = options.dpi / 25.4
     image = QImage(width_px, height_px, QImage.Format_RGB32)
@@ -236,7 +238,7 @@ def render_page(
                 th / px_per_mm,
             )
         )
-        _draw_page_content(painter, page, images)
+        _draw_page_content(painter, page, images, float(options.dpi))
         painter.restore()
         done += 1
         if progress:
@@ -266,7 +268,46 @@ def render_page(
     )
 
 
-def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage]) -> None:
+def _prepare_balloon_images(page: Page, options: RenderOptions) -> dict[str, QImage]:
+    """Prepara le immagini dei fumetti con effetti applicati alla risoluzione di esportazione."""
+    images: dict[str, QImage] = {}
+    for balloon in page.balloons:
+        if not balloon.visible or not balloon.image_path:
+            continue
+        if not page.layer_visible("balloons"):
+            continue
+        image = QImage(balloon.image_path)
+        if image.isNull():
+            continue
+
+        # Applica effetti se abilitati
+        if balloon.image_effect.enabled and balloon.image_effect.effect_id != "none":
+            try:
+                from effects.engine import apply_effect, EffectParams
+                import numpy as np
+                from PySide6.QtGui import QImage
+
+                img_rgb = image.convertToFormat(QImage.Format_RGB888)
+                w, h = img_rgb.width(), img_rgb.height()
+                ptr = img_rgb.constBits()
+                arr = np.frombuffer(ptr, np.uint8).reshape((h, img_rgb.bytesPerLine()))[:, : w * 3]
+                arr = arr.reshape((h, w, 3))
+
+                effect_params = EffectParams.from_dict(balloon.image_effect.to_dict())
+                effect_params.render_dpi = float(options.dpi)
+                result = apply_effect(arr, effect_params, image_id=balloon.id)
+
+                result_img = QImage(result.data, result.shape[1], result.shape[0], result.strides[0], QImage.Format_RGB888)
+                images[balloon.id] = result_img.copy()
+            except Exception as exc:
+                print(f"[export] effetto immagine fumetto non applicato: {exc}")
+                images[balloon.id] = image
+        else:
+            images[balloon.id] = image
+    return images
+
+
+def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage], dpi: float) -> None:
     """Disegna gli elementi nell'ordine z usato dalla scena (painter in mm)."""
     drawable = []
     drawable.extend(
@@ -316,13 +357,13 @@ def _draw_page_content(painter: QPainter, page: Page, images: dict[str, QImage])
             if panel.caption.enabled:
                 R.draw_caption(painter, panel)
         elif kind == "balloon":
-            R.draw_balloon(painter, element)
+            R.draw_balloon(painter, element, dpi=dpi)
         elif kind == "text":
             R.draw_textbox(painter, element)
         elif kind == "sticker":
             R.draw_sticker(painter, images.get(element.id, QImage()), element)
         else:
-            R.draw_title(painter, element)
+            R.draw_title(painter, element, dpi)
 
 
 def _tile_has_content(

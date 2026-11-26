@@ -515,6 +515,15 @@ class Balloon:
     visible: bool = True
     locked: bool = False
     auto_size: bool = True
+    # Immagine di riempimento del fumetto
+    image_path: str = ""
+    image_fit: str = "cover"
+    image_zoom: float = 1.0
+    image_offset_x_mm: float = 0.0
+    image_offset_y_mm: float = 0.0
+    image_rotation_deg: float = 0.0
+    image_flip_h: bool = False
+    image_effect: EffectParams = field(default_factory=EffectParams)
 
     def bounds(self) -> RectMM:
         return RectMM(self.x, self.y, self.w, self.h)
@@ -669,6 +678,7 @@ class TitleStyle:
     banner_image_offset_y_mm: float = 0.0
     banner_image_rotation_deg: float = 0.0
     banner_image_flip_h: bool = False
+    banner_image_effect: EffectParams = field(default_factory=EffectParams)
     rotation_deg: float = 0.0
     uppercase: bool = True
     bold: bool = False

@@ -166,7 +166,7 @@ class TestEffectPresetLibrary(unittest.TestCase):
         self.assertFalse(rows["Soglia"].slider.isEnabled())
         self.assertIn("QDoubleSpinBox:disabled", rows["Soglia"].spin.styleSheet())
         self.assertIn("QSlider::handle:horizontal", rows["Soglia"].slider.styleSheet())
-        self.assertIn("QSlider::sub-page:horizontal { background-color: #aeb2b7; }", rows["Soglia"].slider.styleSheet())
+        self.assertIn("QSlider::sub-page:horizontal:disabled { background-color: #aeb2b7; }", rows["Soglia"].slider.styleSheet())
         self.assertIn("QSlider::add-page:horizontal", rows["Soglia"].slider.styleSheet())
         self.assertEqual(rows["Intensità"].spin.styleSheet(), "")
         self.assertEqual(rows["Intensità"].slider.styleSheet(), "")
@@ -202,7 +202,7 @@ class TestEffectPresetLibrary(unittest.TestCase):
         self.assertGreaterEqual(dock.minimumWidth(), 360)
         self.assertEqual(
             [tabs.tabText(i) for i in range(tabs.count())],
-            ["Proprietà", "Effetti", "Linee cinetiche"],
+            ["Proprietà", "Effetti", "Linee cinetiche", "Stickers"],
         )
         self.assertIs(tabs.currentWidget(), window.properties)
 
