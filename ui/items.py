@@ -1588,7 +1588,9 @@ class TitleItem(QGraphicsObject):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.translate(-self.pos())
-        R.draw_title(painter, self.title)
+        # Pass preview DPI so banner image effects work correctly in preview
+        from ui.photo_pipeline import PREVIEW_DPI
+        R.draw_title(painter, self.title, float(PREVIEW_DPI))
         painter.restore()
         if self.isSelected() and not _selection_overlay_active(self):
             painter.save()

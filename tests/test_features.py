@@ -236,7 +236,7 @@ class TestPhotoDialogDirectory(unittest.TestCase):
         selected_paths = [str(selected_dir / "prima.png"), str(selected_dir / "seconda.png")]
         calls: list[str] = []
 
-        def choose_file(_parent, _title, directory, _filter):
+        def choose_file(_parent, _title, directory, _filter, **_kwargs):
             calls.append(directory)
             return selected_paths[len(calls) - 1], "Immagini"
 
@@ -261,7 +261,7 @@ class TestPhotoDialogDirectory(unittest.TestCase):
         properties = PropertiesPanel(controller)
         calls: list[str] = []
 
-        def choose_file(_parent, _title, directory, _filter):
+        def choose_file(_parent, _title, directory, _filter, **_kwargs):
             calls.append(directory)
             return "", "Immagini"
 

@@ -1563,7 +1563,7 @@ def _apply_banner_image_effects(image: QImage, title: TitleStyle, dpi: float) ->
         effect_params.render_dpi = float(dpi)
 
         # Applica l'effetto
-        result = apply_effect(arr, effect_params, image_id=f"banner_{title.id}")
+        result = apply_effect(arr, effect_params, image_id=f"banner_{id(title)}")
 
         # Converte di nuovo in QImage
         result_img = QImage(result.data, result.shape[1], result.shape[0], result.strides[0], QImage.Format_RGB888)
@@ -1582,7 +1582,9 @@ def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, cli
 
     # Applica effetti se abilitati (per export DPI > 72)
     if dpi > 72.0:
+        print(f"[DEBUG] _draw_banner_image: applying effects, dpi={dpi}, effect_id={title.banner_image_effect.effect_id}")
         image = _apply_banner_image_effects(image, title, dpi)
+        print(f"[DEBUG] _draw_banner_image: effects applied, result size={image.width()}x{image.height()}")
 
     draw_w, draw_h = _fit_size(
         image.width(), image.height(), target.width(), target.height(), title.banner_image_fit

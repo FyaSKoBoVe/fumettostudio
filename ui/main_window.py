@@ -1187,7 +1187,7 @@ class MainWindow(QMainWindow):
         self._update_title()
 
     def open_project(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Apri progetto", "", f"Progetto Fumetto (*{PROJECT_SUFFIX})")
+        path, _ = QFileDialog.getOpenFileName(self, "Apri progetto", "", f"Progetto Fumetto (*{PROJECT_SUFFIX})", options=QFileDialog.DontUseNativeDialog)
         if not path:
             return
         try:
@@ -1221,7 +1221,7 @@ class MainWindow(QMainWindow):
 
     def save_project_as(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Salva progetto", default_project_path(self.doc.title), f"Progetto Fumetto (*{PROJECT_SUFFIX})"
+            self, "Salva progetto", default_project_path(self.doc.title), f"Progetto Fumetto (*{PROJECT_SUFFIX})", options=QFileDialog.DontUseNativeDialog
         )
         if not path:
             return
@@ -1259,6 +1259,7 @@ class MainWindow(QMainWindow):
             "Esporta pagina",
             export_dialog_path(f"pagina_{self.controller.page_index + 1}.png"),
             "Immagini (*.png *.jpg *.tif)",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
@@ -1382,6 +1383,7 @@ class MainWindow(QMainWindow):
             "Installa font",
             "",
             "Font TrueType/OpenType (*.ttf *.otf)",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if not paths:
             return

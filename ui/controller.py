@@ -1785,6 +1785,7 @@ class EditorController(QObject):
             "Scegli una foto",
             self.last_photo_dir,
             "Immagini (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if path:
             self.last_photo_dir = os.path.dirname(os.path.abspath(path))

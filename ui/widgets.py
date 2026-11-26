@@ -88,6 +88,7 @@ class ColorButton(QPushButton):
     def _pick(self) -> None:
         dlg = QColorDialog(QColor(self._color), self)
         dlg.setOption(QColorDialog.ShowAlphaChannel, False)
+        dlg.setOption(QColorDialog.DontUseNativeDialog, True)
         if dlg.exec():
             self.set_color(dlg.currentColor().name(), emit=True)
 

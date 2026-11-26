@@ -418,6 +418,7 @@ class PropertiesPanel(QScrollArea):
             "Scegli immagine di sfondo",
             self.controller.last_photo_dir or current_path,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if path:
             self.controller.set_page_background_image(path)
@@ -782,7 +783,11 @@ class PropertiesPanel(QScrollArea):
     def _on_document_changed(self):
         """Refresh properties panel when the document changes (e.g., after undo/redo)."""
         if not self._building:
-            self.show_element(self._element, preserve_scroll=True)
+            self._building = True
+            try:
+                self.show_element(self._element, preserve_scroll=True)
+            finally:
+                self._building = False
 
     def _build_title(self, t: TitleStyle) -> None:
         lay = self._group("Titolo")
@@ -919,6 +924,7 @@ class PropertiesPanel(QScrollArea):
             "Scegli immagine per il banner",
             self.controller.last_photo_dir,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
@@ -937,6 +943,7 @@ class PropertiesPanel(QScrollArea):
             "Scegli immagine per il fumetto",
             self.controller.last_photo_dir,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
