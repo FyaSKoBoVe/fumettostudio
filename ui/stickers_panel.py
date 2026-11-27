@@ -289,7 +289,6 @@ class StickersPanel(QWidget):
         files, _ = QFileDialog.getOpenFileNames(
             self, "Seleziona immagini dello sticker",
             "", "Immagini (*.png *.jpg *.jpeg *.bmp);;Tutte le foto (*.*)",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if not files:
             return

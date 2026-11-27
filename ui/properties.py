@@ -418,7 +418,6 @@ class PropertiesPanel(QScrollArea):
             "Scegli immagine di sfondo",
             self.controller.last_photo_dir or current_path,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if path:
             self.controller.set_page_background_image(path)
@@ -924,7 +923,6 @@ class PropertiesPanel(QScrollArea):
             "Scegli immagine per il banner",
             self.controller.last_photo_dir,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
@@ -943,7 +941,6 @@ class PropertiesPanel(QScrollArea):
             "Scegli immagine per il fumetto",
             self.controller.last_photo_dir,
             "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
