@@ -1165,7 +1165,7 @@ def draw_kinetic_lines(painter: QPainter, panel: Panel) -> None:
     painter.restore()
 
 
-def _draw_balloon_image(painter: QPainter, balloon: Balloon) -> None:
+def _draw_balloon_image(painter: QPainter, balloon: Balloon, dpi: float = 72.0) -> None:
     """Disegna l'immagine del fumetto ritagliata al percorso del fumetto (incluso coda)."""
     if not balloon.image_path:
         return
@@ -1179,6 +1179,10 @@ def _draw_balloon_image(painter: QPainter, balloon: Balloon) -> None:
     # Crea il percorso di ritaglio (include la coda)
     clip_path = balloon_path(balloon)
     painter.setClipPath(clip_path, Qt.IntersectClip)
+
+    # Applica effetti se abilitati (per export DPI > 72)
+    if dpi > 72.0:
+        image = _apply_balloon_image_effects(image, balloon, dpi)
 
     # Applica trasformazioni: rotazione, flip
     cx = r.center[0] + balloon.image_offset_x_mm
@@ -1267,8 +1271,8 @@ def draw_balloon(painter: QPainter, baloon: Balloon, preview_fonts: dict | None 
 
     # Poi disegna l'immagine CLIPPATA al path del fumetto (sopra il riempimento)
     if baloon.image_path:
-        # Per l'anteprima non applichiamo effetti (troppo lento), solo per export
-        _draw_balloon_image(painter, baloon)
+        # Applica effetti per export DPI > 72
+        _draw_balloon_image(painter, baloon, dpi)
 
     pad_x, pad_y = _balloon_text_padding_mm(painter, baloon)
     inner = RectMM(
@@ -1626,10 +1630,18 @@ def draw_title(painter: QPainter, title: TitleStyle, dpi: float = 72.0) -> None:
     if title.banner:
         banner_path = title_banner_path(title)
         banner_rect = banner_path.boundingRect()
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(qcolor(title.banner_color, title.opacity))
-        painter.drawPath(banner_path)
-        _draw_banner_image(painter, title, banner_rect, banner_path, dpi)
+
+        # Draw background color ONLY if there's no banner image
+        has_banner_image = bool(title.banner_image_path)
+        if not has_banner_image:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(qcolor(title.banner_color, title.opacity))
+            painter.drawPath(banner_path)
+
+        # Draw banner image (with effects for export DPI > 72)
+        image_drawn = _draw_banner_image(painter, title, banner_rect, banner_path, dpi)
+
+        # Draw border on top
         if title.banner_border_pt > 0:
             painter.setBrush(Qt.NoBrush)
             painter.setPen(_pen(title.banner_border_color, pt_to_mm(title.banner_border_pt), title.opacity))

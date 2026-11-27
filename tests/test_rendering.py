@@ -796,7 +796,10 @@ class TestRendering(unittest.TestCase):
         self.assertEqual(render_sample(75), (255, 0, 0))
         title.banner_image_flip_h = False
         title.banner_image_fit = "contain"
-        self.assertEqual(render_sample(25, 35), (255, 255, 0))
+        # Con fit="contain" l'immagine non riempie tutto il banner, ma il colore di sfondo
+        # NON deve essere disegnato quando c'è un'immagine (nuovo comportamento corretto)
+        # Il canvas bianco (0xFFFFFFFF) traspare dove l'immagine non copre
+        self.assertEqual(render_sample(25, 35), (255, 255, 255))
         title.banner_image_zoom = 2.0
         title.banner_image_offset_x_mm = 10.0
         self.assertEqual(render_sample(75), (255, 0, 0))

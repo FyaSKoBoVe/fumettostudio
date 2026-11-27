@@ -914,7 +914,9 @@ class BalloonItem(QGraphicsObject):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.translate(-self.pos())
-        R.draw_balloon(painter, self.balloon)
+        # Pass preview DPI so balloon image effects work correctly in preview
+        from ui.photo_pipeline import PREVIEW_DPI
+        R.draw_balloon(painter, self.balloon, dpi=float(PREVIEW_DPI))
         painter.restore()
 
         if self.balloon.locked:
