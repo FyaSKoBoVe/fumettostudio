@@ -265,7 +265,7 @@ class TemplateManagerDialog(QDialog):
         if tpl is None:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta template", f"{tpl.name}{TEMPLATE_SUFFIX}", f"Template Fumetto (*{TEMPLATE_SUFFIX})", options=QFileDialog.DontUseNativeDialog
+            self, "Esporta template", f"{tpl.name}{TEMPLATE_SUFFIX}", f"Template Fumetto (*{TEMPLATE_SUFFIX})"
         )
         if path:
             self.lib.export_file(tpl.id, path)
@@ -273,7 +273,7 @@ class TemplateManagerDialog(QDialog):
 
     def _import(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Importa template", "", f"Template Fumetto (*{TEMPLATE_SUFFIX} *.json)", options=QFileDialog.DontUseNativeDialog
+            self, "Importa template", "", f"Template Fumetto (*{TEMPLATE_SUFFIX} *.json)"
         )
         if not path:
             return

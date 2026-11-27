@@ -286,7 +286,7 @@ class PrintPreviewDialog(QDialog):
         if not filename.lower().endswith(".pdf"):
             filename += ".pdf"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta PDF", export_dialog_path(filename), "PDF (*.pdf)", options=QFileDialog.DontUseNativeDialog
+            self, "Esporta PDF", export_dialog_path(filename), "PDF (*.pdf)"
         )
         if not path:
             return
@@ -313,7 +313,7 @@ class PrintPreviewDialog(QDialog):
         if not filename.lower().endswith(".cbz"):
             filename += ".cbz"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta CBZ", export_dialog_path(filename), "Comic Book Archive (*.cbz)", options=QFileDialog.DontUseNativeDialog
+            self, "Esporta CBZ", export_dialog_path(filename), "Comic Book Archive (*.cbz)"
         )
         if not path:
             return
@@ -354,7 +354,6 @@ class PrintPreviewDialog(QDialog):
             "Esporta pagina",
             export_dialog_path(f"pagina_{self.page_index + 1}.png"),
             "Immagini (*.png *.jpg *.tif)",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return

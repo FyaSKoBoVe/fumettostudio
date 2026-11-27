@@ -265,6 +265,10 @@ class PropertiesPanel(QScrollArea):
     def _color(self, parent_layout, label: str, obj, attr: str) -> ColorButton:
         btn = ColorButton(str(getattr(obj, attr, "#000000")))
         btn.color_changed.connect(lambda c, live: self._change(obj, attr, c, "Cambia colore"))
+        # Prevenire rebuild del pannello durante il dialogo nativo di selezione colore
+        btn.dialog_about_to_open.connect(lambda: setattr(self, "_building", True))
+        # Ripristina _building dopo che il colore è stato applicato
+        btn.color_changed.connect(lambda c, live: setattr(self, "_building", False))
         parent_layout.addWidget(self._row(label, btn))
         return btn
 
@@ -413,14 +417,19 @@ class PropertiesPanel(QScrollArea):
         self._change_settings(attr, value, "Cambia formato")
 
     def _choose_page_background_image(self, current_path: str) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Scegli immagine di sfondo",
-            self.controller.last_photo_dir or current_path,
-            "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
-        )
-        if path:
-            self.controller.set_page_background_image(path)
+        # Prevenire rebuild del pannello durante il dialogo nativo
+        self._building = True
+        try:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Scegli immagine di sfondo",
+                self.controller.last_photo_dir or current_path,
+                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
+            )
+            if path:
+                self.controller.set_page_background_image(path)
+        finally:
+            self._building = False
 
     def _toggle_scene(self, attr: str, value: bool) -> None:
         if self._building:
@@ -918,38 +927,48 @@ class PropertiesPanel(QScrollArea):
         self._banner_image_offset_rows["banner_image_offset_y_mm"].set_range(-y_limit, y_limit)
 
     def _choose_title_banner_image(self, title: TitleStyle) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Scegli immagine per il banner",
-            self.controller.last_photo_dir,
-            "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
-        )
-        if not path:
-            return
-        from PySide6.QtGui import QImage
+        # Prevenire rebuild del pannello durante il dialogo nativo
+        self._building = True
+        try:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Scegli immagine per il banner",
+                self.controller.last_photo_dir,
+                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+            )
+            if not path:
+                return
+            from PySide6.QtGui import QImage
 
-        if QImage(path).isNull():
-            QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
-            return
-        self.controller.set_title_banner_image(title, path)
+            if QImage(path).isNull():
+                QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+                return
+            self.controller.set_title_banner_image(title, path)
+        finally:
+            self._building = False
 
     # ------------------------------------------------------------------ fumetto immagine
     def _choose_balloon_image(self, balloon: Balloon) -> None:
         """Dialogo di scelta file per l'immagine del fumetto."""
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Scegli immagine per il fumetto",
-            self.controller.last_photo_dir,
-            "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
-        )
-        if not path:
-            return
-        from PySide6.QtGui import QImage
+        # Prevenire rebuild del pannello durante il dialogo nativo
+        self._building = True
+        try:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Scegli immagine per il fumetto",
+                self.controller.last_photo_dir,
+                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+            )
+            if not path:
+                return
+            from PySide6.QtGui import QImage
 
-        if QImage(path).isNull():
-            QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
-            return
-        self.controller.set_balloon_image(balloon, path)
+            if QImage(path).isNull():
+                QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+                return
+            self.controller.set_balloon_image(balloon, path)
+        finally:
+            self._building = False
 
     def _balloon_image_offset_limits(self, balloon: Balloon) -> tuple[float, float]:
         """Calcola i limiti di offset per l'immagine nel fumetto."""

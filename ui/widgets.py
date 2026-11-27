@@ -57,6 +57,7 @@ class ColorButton(QPushButton):
     """Pulsante che mostra un colore e apre il selettore colori."""
 
     color_changed = Signal(str, bool)  # colore esadecimale, "live" (anteprima)
+    dialog_about_to_open = Signal()  # emesso prima di aprire il dialogo nativo
 
     def __init__(self, color: str = "#000000", parent=None) -> None:
         super().__init__(parent)
@@ -86,9 +87,11 @@ class ColorButton(QPushButton):
                 self.color_changed.emit(value, False)
 
     def _pick(self) -> None:
+        # Notifica che sta per aprirsi il dialogo nativo
+        self.dialog_about_to_open.emit()
         dlg = QColorDialog(QColor(self._color), self)
         dlg.setOption(QColorDialog.ShowAlphaChannel, False)
-        dlg.setOption(QColorDialog.DontUseNativeDialog, True)
+        # Usa dialogo nativo del sistema operativo
         if dlg.exec():
             self.set_color(dlg.currentColor().name(), emit=True)
 

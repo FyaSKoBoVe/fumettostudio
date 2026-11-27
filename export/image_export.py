@@ -285,7 +285,6 @@ def _prepare_balloon_images(page: Page, options: RenderOptions) -> dict[str, QIm
             try:
                 from effects.engine import apply_effect, EffectParams
                 import numpy as np
-                from PySide6.QtGui import QImage
 
                 img_rgb = image.convertToFormat(QImage.Format_RGB888)
                 w, h = img_rgb.width(), img_rgb.height()

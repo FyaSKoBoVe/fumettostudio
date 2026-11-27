@@ -1223,7 +1223,6 @@ def _apply_balloon_image_effects(image: QImage, balloon: Balloon, dpi: float) ->
     try:
         from effects.engine import apply_effect, EffectParams
         import numpy as np
-        from PySide6.QtGui import QImage
 
         # Converte QImage in array RGB
         img_rgb = image.convertToFormat(QImage.Format_RGB888)
@@ -1553,7 +1552,6 @@ def _apply_banner_image_effects(image: QImage, title: TitleStyle, dpi: float) ->
     try:
         from effects.engine import apply_effect, EffectParams
         import numpy as np
-        from PySide6.QtGui import QImage
 
         # Converte QImage in array RGB
         img_rgb = image.convertToFormat(QImage.Format_RGB888)
