@@ -490,6 +490,7 @@ class MainWindow(QMainWindow):
         self.act_open = self._act("Apri progetto…", self.open_project, "Ctrl+O")
         self.act_save = self._act("Salva progetto", self.save_project, "Ctrl+S")
         self.act_save_as = self._act("Salva con nome…", self.save_project_as, "Ctrl+Shift+S")
+        self.act_close_project = self._act("Chiudi progetto", self.close_project, "Ctrl+W")
         self.act_import = self._act("Importa foto…", self.choose_photo, "Ctrl+I")
         self.act_export_page = self._act("Esporta pagina…", self.export_page, "Ctrl+Shift+E")
         self.act_print = self._act("Stampa…", self.print_document, "Ctrl+Shift+P", "🖨")
@@ -781,6 +782,7 @@ class MainWindow(QMainWindow):
             self.act_open,
             self.act_save,
             self.act_save_as,
+            self.act_close_project,
             self.act_import,
             self.act_print,
             self.act_print_preview,
@@ -1173,6 +1175,19 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ file
     def new_document(self) -> None:
+        if not self._confirm_save_changes("creare un nuovo fumetto"):
+            return
+        self._start_new_document()
+        self._status("Nuovo fumetto creato.")
+
+    def close_project(self) -> None:
+        """Chiude il progetto corrente e lascia aperto un documento vuoto."""
+        if not self._confirm_save_changes("chiudere il progetto"):
+            return
+        self._start_new_document()
+        self._status("Progetto chiuso.")
+
+    def _start_new_document(self) -> None:
         self._clear_recovery()
         self.doc = ComicDocument()
         self.controller.doc = self.doc
@@ -1198,6 +1213,8 @@ class MainWindow(QMainWindow):
         except ProjectError as exc:
             QMessageBox.critical(self, "Apertura non riuscita", str(exc))
             return
+        if not self._confirm_save_changes("aprire un altro progetto"):
+            return
         self._clear_recovery()
         self.doc = doc
         self.controller.doc = doc
@@ -1208,21 +1225,39 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._status(f"Progetto aperto: {os.path.basename(path)}")
 
-    def save_project(self) -> None:
+    def _confirm_save_changes(self, action: str) -> bool:
+        """Chiede se salvare le modifiche prima di sostituire o chiudere il documento."""
+        if not getattr(self, "_dirty", False):
+            return True
+        message = QMessageBox(self)
+        message.setIcon(QMessageBox.Warning)
+        message.setWindowTitle("Modifiche non salvate")
+        message.setText(f"Vuoi salvare le modifiche prima di {action}?")
+        save_button = message.addButton(QMessageBox.Save)
+        message.addButton(QMessageBox.Discard)
+        message.addButton(QMessageBox.Cancel)
+        message.setDefaultButton(save_button)
+        message.exec()
+        clicked = message.clickedButton()
+        if clicked is save_button:
+            return self.save_project()
+        return clicked is not None and message.standardButton(clicked) == QMessageBox.Discard
+
+    def save_project(self) -> bool:
         if not self.doc.path:
-            self.save_project_as()
-            return
+            return self.save_project_as()
         try:
             save_project(self.doc, self.doc.path)
         except ProjectError as exc:
             QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
-            return
+            return False
         self._clear_recovery()
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
+        return True
 
-    def save_project_as(self) -> None:
+    def save_project_as(self) -> bool:
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Salva progetto",
@@ -1230,16 +1265,17 @@ class MainWindow(QMainWindow):
             f"Progetto Fumetto (*{PROJECT_SUFFIX})",
         )
         if not path:
-            return
+            return False
         try:
             save_project(self.doc, path)
         except ProjectError as exc:
             QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
-            return
+            return False
         self._clear_recovery()
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
+        return True
 
     def print_preview(self) -> None:
         dlg = PrintPreviewDialog(self.doc, self.controller.page_index, self)
@@ -1579,16 +1615,8 @@ class MainWindow(QMainWindow):
         super().keyPressEvent(event)
 
     def closeEvent(self, event) -> None:
-        if getattr(self, "_dirty", False):
-            reply = QMessageBox.question(
-                self,
-                "Uscire?",
-                "Ci sono modifiche non salvate. Uscire comunque?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if reply != QMessageBox.Yes:
-                event.ignore()
-                return
+        if not self._confirm_save_changes("uscire"):
+            event.ignore()
+            return
         event.accept()
         self._clear_recovery()
