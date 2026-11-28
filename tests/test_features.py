@@ -251,7 +251,7 @@ class TestPhotoDialogDirectory(unittest.TestCase):
         self.assertEqual(set_photo.call_count, 2)
 
     def test_background_dialog_shares_last_photo_folder(self) -> None:
-        from unittest.mock import patch
+        from unittest.mock import patch, MagicMock
         from ui.controller import EditorController
         from ui.properties import PropertiesPanel
 
@@ -261,11 +261,12 @@ class TestPhotoDialogDirectory(unittest.TestCase):
         properties = PropertiesPanel(controller)
         calls: list[str] = []
 
-        def choose_file(_parent, _title, directory, _filter, **_kwargs):
+        # Mock QFileDialog.getOpenFileName static method to capture the directory argument
+        def mock_get_open_file_name(parent, title, directory, filter=""):
             calls.append(directory)
-            return "", "Immagini"
+            return ("", "")  # Empty path simulates user cancellation
 
-        with patch("ui.properties.QFileDialog.getOpenFileName", side_effect=choose_file):
+        with patch("ui.properties.QFileDialog.getOpenFileName", mock_get_open_file_name):
             properties._choose_page_background_image("")
 
         self.assertEqual(calls, [str(chosen_dir)])

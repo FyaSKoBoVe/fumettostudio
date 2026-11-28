@@ -14,6 +14,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
@@ -264,11 +265,13 @@ class PropertiesPanel(QScrollArea):
 
     def _color(self, parent_layout, label: str, obj, attr: str) -> ColorButton:
         btn = ColorButton(str(getattr(obj, attr, "#000000")))
-        btn.color_changed.connect(lambda c, live: self._change(obj, attr, c, "Cambia colore"))
         # Prevenire rebuild del pannello durante il dialogo nativo di selezione colore
         btn.dialog_about_to_open.connect(lambda: setattr(self, "_building", True))
-        # Ripristina _building dopo che il colore è stato applicato
-        btn.color_changed.connect(lambda c, live: setattr(self, "_building", False))
+        # Ripristina _building quando il dialogo si chiude (accettato o annullato)
+        btn.dialog_closed.connect(lambda: setattr(self, "_building", False))
+        # Applica il colore solo se il dialogo è stato accettato (color_selected)
+        # Viene emesso PRIMA di dialog_closed, quindi _building è ancora True
+        btn.color_selected.connect(lambda c: self._change(obj, attr, c, "Cambia colore"))
         parent_layout.addWidget(self._row(label, btn))
         return btn
 
@@ -343,7 +346,10 @@ class PropertiesPanel(QScrollArea):
         lay.addWidget(self._row("Carta", paper))
         if s.paper == "color":
             btn = ColorButton(s.paper_color)
-            btn.color_changed.connect(lambda c, live: self._change_settings("paper_color", c, "Cambia colore sfondo"))
+            # Prevenire rebuild del pannello durante il dialogo nativo di selezione colore
+            btn.dialog_about_to_open.connect(lambda: setattr(self, "_building", True))
+            btn.dialog_closed.connect(lambda: setattr(self, "_building", False))
+            btn.color_selected.connect(lambda c: self._change_settings("paper_color", c, "Cambia colore sfondo"))
             lay.addWidget(self._row("Colore", btn))
         bg_path = QLabel(s.background_image_path or "Nessuna immagine")
         bg_path.setToolTip(s.background_image_path)
@@ -420,6 +426,8 @@ class PropertiesPanel(QScrollArea):
         # Prevenire rebuild del pannello durante il dialogo nativo
         self._building = True
         try:
+            # Usa il metodo statico getOpenFileName() che è bloccante e funziona correttamente
+            # con i dialoghi nativi del sistema operativo (incluso xdg-desktop-portal su Linux)
             path, _ = QFileDialog.getOpenFileName(
                 self,
                 "Scegli immagine di sfondo",
@@ -427,8 +435,15 @@ class PropertiesPanel(QScrollArea):
                 "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
             )
             if path:
-                self.controller.set_page_background_image(path)
+                from PySide6.QtGui import QImage
+                if QImage(path).isNull():
+                    QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+                else:
+                    # Chiama il controller PRIMA di resettare _building
+                    # così il document_changed emesso dal controller trova _building=True
+                    self.controller.set_page_background_image(path)
         finally:
+            # Resetta _building DOPO che il controller ha finito (anche in caso di errore/annullamento)
             self._building = False
 
     def _toggle_scene(self, attr: str, value: bool) -> None:
@@ -834,7 +849,7 @@ class PropertiesPanel(QScrollArea):
             choose_image.clicked.connect(lambda: self._choose_title_banner_image(t))
             image_layout.addWidget(choose_image)
             if t.banner_image_path:
-                remove_image = QPushButton("Rimuovi")
+                remove_image = QPushButton("Cancella foto dal banner")
                 remove_image.clicked.connect(lambda: self.controller.set_title_banner_image(t, None))
                 image_layout.addWidget(remove_image)
             lay.addWidget(image_row)
@@ -929,23 +944,27 @@ class PropertiesPanel(QScrollArea):
     def _choose_title_banner_image(self, title: TitleStyle) -> None:
         # Prevenire rebuild del pannello durante il dialogo nativo
         self._building = True
+        updated = False
         try:
             path, _ = QFileDialog.getOpenFileName(
                 self,
                 "Scegli immagine per il banner",
                 self.controller.last_photo_dir,
                 "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+                options=QFileDialog.DontUseNativeDialog,
             )
-            if not path:
-                return
-            from PySide6.QtGui import QImage
+            if path:
+                from PySide6.QtGui import QImage
 
-            if QImage(path).isNull():
-                QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
-                return
-            self.controller.set_title_banner_image(title, path)
+                if QImage(path).isNull():
+                    QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+                else:
+                    self.controller.set_title_banner_image(title, path)
+                    updated = True
         finally:
             self._building = False
+        if updated:
+            QTimer.singleShot(0, lambda: self.show_element(title, preserve_scroll=True))
 
     # ------------------------------------------------------------------ fumetto immagine
     def _choose_balloon_image(self, balloon: Balloon) -> None:
@@ -953,21 +972,24 @@ class PropertiesPanel(QScrollArea):
         # Prevenire rebuild del pannello durante il dialogo nativo
         self._building = True
         try:
+            # Usa il metodo statico getOpenFileName() che è bloccante e funziona correttamente
+            # con i dialoghi nativi del sistema operativo (incluso xdg-desktop-portal su Linux)
             path, _ = QFileDialog.getOpenFileName(
                 self,
                 "Scegli immagine per il fumetto",
                 self.controller.last_photo_dir,
                 "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
             )
-            if not path:
-                return
-            from PySide6.QtGui import QImage
-
-            if QImage(path).isNull():
-                QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
-                return
-            self.controller.set_balloon_image(balloon, path)
+            if path:
+                from PySide6.QtGui import QImage
+                if QImage(path).isNull():
+                    QMessageBox.warning(self, "Immagine non valida", f"Impossibile caricare l'immagine:\n{path}")
+                else:
+                    # Chiama il controller PRIMA di resettare _building
+                    # così il document_changed emesso dal controller trova _building=True
+                    self.controller.set_balloon_image(balloon, path)
         finally:
+            # Resetta _building DOPO che il controller ha finito (anche in caso di errore/annullamento)
             self._building = False
 
     def _balloon_image_offset_limits(self, balloon: Balloon) -> tuple[float, float]:

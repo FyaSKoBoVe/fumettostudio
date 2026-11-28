@@ -220,10 +220,11 @@ regolare **Contrasto** e **Luminosità** con i rispettivi cursori, da -100 a +10
 
 ## 10. Salvare il progetto
 
-**File → Salva** (`Ctrl+S`) crea un file `.fum`: è un archivio con il progetto
-(JSON) e le copie delle foto usate, quindi riapre esattamente com'era anche se
-le immagini originali vengono spostate. *Salva con nome* (`Ctrl+Shift+S`) per
-una copia.
+**File → Salva** (`Ctrl+S`) crea un file `.fum` e la cartella
+`nome_progetto.assets/` accanto, con copie delle foto usate. Il progetto si
+riapre anche se le immagini originali vengono spostate, purché il `.fum` e la
+relativa cartella `.assets` restino insieme. Per spostare o archiviare il
+progetto, copia entrambi. *Salva con nome* (`Ctrl+Shift+S`) per una copia.
 
 ---
 

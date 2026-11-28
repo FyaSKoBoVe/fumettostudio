@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
@@ -56,8 +57,10 @@ def set_slider_row_enabled(row: SliderRow, enabled: bool) -> None:
 class ColorButton(QPushButton):
     """Pulsante che mostra un colore e apre il selettore colori."""
 
-    color_changed = Signal(str, bool)  # colore esadecimale, "live" (anteprima)
+    # Nuovo segnale: emesso solo quando l'utente ACCETTA il dialogo (non per anteprima live)
+    color_selected = Signal(str)  # colore esadecimale scelto dall'utente
     dialog_about_to_open = Signal()  # emesso prima di aprire il dialogo nativo
+    dialog_closed = Signal()  # emesso dopo la chiusura del dialogo (accettato o annullato)
 
     def __init__(self, color: str = "#000000", parent=None) -> None:
         super().__init__(parent)
@@ -84,16 +87,22 @@ class ColorButton(QPushButton):
             self._color = value
             self._paint_style()
             if emit:
-                self.color_changed.emit(value, False)
+                self.color_selected.emit(value)
 
     def _pick(self) -> None:
         # Notifica che sta per aprirsi il dialogo nativo
         self.dialog_about_to_open.emit()
-        dlg = QColorDialog(QColor(self._color), self)
-        dlg.setOption(QColorDialog.ShowAlphaChannel, False)
-        # Usa dialogo nativo del sistema operativo
-        if dlg.exec():
-            self.set_color(dlg.currentColor().name(), emit=True)
+        try:
+            color = QColorDialog.getColor(
+                QColor(self._color),
+                self,
+                "Scegli colore",
+                QColorDialog.ShowAlphaChannel | QColorDialog.DontUseNativeDialog,
+            )
+            if color.isValid():
+                self.set_color(color.name(), emit=True)
+        finally:
+            self.dialog_closed.emit()
 
 
 class NumericSpinBox(QDoubleSpinBox):

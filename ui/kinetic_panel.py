@@ -234,7 +234,7 @@ class KineticLinesPanel(QWidget):
         self.color_button = ColorButton(effect.color)
         color_layout.addWidget(self.color_button)
         color_row.setProperty("kineticControl", True)
-        self.color_button.color_changed.connect(lambda *args: self._update_effect("color", args[0]))
+        self.color_button.color_selected.connect(lambda c: self._update_effect("color", c))
         self.body.addWidget(color_row)
 
         self.dashed_checkbox = QCheckBox("Tratto tratteggiato")

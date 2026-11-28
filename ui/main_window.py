@@ -1187,7 +1187,13 @@ class MainWindow(QMainWindow):
         self._update_title()
 
     def open_project(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Apri progetto", "", f"Progetto Fumetto (*{PROJECT_SUFFIX})")
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Apri progetto",
+            "",
+            f"Progetto Fumetto (*{PROJECT_SUFFIX})",
+            options=QFileDialog.DontUseNativeDialog,
+        )
         if not path:
             return
         try:
@@ -1221,7 +1227,11 @@ class MainWindow(QMainWindow):
 
     def save_project_as(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Salva progetto", default_project_path(self.doc.title), f"Progetto Fumetto (*{PROJECT_SUFFIX})"
+            self,
+            "Salva progetto",
+            default_project_path(self.doc.title),
+            f"Progetto Fumetto (*{PROJECT_SUFFIX})",
+            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
