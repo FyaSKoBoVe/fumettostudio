@@ -118,8 +118,11 @@ e margini.
 
 ## 5. Effetti "disegno"
 
-Seleziona una vignetta con foto e apri la scheda **Effetti** (a destra) o
-**Ctrl+Shift+F**.
+Seleziona l'immagine a cui vuoi applicare un effetto e apri la scheda
+**Effetti** (a destra) o **Ctrl+Shift+F**. Puoi usarla con le foto delle
+vignette, le immagini dei fumetti e dei banner. Per lo sfondo pagina, deseleziona
+gli elementi nel canvas: se è presente un'immagine di sfondo, la scheda mostra i
+relativi controlli.
 
 * **Effetto**: nessuno, Cartoon e Cartoon adattivo, Colori piatti, Schizzo a
   matita e Matita colorata, Inchiostro, Acquerello, Pittura a olio,
@@ -130,8 +133,12 @@ Seleziona una vignetta con foto e apri la scheda **Effetti** (a destra) o
   Retino CMYK, Matita colorata, Mezzatinta e Stampa vintage.
 * **Le mie configurazioni**: salva i parametri correnti con un nome, poi
   selezionali e premi **Applica** per riutilizzarli su altre immagini.
-  Le configurazioni sono globali per l'utente e disponibili anche negli altri
-  progetti; possono essere aggiornate salvando di nuovo lo stesso nome o eliminate.
+
+Puoi regolare intensità, contorni, colori, soglia, retino, tratteggio,
+sfocatura, contrasto, luminosità e saturazione. Gli effetti sono non distruttivi
+e vengono mantenuti nel progetto. Le configurazioni sono globali per l'utente e
+disponibili anche negli altri progetti; possono essere aggiornate salvando di
+nuovo lo stesso nome o eliminate.
 * **Parametri**: intensità, spessore bordi, numero colori, soglia, contrasto,
   luminosità, saturazione, retino (LPI e angolo), passo tratteggio, raggio sfocature.
 

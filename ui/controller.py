@@ -680,6 +680,8 @@ class EditorController(QObject):
             element.photo = PhotoState.from_dict(data) if data else None
         _unpack_caption(element, state)
         restore(element, state)
+        if isinstance(element, PageSettings):
+            self.scene.refresh_background_image()
         # aggiorna l'elemento grafico (testo, foto, stile). Per i poligoni la
         # geometria (bounding box) può cambiare: si ricostruisce la scena e si
         # ri-seleziona l'elemento sull'item **nuovo**.
@@ -885,6 +887,27 @@ class EditorController(QObject):
             self.preview.invalidate(panel)
         self.document_changed.emit()
 
+    def update_image_effect(self, owner, effect_attr: str, **kwargs) -> None:
+        """Aggiorna l'effetto di un'immagine con undo e refresh dell'anteprima."""
+        effect = getattr(owner, effect_attr)
+        old = {effect_attr: copy.deepcopy(effect)}
+        for key, value in kwargs.items():
+            if hasattr(effect, key):
+                setattr(effect, key, value)
+        effect.render_dpi = float(pp.PREVIEW_DPI)
+        new = {effect_attr: copy.deepcopy(effect)}
+        if old == new:
+            return
+        merge_key = f"{id(owner)}:{effect_attr}"
+        self._push_state("Modifica effetto immagine", owner, old, new, merge_key)
+        if isinstance(owner, PageSettings):
+            self.scene.refresh_background_image()
+        else:
+            item = self.scene.item_for(owner)
+            if item is not None:
+                item.update()
+        self.document_changed.emit()
+
     # ------------------------------------------------------------ impostazioni pagina
     def undo_push_settings(self, text: str, old: dict, new: dict) -> None:
         """Modifica annullabile delle impostazioni e geometrie della pagina."""
@@ -927,6 +950,7 @@ class EditorController(QObject):
                 },
             )
         )
+        self.scene.refresh_background_image()
         # il primo redo non serve: lo stato è già applicato dal pannello
         self.document_changed.emit()
 

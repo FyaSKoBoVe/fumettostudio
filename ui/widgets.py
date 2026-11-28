@@ -62,9 +62,12 @@ class ColorButton(QPushButton):
     dialog_about_to_open = Signal()  # emesso prima di aprire il dialogo nativo
     dialog_closed = Signal()  # emesso dopo la chiusura del dialogo (accettato o annullato)
 
-    def __init__(self, color: str = "#000000", parent=None) -> None:
+    def __init__(
+        self, color: str = "#000000", parent=None, *, use_native_dialog: bool = True
+    ) -> None:
         super().__init__(parent)
         self._color = color
+        self.use_native_dialog = use_native_dialog
         self.setFixedHeight(26)
         self.setCursor(Qt.PointingHandCursor)
         self.clicked.connect(self._pick)
@@ -90,14 +93,17 @@ class ColorButton(QPushButton):
                 self.color_selected.emit(value)
 
     def _pick(self) -> None:
-        # Notifica che sta per aprirsi il dialogo nativo
+        # Notifica che sta per aprirsi il dialogo
         self.dialog_about_to_open.emit()
         try:
+            options = QColorDialog.ShowAlphaChannel
+            if not self.use_native_dialog:
+                options |= QColorDialog.DontUseNativeDialog
             color = QColorDialog.getColor(
                 QColor(self._color),
                 self,
                 "Scegli colore",
-                QColorDialog.ShowAlphaChannel | QColorDialog.DontUseNativeDialog,
+                options,
             )
             if color.isValid():
                 self.set_color(color.name(), emit=True)

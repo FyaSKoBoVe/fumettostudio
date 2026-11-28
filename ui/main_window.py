@@ -463,11 +463,7 @@ class MainWindow(QMainWindow):
         self.right_panel_tabs.addTab(self.effects, "Effetti")
         self.right_panel_tabs.addTab(self.kinetic_lines, "Linee cinetiche")
         self.right_panel_tabs.addTab(self.stickers, "Stickers")
-        self.right_panel_tabs.currentChanged.connect(
-            lambda index: self.controller.scene.set_kinetic_editing(
-                self.right_panel_tabs.widget(index) is self.kinetic_lines
-            )
-        )
+        self.right_panel_tabs.currentChanged.connect(self._on_inspector_tab_changed)
         self.kinetic_lines.focus_effect_changed.connect(self.controller.scene.set_active_kinetic_effect)
         self.right_panel_dock = QDockWidget("Pannello", self)
         self.right_panel_dock.setObjectName("dock_inspector")
@@ -983,17 +979,19 @@ class MainWindow(QMainWindow):
         self.right_panel_tabs.setCurrentWidget(self.effects)
         self.right_panel_dock.raise_()
 
-    def _apply_preset(self, name: str) -> None:
-        """Applica un preset d'effetto alla vignetta selezionata."""
-        from ui.effects_panel import PRESETS
+    def _on_inspector_tab_changed(self, index: int) -> None:
+        widget = self.right_panel_tabs.widget(index)
+        self.controller.scene.set_kinetic_editing(widget is self.kinetic_lines)
+        if widget is self.effects:
+            self.effects.show_element(self.controller.selection)
 
-        el = self.controller.selection
-        if el is None or not hasattr(el, "photo") or el.photo is None:
-            self._status("Seleziona una vignetta con una foto per applicare un preset.")
+    def _apply_preset(self, name: str) -> None:
+        """Applica un preset d'effetto all'immagine selezionata."""
+        self.effects.show_element(self.controller.selection)
+        if not self.effects.apply_preset(name):
+            self._status("Seleziona un'immagine per applicare un preset.")
             return
-        self.controller.update_effect(el, **PRESETS[name])
         self.show_effects_panel()
-        self.effects.show_element(el)
         self._status(f"Preset applicato: {name}")
 
     def _build_statusbar(self) -> None:
@@ -1192,7 +1190,6 @@ class MainWindow(QMainWindow):
             "Apri progetto",
             "",
             f"Progetto Fumetto (*{PROJECT_SUFFIX})",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return
@@ -1231,7 +1228,6 @@ class MainWindow(QMainWindow):
             "Salva progetto",
             default_project_path(self.doc.title),
             f"Progetto Fumetto (*{PROJECT_SUFFIX})",
-            options=QFileDialog.DontUseNativeDialog,
         )
         if not path:
             return

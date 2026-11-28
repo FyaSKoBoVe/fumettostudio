@@ -98,6 +98,7 @@ class PageSettings:
     paper_color: str = "#ffffff"
     background_image_path: str = ""
     background_image_rel_path: str = ""
+    background_image_effect: EffectParams = field(default_factory=lambda: EffectParams())
 
     def size(self) -> tuple[float, float]:
         """Dimensioni rifilate ``(larghezza, altezza)`` in mm."""
@@ -144,7 +145,10 @@ class PageSettings:
         out = PageSettings()
         for k, v in (d or {}).items():
             if hasattr(base, k):
-                setattr(out, k, v)
+                if k == "background_image_effect":
+                    out.background_image_effect = EffectParams.from_dict(v)
+                else:
+                    setattr(out, k, v)
         return out
 
 
@@ -517,6 +521,7 @@ class Balloon:
     auto_size: bool = True
     # Immagine di riempimento del fumetto
     image_path: str = ""
+    image_rel_path: str = ""
     image_fit: str = "cover"
     image_zoom: float = 1.0
     image_offset_x_mm: float = 0.0
@@ -537,7 +542,10 @@ class Balloon:
         out = Balloon()
         for k, v in (d or {}).items():
             if hasattr(base, k):
-                setattr(out, k, v)
+                if k == "image_effect":
+                    out.image_effect = EffectParams.from_dict(v)
+                else:
+                    setattr(out, k, v)
         return out
 
     def copy(self) -> Balloon:
@@ -609,6 +617,7 @@ class Sticker:
 
     id: str = field(default_factory=lambda: new_id("stk"))
     image_path: str = ""
+    image_rel_path: str = ""
     color_mode: str = "color"
     contrast: float = 0.0
     brightness: float = 0.0
@@ -700,7 +709,10 @@ class TitleStyle:
         out = TitleStyle()
         for k, v in (d or {}).items():
             if hasattr(base, k):
-                setattr(out, k, v)
+                if k == "banner_image_effect":
+                    out.banner_image_effect = EffectParams.from_dict(v)
+                else:
+                    setattr(out, k, v)
         return out
 
     def copy(self) -> TitleStyle:

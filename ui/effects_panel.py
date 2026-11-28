@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from core.effect_presets import EffectPresetLibrary
 from effects.engine import list_effects
-from models.document import EffectParams, Panel
+from models.document import Balloon, EffectParams, Page, Panel, TitleStyle
 from ui.widgets import SliderRow, section_label, separator, set_slider_row_enabled
 
 PRESETS: dict[str, dict[str, object]] = {
@@ -109,12 +109,15 @@ _EFFECT_CONTROLS: dict[str, set[str]] = {
 
 
 class EffectsPanel(QWidget):
-    """Controlli dell'effetto per la vignetta selezionata."""
+    """Controlli degli effetti per l'immagine selezionata."""
 
     def __init__(self, controller, parent=None) -> None:
         super().__init__(parent)
         self.controller = controller
         self.panel: Panel | None = None
+        self.effect_owner = None
+        self.effect_attr = ""
+        self.effect_params: EffectParams | None = None
         self._building = False
         self.custom_presets: QComboBox | None = None
         self._effect_controls: dict[str, SliderRow] = {}
@@ -137,7 +140,7 @@ class EffectsPanel(QWidget):
         f.setPointSize(f.pointSize() + 1)
         self.title.setFont(f)
         lay.addWidget(self.title)
-        self.hint = QLabel("Seleziona una vignetta con una foto per applicare un effetto.")
+        self.hint = QLabel("Seleziona un'immagine per applicare un effetto.")
         self.hint.setWordWrap(True)
         lay.addWidget(self.hint)
         self.scroll_area = QScrollArea(self)
@@ -179,30 +182,65 @@ class EffectsPanel(QWidget):
     def _build_empty(self) -> None:
         self._building = True
         self._clear()
-        self.body.addWidget(QLabel("Nessuna vignetta selezionata."))
+        self.body.addWidget(QLabel("Nessuna immagine selezionata."))
         self._building = False
 
     # ------------------------------------------------------------------
     def show_element(self, element) -> None:
-        """Mostra i controlli dell'effetto per la vignetta selezionata."""
-        panel = element if isinstance(element, Panel) else None
+        """Mostra i controlli dell'effetto per l'immagine selezionata."""
         self._building = True
         self._clear()
-        self.panel = panel
-        if panel is None:
-            self.hint.setText("Seleziona una vignetta con una foto per applicare un effetto.")
-            self.body.addWidget(QLabel("Nessuna vignetta selezionata."))
+        self.panel = element if isinstance(element, Panel) else None
+        self.effect_owner = None
+        self.effect_attr = ""
+        self.effect_params = None
+
+        target_label = ""
+        if isinstance(element, Panel):
+            if element.photo is None:
+                self.hint.setText("Questa vignetta non ha una foto: inseriscine una per usare gli effetti.")
+                btn = QPushButton("Scegli foto…")
+                btn.clicked.connect(lambda: self.controller.choose_photo_for(element))
+                self.body.addWidget(btn)
+                self._building = False
+                return
+            effect = element.photo.effect
+            target_label = "Effetti foto vignetta"
+        elif isinstance(element, Balloon) and element.image_path:
+            self.effect_owner = element
+            self.effect_attr = "image_effect"
+            effect = element.image_effect
+            target_label = "Effetti immagine fumetto"
+        elif isinstance(element, TitleStyle) and element.banner_image_path:
+            self.effect_owner = element
+            self.effect_attr = "banner_image_effect"
+            effect = element.banner_image_effect
+            target_label = "Effetti immagine banner"
+        elif element is None or isinstance(element, Page):
+            settings = self.controller.page.settings
+            if not settings.background_image_path:
+                self.hint.setText("Inserisci o seleziona un'immagine per applicare un effetto.")
+                self.body.addWidget(QLabel("La pagina non ha un'immagine di sfondo."))
+                self._building = False
+                return
+            self.effect_owner = settings
+            self.effect_attr = "background_image_effect"
+            effect = settings.background_image_effect
+            target_label = "Effetti immagine sfondo pagina"
+        else:
+            self.hint.setText("Seleziona una vignetta con foto, un fumetto con immagine o un banner.")
+            self.body.addWidget(QLabel("L'elemento selezionato non contiene un'immagine modificabile."))
             self._building = False
             return
-        if panel.photo is None:
-            self.hint.setText("Questa vignetta non ha una foto: inseriscine una per usare gli effetti.")
-            btn = QPushButton("Scegli foto…")
-            btn.clicked.connect(lambda: self.controller.choose_photo_for(panel))
-            self.body.addWidget(btn)
-            self._building = False
-            return
-        self.hint.setText("L'anteprima si aggiorna in tempo reale; l'export ricompone la foto all'originale.")
-        effect = panel.photo.effect
+
+        self.effect_params = effect
+        if self.panel is not None:
+            self.hint.setText("L'anteprima si aggiorna in tempo reale; l'export ricompone la foto all'originale.")
+        else:
+            self.hint.setText("L'anteprima e l'esportazione vengono aggiornate con l'effetto scelto.")
+        target = QLabel(target_label)
+        target.setObjectName("effectTargetLabel")
+        self.body.addWidget(target)
 
         # --- scelta effetto
         combo = QComboBox()
@@ -360,19 +398,25 @@ class EffectsPanel(QWidget):
         return row
 
     def _set(self, **kwargs) -> None:
-        if self._building or self.panel is None:
+        if self._building or self.effect_params is None:
             return
-        self.controller.update_effect(self.panel, **kwargs)
+        self._update_effect(**kwargs)
         # aggiorna la descrizione se cambia l'effetto
         if "effect_id" in kwargs:
             self.desc.setText(next((e.description for e in list_effects() if e.id == kwargs["effect_id"]), ""))
         if "effect_id" in kwargs or "mono" in kwargs:
             self._update_control_states()
 
+    def _update_effect(self, **kwargs) -> None:
+        if self.panel is not None:
+            self.controller.update_effect(self.panel, **kwargs)
+        elif self.effect_owner is not None:
+            self.controller.update_image_effect(self.effect_owner, self.effect_attr, **kwargs)
+
     def _update_control_states(self) -> None:
-        if self.panel is None or self.panel.photo is None:
+        if self.effect_params is None:
             return
-        effect = self.panel.photo.effect
+        effect = self.effect_params
         enabled = _EFFECT_CONTROLS.get(effect.effect_id, set(self._effect_controls))
         if effect.effect_id == "ink" and effect.mono != "color":
             enabled = enabled - {"colors", "brightness", "contrast", "saturation"}
@@ -392,13 +436,20 @@ class EffectsPanel(QWidget):
 
     def _apply_preset(self, name: str) -> None:
         preset = PRESETS.get(name)
-        if preset is None or self.panel is None:
+        if preset is None or self.effect_params is None:
             return
-        self.controller.update_effect(self.panel, **preset)
-        self.show_element(self.panel)
+        self._update_effect(**preset)
+        self.show_element(self.controller.selection)
+
+    def apply_preset(self, name: str) -> bool:
+        """Applica dal menu un preset all'immagine attualmente selezionata."""
+        if name not in PRESETS or self.effect_params is None:
+            return False
+        self._apply_preset(name)
+        return True
 
     def _save_custom_preset(self) -> None:
-        if self.panel is None or self.panel.photo is None or self.preset_library is None:
+        if self.effect_params is None or self.preset_library is None:
             return
         name, accepted = QInputDialog.getText(self, "Salva configurazione effetto", "Nome:")
         if not accepted:
@@ -419,14 +470,14 @@ class EffectsPanel(QWidget):
                 return
             overwrite = True
         try:
-            self.preset_library.save(clean_name, self.panel.photo.effect.to_dict(), overwrite=overwrite)
+            self.preset_library.save(clean_name, self.effect_params.to_dict(), overwrite=overwrite)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Salvataggio non riuscito", str(exc))
             return
         self._refresh_custom_presets(clean_name)
 
     def _apply_custom_preset(self) -> None:
-        if self.panel is None or self.preset_library is None or self.custom_presets is None:
+        if self.effect_params is None or self.preset_library is None or self.custom_presets is None:
             return
         name = self.custom_presets.currentText()
         params = self.preset_library.get(name)
@@ -441,8 +492,8 @@ class EffectsPanel(QWidget):
                 f"L'effetto salvato in «{name}» non è disponibile in questa versione.",
             )
             return
-        self.controller.update_effect(self.panel, **params)
-        self.show_element(self.panel)
+        self._update_effect(**params)
+        self.show_element(self.controller.selection)
 
     def _delete_custom_preset(self) -> None:
         if self.preset_library is None or self.custom_presets is None:
@@ -471,10 +522,9 @@ class EffectsPanel(QWidget):
         self.custom_presets.blockSignals(False)
 
     def _reset(self) -> None:
-        if self.panel is None:
+        if self.effect_params is None:
             return
-        self.controller.update_effect(
-            self.panel,
+        self._update_effect(
             intensity=0.75,
             edge_px=2.0,
             colors=8,
@@ -487,4 +537,4 @@ class EffectsPanel(QWidget):
             hatch_px=0.6,
             blur_px=1.5,
         )
-        self.show_element(self.panel)
+        self.show_element(self.controller.selection)

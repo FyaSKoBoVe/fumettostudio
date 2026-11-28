@@ -438,6 +438,8 @@ class PageScene(QGraphicsScene):
         self._kinetic_focus_item = KineticFocusItem(self)
         self.addItem(self._kinetic_focus_item)
         self._background_image = QImage()
+        self._background_source_image = QImage()
+        self._background_source_path = ""
         self.grid_mm = 5.0
         self.snap_enabled = True
         self.dark_outside = True
@@ -462,10 +464,8 @@ class PageScene(QGraphicsScene):
         self.items_by_id.clear()
         self.doc = doc
         self.page = page
-        image_path = page.settings.background_image_path
-        self._background_image = QImage(image_path) if image_path else QImage()
-        if image_path and self._background_image.isNull() and self.controller is not None:
-            self.controller.status_message.emit(f"Impossibile caricare l'immagine di sfondo: {image_path}")
+        self._background_source_path = ""
+        self.refresh_background_image()
         w, h = page.settings.size()
         bleed = page.settings.bleed_mm
         # margine attorno al foglio sufficiente per bleed + segni di taglio
@@ -498,6 +498,30 @@ class PageScene(QGraphicsScene):
                 item.sync_from_model()  # type: ignore[attr-defined]
         self._group_selection_item.sync_bounds()
         self._kinetic_focus_item.sync()
+        self.update()
+
+    def refresh_background_image(self) -> None:
+        """Ricarica l'anteprima dello sfondo applicando i suoi effetti."""
+        if self.page is None:
+            self._background_image = QImage()
+            return
+        image_path = self.page.settings.background_image_path
+        if image_path != self._background_source_path:
+            self._background_source_path = image_path
+            self._background_source_image = QImage(image_path) if image_path else QImage()
+            if image_path and self._background_source_image.isNull() and self.controller is not None:
+                self.controller.status_message.emit(
+                    f"Impossibile caricare l'immagine di sfondo: {image_path}"
+                )
+        image = self._background_source_image
+        if not image.isNull():
+            from core.render import apply_background_image_effect
+            from ui.photo_pipeline import PREVIEW_DPI
+
+            image = apply_background_image_effect(
+                image, self.page.settings, float(PREVIEW_DPI)
+            )
+        self._background_image = image
         self.update()
 
     def set_kinetic_editing(self, active: bool) -> None:

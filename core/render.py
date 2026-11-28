@@ -43,7 +43,7 @@ from core.geometry import (
     star_polygon,
 )
 from core.units import pt_to_mm
-from models.document import Balloon, CaptionStyle, Panel, TextBox, TitleStyle
+from models.document import Balloon, CaptionStyle, EffectParams, Panel, TextBox, TitleStyle
 
 MM = 1.0  # i painter sono in millimetri: costante per leggibilità
 
@@ -946,6 +946,17 @@ def draw_page_background(
     painter.restore()
 
 
+def apply_background_image_effect(image: QImage, settings, dpi: float) -> QImage:
+    """Applica l'effetto impostato all'immagine di sfondo della pagina."""
+    return apply_image_effect(
+        image,
+        settings.background_image_effect,
+        dpi,
+        f"background_{settings.background_image_path}",
+        "sfondo pagina",
+    )
+
+
 def draw_panel_border(painter: QPainter, panel: Panel, opacity: float = 1.0) -> None:
     """Disegna il bordo della vignetta (netto o a mano libera)."""
     width = _border_width_mm(panel)
@@ -1180,9 +1191,7 @@ def _draw_balloon_image(painter: QPainter, balloon: Balloon, dpi: float = 72.0) 
     clip_path = balloon_path(balloon)
     painter.setClipPath(clip_path, Qt.IntersectClip)
 
-    # Applica effetti se abilitati (per export DPI > 72)
-    if dpi > 72.0:
-        image = _apply_balloon_image_effects(image, balloon, dpi)
+    image = _apply_balloon_image_effects(image, balloon, dpi)
 
     # Applica trasformazioni: rotazione, flip
     cx = r.center[0] + balloon.image_offset_x_mm
@@ -1217,32 +1226,41 @@ def _draw_balloon_image(painter: QPainter, balloon: Balloon, dpi: float = 72.0) 
 
 def _apply_balloon_image_effects(image: QImage, balloon: Balloon, dpi: float) -> QImage:
     """Applica gli effetti all'immagine del fumetto e restituisce una nuova QImage."""
-    if not balloon.image_effect.enabled or balloon.image_effect.effect_id == "none":
-        return image
+    return apply_image_effect(image, balloon.image_effect, dpi, balloon.id, "fumetto")
 
+
+def apply_image_effect(
+    image: QImage,
+    effect: EffectParams,
+    dpi: float,
+    image_id: str,
+    description: str = "immagine",
+) -> QImage:
+    """Applica un effetto immagine a una QImage senza modificarne l'originale."""
+    if not effect.enabled or effect.effect_id == "none":
+        return image
     try:
-        from effects.engine import apply_effect, EffectParams
+        from effects.engine import apply_effect
         import numpy as np
 
-        # Converte QImage in array RGB
         img_rgb = image.convertToFormat(QImage.Format_RGB888)
-        w, h = img_rgb.width(), img_rgb.height()
-        ptr = img_rgb.constBits()
-        arr = np.frombuffer(ptr, np.uint8).reshape((h, img_rgb.bytesPerLine()))[:, : w * 3]
-        arr = arr.reshape((h, w, 3))
-
-        # Crea una copia dei parametri effetto con render_dpi
-        effect_params = EffectParams.from_dict(balloon.image_effect.to_dict())
-        effect_params.render_dpi = float(dpi)
-
-        # Applica l'effetto
-        result = apply_effect(arr, effect_params, image_id=balloon.id)
-
-        # Converte di nuovo in QImage
-        result_img = QImage(result.data, result.shape[1], result.shape[0], result.strides[0], QImage.Format_RGB888)
-        return result_img.copy()  # Forza copia per evitare problemi di lifetime
+        width, height = img_rgb.width(), img_rgb.height()
+        array = np.frombuffer(img_rgb.constBits(), np.uint8).reshape(
+            (height, img_rgb.bytesPerLine())
+        )[:, : width * 3].reshape((height, width, 3))
+        params = EffectParams.from_dict(effect.to_dict())
+        params.render_dpi = float(dpi)
+        result = apply_effect(array, params, image_id=image_id)
+        result_image = QImage(
+            result.data,
+            result.shape[1],
+            result.shape[0],
+            result.strides[0],
+            QImage.Format_RGB888,
+        )
+        return result_image.copy()
     except Exception as exc:
-        print(f"[render] effetto immagine fumetto non applicato: {exc}")
+        print(f"[render] effetto immagine {description} non applicato: {exc}")
         return image
 
 
@@ -1546,33 +1564,9 @@ def title_banner_path(title: TitleStyle) -> QPainterPath:
 
 def _apply_banner_image_effects(image: QImage, title: TitleStyle, dpi: float) -> QImage:
     """Applica gli effetti all'immagine del banner e restituisce una nuova QImage."""
-    if not title.banner_image_effect.enabled or title.banner_image_effect.effect_id == "none":
-        return image
-
-    try:
-        from effects.engine import apply_effect, EffectParams
-        import numpy as np
-
-        # Converte QImage in array RGB
-        img_rgb = image.convertToFormat(QImage.Format_RGB888)
-        w, h = img_rgb.width(), img_rgb.height()
-        ptr = img_rgb.constBits()
-        arr = np.frombuffer(ptr, np.uint8).reshape((h, img_rgb.bytesPerLine()))[:, : w * 3]
-        arr = arr.reshape((h, w, 3))
-
-        # Crea una copia dei parametri effetto con render_dpi
-        effect_params = EffectParams.from_dict(title.banner_image_effect.to_dict())
-        effect_params.render_dpi = float(dpi)
-
-        # Applica l'effetto
-        result = apply_effect(arr, effect_params, image_id=f"banner_{id(title)}")
-
-        # Converte di nuovo in QImage
-        result_img = QImage(result.data, result.shape[1], result.shape[0], result.strides[0], QImage.Format_RGB888)
-        return result_img.copy()  # Forza copia per evitare problemi di lifetime
-    except Exception as exc:
-        print(f"[render] effetto immagine banner non applicato: {exc}")
-        return image
+    return apply_image_effect(
+        image, title.banner_image_effect, dpi, f"banner_{id(title)}", "banner"
+    )
 
 
 def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, clip: QPainterPath, dpi: float = 72.0) -> bool:
@@ -1582,11 +1576,7 @@ def _draw_banner_image(painter: QPainter, title: TitleStyle, target: QRectF, cli
     if image.isNull():
         return False
 
-    # Applica effetti se abilitati (per export DPI > 72)
-    if dpi > 72.0:
-        print(f"[DEBUG] _draw_banner_image: applying effects, dpi={dpi}, effect_id={title.banner_image_effect.effect_id}")
-        image = _apply_banner_image_effects(image, title, dpi)
-        print(f"[DEBUG] _draw_banner_image: effects applied, result size={image.width()}x{image.height()}")
+    image = _apply_banner_image_effects(image, title, dpi)
 
     draw_w, draw_h = _fit_size(
         image.width(), image.height(), target.width(), target.height(), title.banner_image_fit

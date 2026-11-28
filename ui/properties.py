@@ -10,7 +10,8 @@ from __future__ import annotations
 import math
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -263,9 +264,14 @@ class PropertiesPanel(QScrollArea):
         parent_layout.addWidget(box)
         return box
 
-    def _color(self, parent_layout, label: str, obj, attr: str) -> ColorButton:
-        btn = ColorButton(str(getattr(obj, attr, "#000000")))
-        # Prevenire rebuild del pannello durante il dialogo nativo di selezione colore
+    def _color(
+        self, parent_layout, label: str, obj, attr: str, *, use_native_dialog: bool = True
+    ) -> ColorButton:
+        btn = ColorButton(
+            str(getattr(obj, attr, "#000000")),
+            use_native_dialog=use_native_dialog,
+        )
+        # Prevenire rebuild del pannello durante il dialogo di selezione colore
         btn.dialog_about_to_open.connect(lambda: setattr(self, "_building", True))
         # Ripristina _building quando il dialogo si chiude (accettato o annullato)
         btn.dialog_closed.connect(lambda: setattr(self, "_building", False))
@@ -732,12 +738,6 @@ class PropertiesPanel(QScrollArea):
             reset_image.clicked.connect(lambda: self.controller.reset_balloon_image(b))
             lay.addWidget(reset_image)
 
-        # Effetti immagine - apre il dock effetti
-        if b.image_path:
-            effects_btn = QPushButton("Effetti immagine…")
-            effects_btn.clicked.connect(lambda: self._open_effects_dock(b))
-            lay.addWidget(effects_btn)
-
     def _change_balloon_kind(self, balloon: Balloon, kind: str) -> None:
         """Cambia il tipo di fumetto e adatta la coda (evento unico, annullabile)."""
         if self._building or kind == balloon.kind:
@@ -820,10 +820,22 @@ class PropertiesPanel(QScrollArea):
         self._check(lay, "Visibile", t, "enabled")
         self._check(lay, "Banner", t, "banner")
         if t.banner:
-            self._color(lay, "Colore banner", t, "banner_color")
+            self._color(
+                lay,
+                "Colore banner",
+                t,
+                "banner_color",
+                use_native_dialog=False,
+            )
             self._combo(lay, "Forma bordo", BANNER_BORDER_STYLES, t, "banner_border_style")
             self._slider(lay, "Bordo banner", t, "banner_border_pt", 0, 12, 0.1, 1, " pt")
-        self._color(lay, "Colore bordo banner", t, "banner_border_color")
+        self._color(
+            lay,
+            "Colore bordo banner",
+            t,
+            "banner_border_color",
+            use_native_dialog=False,
+        )
         self._slider(lay, "Posizione X", t, "x", -200, 200, 0.5, 1, " mm")
         self._slider(lay, "Posizione Y", t, "y", -200, 200, 0.5, 1, " mm")
         self._font_combo(lay, t)
@@ -942,17 +954,61 @@ class PropertiesPanel(QScrollArea):
         self._banner_image_offset_rows["banner_image_offset_y_mm"].set_range(-y_limit, y_limit)
 
     def _choose_title_banner_image(self, title: TitleStyle) -> None:
-        # Prevenire rebuild del pannello durante il dialogo nativo
+        # Prevenire rebuild del pannello mentre il dialogo è aperto.
         self._building = True
         updated = False
         try:
-            path, _ = QFileDialog.getOpenFileName(
-                self,
-                "Scegli immagine per il banner",
-                self.controller.last_photo_dir,
-                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
-                options=QFileDialog.DontUseNativeDialog,
+            dialog = QFileDialog(self, "Scegli immagine per il banner")
+            dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+            dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
+            dialog.resize(760, 480)
+            dialog.setNameFilter(
+                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)"
             )
+            dialog.setDirectory(self.controller.last_photo_dir)
+
+            preview = QLabel("Seleziona un'immagine")
+            preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            preview.setMinimumSize(220, 180)
+            preview.setMaximumSize(220, 240)
+            preview.setStyleSheet("QLabel { border: 1px solid palette(mid); }")
+
+            def update_preview(path: str) -> None:
+                preview.clear()
+                reader = QImageReader(path)
+                reader.setAutoTransform(True)
+                image_size = reader.size()
+                if image_size.isEmpty():
+                    preview.setText("Anteprima non disponibile")
+                    return
+                reader.setScaledSize(
+                    image_size.scaled(
+                        preview.size(),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                    )
+                )
+                image = reader.read()
+                if image.isNull():
+                    preview.setText("Anteprima non disponibile")
+                    return
+                preview.setPixmap(
+                    QPixmap.fromImage(image).scaled(
+                        preview.size(),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+
+            dialog.currentChanged.connect(update_preview)
+            layout = dialog.layout()
+            if layout is not None:
+                layout.addWidget(preview, 1, 3, 3, 1)
+
+            path = ""
+            if dialog.exec() == QFileDialog.DialogCode.Accepted:
+                selected_files = dialog.selectedFiles()
+                if selected_files:
+                    path = selected_files[0]
             if path:
                 from PySide6.QtGui import QImage
 

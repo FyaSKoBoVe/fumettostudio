@@ -201,6 +201,11 @@ def render_page(
                 raise RuntimeError(
                     f"Impossibile caricare l'immagine di sfondo: {page.settings.background_image_path}"
                 )
+            background_image = R.apply_background_image_effect(
+                background_image,
+                page.settings,
+                float(options.dpi),
+            )
         painter.save()
         painter.translate(-ox_mm * px_per_mm, -oy_mm * px_per_mm)
         painter.scale(px_per_mm, px_per_mm)

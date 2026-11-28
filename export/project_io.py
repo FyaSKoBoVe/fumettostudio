@@ -40,6 +40,12 @@ def _iter_photos(doc: ComicDocument):
 def _iter_images(doc: ComicDocument):
     yield from _iter_photos(doc)
     for page in doc.pages:
+        for balloon in page.balloons:
+            if balloon.image_path:
+                yield balloon
+        for sticker in page.stickers:
+            if sticker.image_path:
+                yield sticker
         if page.settings.background_image_path:
             yield page.settings
         if page.title.banner_image_path:
@@ -51,6 +57,8 @@ def _image_fields(image) -> tuple[str, str]:
         return "background_image_path", "background_image_rel_path"
     if hasattr(image, "banner_image_path"):
         return "banner_image_path", "banner_image_rel_path"
+    if hasattr(image, "image_path"):
+        return "image_path", "image_rel_path"
     return "path", "rel_path"
 
 
@@ -104,7 +112,7 @@ def save_project(doc: ComicDocument, path: str, embed_images: bool = False) -> s
                 rel_path = getattr(image, rel_attr)
                 if src.exists() and rel_path:
                     dest = assets_dir / Path(rel_path).name
-                    if not dest.exists() or dest.stat().st_size != src.stat().st_size:
+                    if not dest.exists() or dest.resolve() != src.resolve():
                         shutil.copy2(src, dest)
             # aggiorna i rel_path alla cartella esterna
             for image in _iter_images(doc):
