@@ -132,6 +132,34 @@ class EditorController(QObject):
     def layer_locked(self, kind: str) -> bool:
         return self.page.layer_locked(kind)
 
+    def can_move_element(self, element) -> bool:
+        """Un gruppo si trascina solo se tutti i suoi membri sono sbloccati."""
+        if getattr(element, "locked", False) or self.layer_locked(self._element_layer(element)):
+            return False
+        group = self._group_for_element(element)
+        if group is None:
+            return True
+        for member_id in group.members:
+            member = self._element_by_group_id(member_id)
+            if member is not None and (
+                getattr(member, "locked", False)
+                or self.layer_locked(self._element_layer(member))
+            ):
+                return False
+        return True
+
+    @staticmethod
+    def _element_layer(element) -> str:
+        if isinstance(element, TitleStyle):
+            return "title"
+        if isinstance(element, Balloon):
+            return "balloons"
+        if isinstance(element, Sticker):
+            return "stickers"
+        if isinstance(element, TextBox):
+            return "text"
+        return str(getattr(element, "layer", "panels"))
+
     def layer_z(self, kind: str) -> float:
         """Base z del livello (ordine dei livelli × 1000)."""
         return self.page.layer_index(kind) * 1000.0
@@ -546,7 +574,7 @@ class EditorController(QObject):
 
     def begin_drag(self, element, resize_handle: str | None = None) -> None:
         """Registra lo stato prima di un trascinamento."""
-        if getattr(element, "locked", False):
+        if not self.can_move_element(element):
             return
         elements = self.selected_elements()
         if element not in elements:
@@ -818,9 +846,12 @@ class EditorController(QObject):
                     if photo is None:
                         return
                     setattr(photo, attr, state[attr])
-                    self.refresh()
+                    item = self.scene.item_for(panel)
+                    if item is not None:
+                        item.update()
                     if self.preview is not None:
-                        self.preview.invalidate(panel, immediate=True)
+                        self.preview.request(panel, immediate=True, defer_effect=True)
+                    self.document_changed.emit()
 
                 merge_key = f"{panel.id}:photo:{attr}" if merge else None
                 self.undo.push(
@@ -847,11 +878,33 @@ class EditorController(QObject):
             return
         merge_key = f"{id(element)}:{attr}" if merge else None
         self._push_state(text, element, old, new, merge_key)
-        # Non fare refresh durante il merge per non interrompere il trascinamento dello slider
+        # Non fare refresh durante il merge per non interrompere il trascinamento dello slider.
+        # Per immagini del fumetto e del banner il ridisegno deve essere esplicito:
+        # il cambio di zoom/offset modifica il paint dell'item ma non la geometria Qt.
+        live_image_transform = (isinstance(element, Balloon) and attr in (
+            "image_fit",
+            "image_zoom",
+            "image_offset_x_mm",
+            "image_offset_y_mm",
+            "image_rotation_deg",
+            "image_flip_h",
+        )) or (isinstance(element, TitleStyle) and attr in (
+            "banner_image_fit",
+            "banner_image_zoom",
+            "banner_image_offset_x_mm",
+            "banner_image_offset_y_mm",
+            "banner_image_rotation_deg",
+            "banner_image_flip_h",
+        ))
         if merge:
             item = self.scene.item_for(element)
-            if item is not None and hasattr(item, "sync_from_model"):
-                item.sync_from_model()
+            if item is not None:
+                if hasattr(item, "sync_from_model"):
+                    item.sync_from_model()
+                item.update()
+            if live_image_transform:
+                self.scene.update()
+                self.view and self.view.viewport().update()
         else:
             self.refresh()
         if isinstance(element, Panel) and attr == "kinetic_lines":

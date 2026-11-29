@@ -407,16 +407,27 @@ class PhotoPreviewManager:
         self.cache = pp.PhotoCache()
         self._pending: dict[str, str] = {}  # panel_id -> chiave richiesta
         self._raw: dict[str, np.ndarray] = {}
+        self._deferred: dict[str, tuple[Panel, str, np.ndarray, EffectParams]] = {}
         self._debounce: QTimer = QTimer()
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(120)
+        self._effect_debounce = QTimer()
+        self._effect_debounce.setSingleShot(True)
+        self._effect_debounce.setInterval(120)
+        self._effect_debounce.timeout.connect(self._flush_deferred)
 
-    def request(self, panel: Panel, immediate: bool = False) -> None:
+    def request(
+        self,
+        panel: Panel,
+        immediate: bool = False,
+        defer_effect: bool = False,
+    ) -> None:
         """Chiede l'anteprima della foto di ``panel`` (con effetto).
 
         L'effetto gira su un proxy leggero (``PREVIEW_DPI``): ``render_dpi`` è
         impostato sui DPI dell'anteprima, così i parametri in pixel restano
-        coerenti con l'export a 300/600 DPI (che imposta ``render_dpi`` a sua volta).
+        coerenti con l'export a 300/600 DPI. ``defer_effect`` mostra subito
+        l'immagine composta e accoda solo l'ultimo effetto dopo una breve pausa.
         """
         if panel.photo is None or not panel.photo.path:
             return
@@ -439,13 +450,29 @@ class PhotoPreviewManager:
         if isinstance(item, PanelItem):
             item.set_error(None)
         win_w, win_h = self._window_px(panel, pp.PREVIEW_DPI)
-        composed = pp.render_photo(src.rgb, panel.photo, panel, win_w, win_h, pp.PREVIEW_DPI)
+        render_dpi = pp.PREVIEW_DPI
+        if defer_effect:
+            render_dpi = min(pp.PREVIEW_DPI, 55)
+            win_w, win_h = self._window_px(panel, render_dpi)
+        composed = pp.render_photo(src.rgb, panel.photo, panel, win_w, win_h, render_dpi)
         self._raw[panel.id] = composed
         if immediate:
             self.scene.update_panel_photo(panel, array_to_pixmap(composed))
+        if defer_effect:
+            self._deferred[panel.id] = panel
+            self._effect_debounce.start()
+            return
         effect = EffectParams.from_dict(panel.photo.effect.to_dict())
         effect.render_dpi = float(pp.PREVIEW_DPI)
+        self._deferred.pop(panel.id, None)
+        if not self._deferred:
+            self._effect_debounce.stop()
         self.runner.submit(key, composed, effect)
+
+    def _flush_deferred(self) -> None:
+        deferred, self._deferred = self._deferred, {}
+        for panel in deferred.values():
+            self.request(panel)
 
     def _window_px(self, panel: Panel, dpi: int) -> tuple[int, int]:
         from core.units import mm_to_px_int

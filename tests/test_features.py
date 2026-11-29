@@ -1807,6 +1807,74 @@ class TestObjectGroups(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_il_blocco_di_un_membro_impedisce_il_trascinamento_parziale(self) -> None:
+        from PySide6.QtWidgets import QGraphicsItem
+
+        from models.document import ElementGroup
+        from ui.controller import EditorController
+
+        doc = ComicDocument()
+        movable = Panel(x=30, y=50, w=30, h=20)
+        locked = Panel(x=90, y=80, w=30, h=20, locked=True)
+        doc.pages[0].panels.extend((movable, locked))
+        doc.pages[0].groups.append(ElementGroup(members=[movable.id, locked.id]))
+
+        controller = EditorController(doc)
+        controller.load_page(0)
+        movable_item = controller.scene.item_for(movable)
+        locked_item = controller.scene.item_for(locked)
+
+        self.assertFalse(movable_item.flags() & QGraphicsItem.ItemIsMovable)
+        self.assertFalse(locked_item.flags() & QGraphicsItem.ItemIsMovable)
+        self.assertFalse(controller.can_move_element(movable))
+        self.assertFalse(controller.can_move_element(locked))
+
+    def test_trascinare_un_membro_sposta_solidalmente_il_gruppo(self) -> None:
+        from PySide6.QtCore import QPoint, QPointF, Qt
+        from PySide6.QtTest import QTest
+
+        from models.document import Balloon, ElementGroup
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        controller = window.controller
+        panel = Panel(x=30, y=150, w=40, h=20)
+        balloon = Balloon(x=120, y=200, w=50, h=25, tail_x=145, tail_y=240)
+        controller.add_element(panel)
+        controller.add_element(balloon)
+        controller.page.groups.append(ElementGroup(members=[panel.id, balloon.id]))
+        controller.refresh()
+        window.show()
+        self.app.processEvents()
+
+        view = controller.view
+        start = view.mapFromScene(QPointF(40, 160))
+        end = start + QPoint(25, 20)
+        old_positions = ((panel.x, panel.y), (balloon.x, balloon.y))
+        old_tail = (balloon.tail_x, balloon.tail_y)
+
+        QTest.mousePress(view.viewport(), Qt.LeftButton, Qt.NoModifier, start)
+        QTest.mouseMove(view.viewport(), end, 100)
+        QTest.mouseRelease(view.viewport(), Qt.LeftButton, Qt.NoModifier, end)
+        self.app.processEvents()
+
+        panel_delta = (panel.x - old_positions[0][0], panel.y - old_positions[0][1])
+        balloon_delta = (balloon.x - old_positions[1][0], balloon.y - old_positions[1][1])
+        self.assertNotEqual(panel_delta, (0.0, 0.0))
+        self.assertAlmostEqual(panel_delta[0], balloon_delta[0])
+        self.assertAlmostEqual(panel_delta[1], balloon_delta[1])
+        self.assertAlmostEqual(balloon.tail_x - old_tail[0], panel_delta[0])
+        self.assertAlmostEqual(balloon.tail_y - old_tail[1], panel_delta[1])
+
+        controller.undo.undo()
+        self.assertEqual((panel.x, panel.y), old_positions[0])
+        self.assertEqual((balloon.x, balloon.y), old_positions[1])
+        self.assertEqual((balloon.tail_x, balloon.tail_y), old_tail)
+        controller.undo.redo()
+        self.assertAlmostEqual(panel.x - old_positions[0][0], balloon.x - old_positions[1][0])
+        self.assertAlmostEqual(panel.y - old_positions[0][1], balloon.y - old_positions[1][1])
+
     def test_blocco_livello_disabilita_selezione_e_movimento(self) -> None:
         from PySide6.QtWidgets import QGraphicsItem
         from models.document import Balloon, TextBox

@@ -271,7 +271,10 @@ class PanelItem(QGraphicsItem):
         layer_locked = self.controller is not None and self.controller.layer_locked(self.panel.layer)
         self.setFlag(
             QGraphicsItem.ItemIsMovable,
-            not self.crop_mode and not self.panel.locked and not layer_locked,
+            not self.crop_mode
+            and not self.panel.locked
+            and not layer_locked
+            and (self.controller is None or self.controller.can_move_element(self.panel)),
         )
         self.setCursor(Qt.CrossCursor if self.crop_mode else Qt.ArrowCursor)
         self.update()
@@ -337,7 +340,12 @@ class PanelItem(QGraphicsItem):
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
             flags |= QGraphicsItem.ItemIsSelectable
-        if p.locked or self.crop_mode or layer_locked:
+        if (
+            p.locked
+            or self.crop_mode
+            or layer_locked
+            or (self.controller is not None and not self.controller.can_move_element(p))
+        ):
             pass  # niente trascinamento libero: si usano le maniglie di ritaglio
         else:
             flags |= QGraphicsItem.ItemIsMovable
@@ -887,7 +895,11 @@ class BalloonItem(QGraphicsObject):
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
             flags |= QGraphicsItem.ItemIsSelectable
-        if not b.locked and not layer_locked:
+        if (
+            not b.locked
+            and not layer_locked
+            and (self.controller is None or self.controller.can_move_element(b))
+        ):
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
         self.update()
@@ -1356,7 +1368,11 @@ class TextBoxItem(QGraphicsObject):
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
             flags |= QGraphicsItem.ItemIsSelectable
-        if not b.locked and not layer_locked:
+        if (
+            not b.locked
+            and not layer_locked
+            and (self.controller is None or self.controller.can_move_element(b))
+        ):
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
         self.setTransform(QTransform())
@@ -1468,7 +1484,11 @@ class StickerItem(QGraphicsObject):
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
             flags |= QGraphicsItem.ItemIsSelectable
-        if not sticker.locked and not layer_locked:
+        if (
+            not sticker.locked
+            and not layer_locked
+            and (self.controller is None or self.controller.can_move_element(sticker))
+        ):
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
         self.update()
@@ -1556,7 +1576,9 @@ class TitleItem(QGraphicsObject):
         flags = QGraphicsItem.ItemSendsGeometryChanges
         if not layer_locked:
             flags |= QGraphicsItem.ItemIsSelectable
-        if not t.locked and not layer_locked:
+        if not t.locked and not layer_locked and (
+            self.controller is None or self.controller.can_move_element(t)
+        ):
             flags |= QGraphicsItem.ItemIsMovable
         self.setFlags(flags)
         self.update()

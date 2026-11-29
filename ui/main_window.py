@@ -46,6 +46,7 @@ from ui.canvas import EditorView
 from ui.controller import EditorController
 from ui.panels import LayersPanel, PagesPanel
 from ui.print_preview import PrintPreviewDialog
+from ui.project_dialogs import project_dialog_directory, remember_project_path
 from ui.properties import PropertiesPanel
 from ui.recovery import clear_recovery, save_recovery
 from ui.template_dialogs import SaveTemplateDialog, TemplateManagerDialog
@@ -1203,7 +1204,7 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Apri progetto",
-            "",
+            project_dialog_directory(),
             f"Progetto Fumetto (*{PROJECT_SUFFIX})",
         )
         if not path:
@@ -1213,6 +1214,7 @@ class MainWindow(QMainWindow):
         except ProjectError as exc:
             QMessageBox.critical(self, "Apertura non riuscita", str(exc))
             return
+        remember_project_path(path)
         if not self._confirm_save_changes("aprire un altro progetto"):
             return
         self._clear_recovery()
@@ -1234,8 +1236,11 @@ class MainWindow(QMainWindow):
         message.setWindowTitle("Modifiche non salvate")
         message.setText(f"Vuoi salvare le modifiche prima di {action}?")
         save_button = message.addButton(QMessageBox.Save)
-        message.addButton(QMessageBox.Discard)
-        message.addButton(QMessageBox.Cancel)
+        discard_button = message.addButton(QMessageBox.Discard)
+        cancel_button = message.addButton(QMessageBox.Cancel)
+        save_button.setText("Salva")
+        discard_button.setText("Scarta")
+        cancel_button.setText("Annulla")
         message.setDefaultButton(save_button)
         message.exec()
         clicked = message.clickedButton()
@@ -1549,19 +1554,21 @@ class MainWindow(QMainWindow):
     def open_manual_file(self) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
+        from ui.documentation_dialog import manual_path
 
-        manual_path = Path(__file__).resolve().parent.parent / "docs" / "MANUALE.md"
-        if manual_path.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(manual_path)))
-            self._status(f"Aperto manuale: {manual_path.name}")
+        path = manual_path()
+        if path.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+            self._status(f"Aperto manuale: {path.name}")
         else:
-            QMessageBox.warning(self, "Attenzione", f"File manuale non trovato:\n{manual_path}")
+            QMessageBox.warning(self, "Attenzione", f"File manuale non trovato:\n{path}")
 
     def open_docs_folder(self) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
+        from ui.documentation_dialog import manual_path
 
-        docs_dir = Path(__file__).resolve().parent.parent / "docs"
+        docs_dir = manual_path().parent
         if docs_dir.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(docs_dir)))
             self._status(f"Aperta cartella documentazione: {docs_dir}")

@@ -280,9 +280,11 @@ chiuso, bleed, tipo di carta, se il file è in RGB o CMYK. Chiedi sempre una pro
 ## 12. Scorciatoie
 
 Dal menu **File** puoi usare **Chiudi progetto** (`Ctrl+W`) per chiudere il
-fumetto corrente lasciando aperta l'applicazione. Se il progetto contiene
-modifiche non salvate, prima di crearne uno nuovo, aprirne un altro o chiuderlo
-puoi scegliere se salvarle, scartarle o annullare l'operazione.
+fumetto corrente lasciando aperta l'applicazione. La finestra **Apri progetto**
+parte dalla cartella Home al primo utilizzo e ricorda la cartella dell'ultimo
+progetto aperto. Se il progetto contiene modifiche non salvate, prima di crearne
+uno nuovo, aprirne un altro o chiuderlo puoi scegliere se salvarle, scartarle o
+annullare l'operazione.
 
 | Tasto | Azione |
 |---|---|

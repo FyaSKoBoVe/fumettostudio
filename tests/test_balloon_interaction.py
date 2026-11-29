@@ -866,6 +866,42 @@ class TestBalloonInteraction(unittest.TestCase):
         sync.assert_called()
         self.assertEqual(box.shadow_offset_mm, 6.0)
 
+    def test_trasformazioni_immagine_fumetto_ridisegnano_live(self) -> None:
+        from unittest.mock import patch
+
+        balloon = Balloon(
+            x=80,
+            y=50,
+            w=50,
+            h=30,
+            tail_x=105,
+            tail_y=100,
+            image_path="immagine-test.png",
+        )
+        self.c.add_element(balloon)
+        item = self.c.scene.item_for(balloon)
+
+        with (
+            patch.object(item, "sync_from_model", wraps=item.sync_from_model) as sync,
+            patch.object(item, "update", wraps=item.update) as item_update,
+            patch.object(self.c.scene, "update", wraps=self.c.scene.update) as scene_update,
+        ):
+            self.c.set_property(balloon, "image_zoom", 1.75, "Zoom immagine fumetto", merge=True)
+            self.c.set_property(balloon, "image_offset_x_mm", 8.0, "Sposta immagine fumetto", merge=True)
+
+        sync.assert_called()
+        self.assertGreaterEqual(item_update.call_count, 2)
+        scene_update.assert_called()
+        self.assertEqual(balloon.image_zoom, 1.75)
+        self.assertEqual(balloon.image_offset_x_mm, 8.0)
+
+        self.c.undo.undo()
+        self.assertEqual(balloon.image_offset_x_mm, 0.0)
+        self.c.undo.undo()
+        self.assertEqual(balloon.image_zoom, 1.0)
+        self.c.undo.redo()
+        self.assertEqual(balloon.image_zoom, 1.75)
+
     def test_contorno_testo_libero_visibile_su_pagina_bianca(self) -> None:
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QImage, QPainter
@@ -1229,6 +1265,24 @@ class TestBalloonInteraction(unittest.TestCase):
         self.assertAlmostEqual(large_bounds.top(), text_bounds.y)
         self.assertAlmostEqual(large_bounds.width(), text_bounds.w)
         self.assertAlmostEqual(large_bounds.height(), text_bounds.h)
+
+    def test_manuale_incluso_nel_percorso_bundle_e_dialogo(self) -> None:
+        import sys
+        from unittest.mock import patch
+
+        from ui.documentation_dialog import DocumentationDialog, manual_path
+
+        source_manual = manual_path()
+        self.assertTrue(source_manual.is_file())
+        self.assertIn("MANUALE.md", source_manual.name)
+
+        with patch.object(sys, "frozen", True, create=True), patch.object(sys, "executable", "/tmp/FumettoStudio", create=True):
+            frozen_manual = manual_path()
+            self.assertEqual(frozen_manual, source_manual)
+
+        dlg = DocumentationDialog(self.w)
+        self.assertIn("Manuale di Fumetto Studio", dlg.browser.toPlainText())
+        dlg.close()
 
     def test_manuale_dialog(self) -> None:
         from ui.documentation_dialog import DocumentationDialog

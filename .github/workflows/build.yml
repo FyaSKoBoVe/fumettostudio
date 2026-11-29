@@ -1,0 +1,55 @@
+name: Build Multi-Platform
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os-name: windows
+            artifact-name: FumettoStudio_Windows
+            executable: FumettoStudio.exe
+          - os: ubuntu-latest
+            os-name: linux
+            artifact-name: FumettoStudio_Linux
+            executable: FumettoStudio
+          - os: macos-latest
+            os-name: macos
+            artifact-name: FumettoStudio_macOS
+            executable: FumettoStudio
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - name: Scarica il codice
+      uses: actions/checkout@v4
+
+    - name: Installa Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Installa le dipendenze
+      shell: bash
+      run: |
+        python -m pip install --upgrade pip
+        pip install pyinstaller
+        if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+    - name: Compila il programma
+      shell: bash
+      run: |
+        pyinstaller --onefile --name FumettoStudio main.py
+
+    - name: Carica l'eseguibile
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ matrix.artifact-name }}
+        path: dist/${{ matrix.executable }}
+        retention-days: 7

@@ -12,15 +12,27 @@ from models.document import ComicDocument
 from ui.main_window import MainWindow
 
 
+class _PromptButton:
+    def __init__(self, standard_button) -> None:
+        self.standard_button = standard_button
+        self.text = ""
+
+    def setText(self, text) -> None:
+        self.text = text
+
+
 class _Prompt:
     Warning = QMessageBox.Icon.Warning
     Save = QMessageBox.StandardButton.Save
     Discard = QMessageBox.StandardButton.Discard
     Cancel = QMessageBox.StandardButton.Cancel
     choice = QMessageBox.Discard
+    last = None
 
     def __init__(self, *_args) -> None:
         self._clicked = None
+        self._buttons = {}
+        type(self).last = self
 
     def setIcon(self, _icon) -> None:
         pass
@@ -32,20 +44,22 @@ class _Prompt:
         pass
 
     def addButton(self, button) -> object:
-        return button
+        proxy = _PromptButton(button)
+        self._buttons[button] = proxy
+        return proxy
 
     def setDefaultButton(self, _button) -> None:
         pass
 
     def exec(self) -> None:
-        self._clicked = self.choice
+        self._clicked = self._buttons.get(self.choice, self.choice)
 
     def clickedButton(self):
         return self._clicked
 
     @staticmethod
     def standardButton(button):
-        return button
+        return button.standard_button if isinstance(button, _PromptButton) else button
 
 
 class TestProjectLifecycle(unittest.TestCase):
@@ -59,6 +73,15 @@ class TestProjectLifecycle(unittest.TestCase):
     def tearDown(self) -> None:
         self.window._dirty = False
         self.window.close()
+
+    def test_unsaved_changes_buttons_are_in_italian(self) -> None:
+        self.window._dirty = True
+        _Prompt.choice = QMessageBox.Discard
+        with patch("ui.main_window.QMessageBox", _Prompt):
+            self.window._confirm_save_changes("chiudere il progetto")
+
+        labels = {button.text for button in _Prompt.last._buttons.values()}
+        self.assertEqual(labels, {"Salva", "Scarta", "Annulla"})
 
     def test_new_document_cancel_keeps_open_document(self) -> None:
         original = self.window.doc

@@ -630,15 +630,66 @@ class TestRendering(unittest.TestCase):
         self.assertFalse(np.array_equal(runner.images[0], runner.images[1]))
         self.assertFalse(np.array_equal(runner.images[1], runner.images[2]))
 
+    def test_preview_differisce_effetti_durante_slider_e_processa_solo_ultimo_valore(self) -> None:
+        from PySide6.QtTest import QTest
+
+        from ui.canvas import PhotoPreviewManager
+
+        class Scene:
+            def __init__(self) -> None:
+                self.page = type("PreviewPage", (), {"panels": []})()
+                self.pixmaps = []
+
+            def item_for(self, _panel):
+                return None
+
+            def update_panel_photo(self, _panel, pixmap) -> None:
+                self.pixmaps.append(pixmap)
+
+        class Runner:
+            def __init__(self) -> None:
+                self.keys: list[str] = []
+                self.images: list[np.ndarray] = []
+
+            def submit(self, key, image, _params) -> None:
+                self.keys.append(key)
+                self.images.append(image.copy())
+
+        panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
+        scene = Scene()
+        scene.page.panels.append(panel)
+        runner = Runner()
+        preview = PhotoPreviewManager(None, scene, runner)
+
+        preview.request(panel, immediate=True, defer_effect=True)
+        live_size = (scene.pixmaps[-1].width(), scene.pixmaps[-1].height())
+        full_size = preview._window_px(panel, 110)
+        panel.photo.zoom = 1.5
+        preview.request(panel, immediate=True, defer_effect=True)
+        panel.photo.offset_x_mm = 8.0
+        preview.request(panel, immediate=True, defer_effect=True)
+
+        self.assertEqual(len(scene.pixmaps), 3)
+        self.assertLess(scene.pixmaps[-1].width(), full_size[0])
+        self.assertLess(scene.pixmaps[-1].height(), full_size[1])
+        self.assertEqual(scene.pixmaps[-1].size(), scene.pixmaps[-2].size())
+        self.assertEqual(live_size, (scene.pixmaps[0].width(), scene.pixmaps[0].height()))
+        self.assertEqual(runner.images, [])
+        QTest.qWait(160)
+
+        self.assertEqual(len(runner.images), 1)
+        self.assertEqual(runner.keys, [preview._pending[panel.id]])
+        self.assertTrue(np.array_equal(runner.images[0], preview._raw[panel.id]))
+
     def test_controller_photo_property_preview_immediata_e_undo(self) -> None:
         from ui.controller import EditorController
 
         class Preview:
             def __init__(self) -> None:
-                self.updates: list[tuple[Panel, bool]] = []
+                self.updates: list[tuple[Panel, bool, bool]] = []
 
-            def invalidate(self, panel, immediate=False) -> None:
-                self.updates.append((panel, immediate))
+            def request(self, panel, immediate=False, defer_effect=False) -> None:
+                self.updates.append((panel, immediate, defer_effect))
 
         controller = EditorController()
         panel = Panel(photo=PhotoState(path=str(self.photo), src_w=1600, src_h=1200))
@@ -648,10 +699,10 @@ class TestRendering(unittest.TestCase):
 
         controller.set_property(panel.photo, "zoom", 1.75, "Zoom foto", merge=True)
         self.assertEqual(panel.photo.zoom, 1.75)
-        self.assertEqual(preview.updates, [(panel, True)])
+        self.assertEqual(preview.updates, [(panel, True, True)])
         controller.undo.undo()
         self.assertEqual(panel.photo.zoom, 1.0)
-        self.assertEqual(preview.updates[-1], (panel, True))
+        self.assertEqual(preview.updates[-1], (panel, True, True))
 
     def test_caricamento_foto_seleziona_vignetta_e_prepara_pannelli(self) -> None:
         from PySide6.QtWidgets import QDockWidget
