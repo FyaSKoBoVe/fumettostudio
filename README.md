@@ -231,3 +231,5 @@ python tools/rendering_test.py # demo headless: crea examples/esempio.fum + PNG 
   da ReportLab e le didascalie PDF usano quindi il ripiego.
 * La conversione CMYK è approssimativa (solo immagini); manca un profilo ICC.
 * Mancano la selezione multipla e le guide personalizzate trascinabili.
+
+Autore: FyaSKoBoVe
