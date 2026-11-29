@@ -1,13 +1,11 @@
-"""Dipendenze dell'applicazione (Python 3.10+).
-
-Installazione::
-
-    python -m venv .venv
-    .venv\\Scripts\\activate          (Windows)
-    source .venv/bin/activate        (macOS / Linux)
-    pip install -r requirements.txt
-    python main.py
-"""
+# Dipendenze dell'applicazione (Python 3.10+).
+#
+# Installazione:
+#   python -m venv .venv
+#   .venv\\Scripts\\activate          (Windows)
+#   source .venv/bin/activate        (macOS / Linux)
+#   pip install -r requirements.txt
+#   python main.py
 
 # Interfaccia grafica (canvas QGraphicsScene/QGraphicsView)
 PySide6>=6.5,<7
