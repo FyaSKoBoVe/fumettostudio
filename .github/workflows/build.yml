@@ -15,7 +15,7 @@ jobs:
             os-name: windows
             artifact-name: FumettoStudio_Windows
             executable: FumettoStudio.exe
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             os-name: linux
             artifact-name: FumettoStudio_Linux
             executable: FumettoStudio
