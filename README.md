@@ -233,3 +233,4 @@ python tools/rendering_test.py # demo headless: crea examples/esempio.fum + PNG 
 * Mancano la selezione multipla e le guide personalizzate trascinabili.
 
 Autore: FyaSKoBoVe
+Anno: 2026
