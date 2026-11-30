@@ -45,7 +45,7 @@ jobs:
     - name: Compila il programma
       shell: bash
       run: |
-        pyinstaller --onefile --name FumettoStudio main.py
+        python tools/build_exe.py --onefile --clean
 
     - name: Carica l'eseguibile
       uses: actions/upload-artifact@v6
