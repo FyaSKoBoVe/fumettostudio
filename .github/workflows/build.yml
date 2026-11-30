@@ -28,10 +28,10 @@ jobs:
 
     steps:
     - name: Scarica il codice
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Installa Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.11'
 
@@ -48,7 +48,7 @@ jobs:
         pyinstaller --onefile --name FumettoStudio main.py
 
     - name: Carica l'eseguibile
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: ${{ matrix.artifact-name }}
         path: dist/${{ matrix.executable }}
