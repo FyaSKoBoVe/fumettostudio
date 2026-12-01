@@ -115,7 +115,7 @@ def build(onefile: bool = False, clean: bool = False, console: bool = False) -> 
         exe = ROOT / "dist" / f"{APP_NAME}.app"
     else:
         exe = ROOT / "dist" / APP_NAME / (f"{APP_NAME}.exe" if os.name == "nt" else APP_NAME)
-    print(f"\n✓ Build completata: {exe}")
+    print(f"\n[OK] Build completata: {exe}")
     return exe
 
 
@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     if opts.check:
         check_pyinstaller()
         ensure_icon()
-        print("✓ prerequisiti ok")
+        print("[OK] prerequisiti ok")
         return 0
     build(onefile=opts.onefile, clean=opts.clean, console=opts.console)
     return 0
