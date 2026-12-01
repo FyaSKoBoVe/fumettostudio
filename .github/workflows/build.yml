@@ -19,7 +19,7 @@ jobs:
             os-name: linux
             artifact-name: FumettoStudio_Linux
             executable: FumettoStudio
-          - os: macos-15-intel
+          - os: macos-26-intel
             os-name: macos
             artifact-name: FumettoStudio_macOS
             executable: FumettoStudio
