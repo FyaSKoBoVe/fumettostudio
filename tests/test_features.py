@@ -1878,6 +1878,17 @@ class TestObjectGroups(unittest.TestCase):
 
         QTest.mousePress(view.viewport(), Qt.LeftButton, Qt.NoModifier, start)
         QTest.mouseMove(view.viewport(), end, 100)
+        self.app.processEvents()
+
+        panel_item = controller.scene.item_for(panel)
+        panel_delta = (panel_item.pos().x() - old_positions[0][0], panel_item.pos().y() - old_positions[0][1])
+        balloon_delta = (balloon.x - old_positions[1][0], balloon.y - old_positions[1][1])
+        self.assertNotEqual(panel_delta, (0.0, 0.0))
+        self.assertAlmostEqual(panel_delta[0], balloon_delta[0])
+        self.assertAlmostEqual(panel_delta[1], balloon_delta[1])
+        self.assertAlmostEqual(balloon.tail_x - old_tail[0], panel_delta[0])
+        self.assertAlmostEqual(balloon.tail_y - old_tail[1], panel_delta[1])
+
         QTest.mouseRelease(view.viewport(), Qt.LeftButton, Qt.NoModifier, end)
         self.app.processEvents()
 
@@ -2051,6 +2062,10 @@ class TestObjectGroups(unittest.TestCase):
         panel.y += 7
         balloon_item = controller.scene.item_for(balloon)
         balloon_item.setPos(balloon_item.pos().x() + 5, balloon_item.pos().y() + 7)
+        self.assertAlmostEqual(balloon.x, 35)
+        self.assertAlmostEqual(balloon.y, 37)
+        self.assertAlmostEqual(balloon.tail_x, 50)
+        self.assertAlmostEqual(balloon.tail_y, 77)
         controller.end_drag(panel)
         self.assertAlmostEqual(balloon.x, 35)
         self.assertAlmostEqual(balloon.y, 37)

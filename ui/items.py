@@ -1334,8 +1334,10 @@ class BalloonItem(QGraphicsObject):
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value):
         if change == QGraphicsItem.ItemPositionChange and self._snap_dragging and self.scene() is not None:
-            return self.scene().snap_item_position(self, value)
+            value = self.scene().snap_item_position(self, value)
         result = super().itemChange(change, value)
+        if change == QGraphicsItem.ItemPositionHasChanged and self.controller is not None:
+            self.controller.sync_group_drag_member(self.balloon, value)
         _sync_selection_overlay(self, change)
         return result
 

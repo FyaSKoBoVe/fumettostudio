@@ -10,7 +10,7 @@ import copy
 import math
 import os
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QPointF, Signal
 from PySide6.QtGui import QUndoCommand, QUndoStack
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMenu, QMessageBox
 
@@ -673,6 +673,27 @@ class EditorController(QObject):
             if old != new:
                 self._push_state("Sposta elemento", element, old, new)
         self.document_changed.emit()
+
+    def sync_group_drag_member(self, element, position: QPointF) -> bool:
+        """Aggiorna il modello quando Qt sposta un membro selezionato del gruppo."""
+        state = self._drag_state
+        if (
+            state is None
+            or state["element"] is element
+            or state["resize_handle"] is not None
+            or element not in state["elements"]
+        ):
+            return False
+        dx = position.x() - element.x
+        dy = position.y() - element.y
+        if abs(dx) < 1e-8 and abs(dy) < 1e-8:
+            return False
+        element.x = position.x()
+        element.y = position.y()
+        if isinstance(element, Balloon):
+            element.tail_x += dx
+            element.tail_y += dy
+        return True
 
     @staticmethod
     def _translate_from_snapshot(element, state: dict, dx: float, dy: float) -> None:
