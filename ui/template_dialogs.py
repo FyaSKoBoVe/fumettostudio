@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from core.templates import PageTemplate, TemplateLibrary, template_from_page, template_sort_key
 from models.document import Page
+from ui.i18n import translate
 
 TEMPLATE_SUFFIX = ".fumtpl"
 
@@ -265,7 +266,10 @@ class TemplateManagerDialog(QDialog):
         if tpl is None:
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta template", f"{tpl.name}{TEMPLATE_SUFFIX}", f"Template Fumetto (*{TEMPLATE_SUFFIX})"
+            self,
+            translate("Esporta template"),
+            f"{tpl.name}{TEMPLATE_SUFFIX}",
+            translate(f"Template Fumetto (*{TEMPLATE_SUFFIX})"),
         )
         if path:
             self.lib.export_file(tpl.id, path)
@@ -273,7 +277,10 @@ class TemplateManagerDialog(QDialog):
 
     def _import(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Importa template", "", f"Template Fumetto (*{TEMPLATE_SUFFIX} *.json)"
+            self,
+            translate("Importa template"),
+            "",
+            translate(f"Template Fumetto (*{TEMPLATE_SUFFIX} *.json)"),
         )
         if not path:
             return

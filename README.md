@@ -4,6 +4,11 @@ Applicazione desktop **Python + PySide6** per trasformare fotografie in tavole a
 fumetto e portarle in tipografia: 300/600 DPI, PDF multipagina con bleed, segni
 di taglio, testo e forme **vettoriali** con font incorporati.
 
+L'interfaccia è disponibile in **italiano** (lingua predefinita) e **inglese**.
+Per cambiare lingua usa **Visualizza → Lingua**; la scelta viene ricordata tra
+gli avvii. La lingua dell'interfaccia non modifica testi, nomi o altri dati
+contenuti nei fumetti e nei progetti.
+
 > **Stato del progetto: tutte e 5 le fasi implementate.**
 > Editor desktop completo: canvas in millimetri con guide bleed/safe area,
 > vignette e foto (con ritaglio interattivo), 10 effetti "disegno" con anteprima
@@ -11,7 +16,7 @@ di taglio, testo e forme **vettoriali** con font incorporati.
 > undo/redo illimitato, salvataggio progetto `.fum`, export PNG/JPG/TIFF a
 > 150/300/600 DPI e **PDF multipagina per la stampa** (bleed, segni di taglio,
 > grigi, font TTF incorporati nelle didascalie, bordi/testi vettoriali).
-> **41 test automatici verdi** (`python -m unittest discover -s tests`).
+> **47 test automatici** (`python -m unittest discover -s tests`).
 > Vedi [ROADMAP](#roadmap) per i limiti noti.
 
 ---

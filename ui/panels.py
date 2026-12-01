@@ -169,7 +169,7 @@ class LayersPanel(QWidget):
         columns_layout = QHBoxLayout(columns)
         columns_layout.setContentsMargins(2, 0, 2, 0)
         columns_layout.setSpacing(0)
-        for text in ("Visualizza", "Blocca"):
+        for text in ("Mostra", "Blocca"):
             column_label = QLabel(text)
             column_label.setAlignment(Qt.AlignCenter)
             column_label.setFixedWidth(64)

@@ -245,6 +245,7 @@ class EffectsPanel(QWidget):
         # --- scelta effetto
         combo = QComboBox()
         combo.setObjectName("effectSelection")
+        combo.setProperty("i18nTranslateItems", True)
         for eff in list_effects():
             combo.addItem(eff.label, eff.id)
         combo.setCurrentIndex(max(0, combo.findData(effect.effect_id)))
@@ -259,6 +260,7 @@ class EffectsPanel(QWidget):
         # --- modalità colore
         mono = QComboBox()
         mono.setObjectName("effectColorMode")
+        mono.setProperty("i18nTranslateItems", True)
         for key, lab in (("color", "A colori"), ("bw", "Bianco e nero"), ("sepia", "Seppia")):
             mono.addItem(lab, key)
         mono.setCurrentIndex(max(0, mono.findData(effect.mono)))

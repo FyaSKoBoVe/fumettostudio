@@ -32,6 +32,7 @@ from models.document import (
 )
 from ui import photo_pipeline as pp
 from ui.canvas import EditorView, PhotoPreviewManager
+from ui.i18n import translate
 from ui.items import BalloonItem, PanelItem, StickerItem, TextBoxItem, TitleItem
 from ui.scene import PageScene
 from ui.undo import AddElementCommand, EditorCommand, restore, snapshot
@@ -1859,9 +1860,9 @@ class EditorController(QObject):
         """Dialogo di scelta file per la vignetta."""
         path, _ = QFileDialog.getOpenFileName(
             None,
-            "Scegli una foto",
+            translate("Scegli una foto"),
             self.last_photo_dir,
-            "Immagini (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)",
+            translate("Immagini (*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.webp)"),
         )
         if path:
             self.last_photo_dir = os.path.dirname(os.path.abspath(path))

@@ -2,27 +2,29 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
     QListView,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
+    QPushButton,
     QVBoxLayout,
     QWidget,
-    QPushButton,
-    QMessageBox,
-    QFileDialog,
-    QInputDialog,
-    QHBoxLayout,
-    QLabel,
 )
-import shutil
-from pathlib import Path
 
 from core.stickers import list_sticker_categories, load_sticker_image, sticker_paths
 from models.document import Sticker
+from ui.i18n import translate
 
 
 class StickersPanel(QWidget):
@@ -287,8 +289,10 @@ class StickersPanel(QWidget):
             QMessageBox.warning(self, "Nessuna categoria", "Seleziona una categoria prima di aggiungere uno sticker.")
             return
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Seleziona immagini dello sticker",
-            "", "Immagini (*.png *.jpg *.jpeg *.bmp);;Tutte le foto (*.*)",
+            self,
+            translate("Seleziona immagini dello sticker"),
+            "",
+            translate("Immagini (*.png *.jpg *.jpeg *.bmp);;Tutte le foto (*.*)"),
         )
         if not files:
             return

@@ -149,6 +149,7 @@ class KineticLinesPanel(QWidget):
         self.hint.setText("Le linee sono ritagliate nella vignetta, sopra la foto e sotto fumetti e testi.")
         add_row = QHBoxLayout()
         self.add_preset = QComboBox()
+        self.add_preset.setProperty("i18nTranslateItems", True)
         for key, preset_data in PRESETS.items():
             self.add_preset.addItem(preset_data[0], key)
         self.add_button = QPushButton("Aggiungi")

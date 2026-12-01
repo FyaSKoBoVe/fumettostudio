@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.i18n import translate
+
 _DISABLED_LABEL_STYLE = "QLabel:disabled { color: #777b80; }"
 _DISABLED_SPIN_STYLE = """
 QDoubleSpinBox:disabled {
@@ -102,7 +104,7 @@ class ColorButton(QPushButton):
             color = QColorDialog.getColor(
                 QColor(self._color),
                 self,
-                "Scegli colore",
+                translate("Scegli colore"),
                 options,
             )
             if color.isValid():

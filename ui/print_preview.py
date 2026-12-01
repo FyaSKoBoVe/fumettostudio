@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from export.pdf_export import PdfOptions, estimate_pdf_size, estimate_time_seconds, export_pdf
 from models.document import ComicDocument
+from ui.i18n import translate
 from ui.render_worker import RenderJob
 
 
@@ -107,6 +108,7 @@ class PrintPreviewDialog(QDialog):
         self.dpi.setCurrentIndex(1)
         form.addRow("Risoluzione", self.dpi)
         self.color = QComboBox()
+        self.color.setProperty("i18nTranslateItems", True)
         self.color.addItem("RGB (colore)", "rgb")
         self.color.addItem("Scala di grigi", "gray")
         self.color.addItem("CMYK (profilo informativo)", "cmyk")
@@ -115,6 +117,7 @@ class PrintPreviewDialog(QDialog):
         from core import color as color_mod
 
         self.icc = QComboBox()
+        self.icc.setProperty("i18nTranslateItems", True)
         self.icc.addItem("Automatico (primo disponibile)", "")
         for prof in color_mod.profiles_by_kind("cmyk") + color_mod.profiles_by_kind("gray"):
             self.icc.addItem(prof.describe(), prof.name)
@@ -286,7 +289,7 @@ class PrintPreviewDialog(QDialog):
         if not filename.lower().endswith(".pdf"):
             filename += ".pdf"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta PDF", export_dialog_path(filename), "PDF (*.pdf)"
+            self, translate("Esporta PDF"), export_dialog_path(filename), "PDF (*.pdf)"
         )
         if not path:
             return
@@ -313,7 +316,7 @@ class PrintPreviewDialog(QDialog):
         if not filename.lower().endswith(".cbz"):
             filename += ".cbz"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta CBZ", export_dialog_path(filename), "Comic Book Archive (*.cbz)"
+            self, translate("Esporta CBZ"), export_dialog_path(filename), "Comic Book Archive (*.cbz)"
         )
         if not path:
             return
@@ -351,9 +354,9 @@ class PrintPreviewDialog(QDialog):
 
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Esporta pagina",
+            translate("Esporta pagina"),
             export_dialog_path(f"pagina_{self.page_index + 1}.png"),
-            "Immagini (*.png *.jpg *.tif)",
+            translate("Immagini (*.png *.jpg *.tif)"),
         )
         if not path:
             return

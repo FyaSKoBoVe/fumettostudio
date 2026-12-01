@@ -46,6 +46,7 @@ from models.document import (
     TextBox,
     TitleStyle,
 )
+from ui.i18n import translate
 from ui.photo_pipeline import photo_offset_limits
 from ui.widgets import ColorButton, FontPreviewCombo, NumericSpinBox, SliderRow
 
@@ -247,6 +248,7 @@ class PropertiesPanel(QScrollArea):
         self, parent_layout, label: str, items: dict[str, str], obj, attr: str, text: str = "Modifica"
     ) -> QComboBox:
         combo = QComboBox()
+        combo.setProperty("i18nTranslateItems", True)
         for key, lab in items.items():
             combo.addItem(lab, key)
         current = getattr(obj, attr, None)
@@ -300,6 +302,7 @@ class PropertiesPanel(QScrollArea):
         lay = self._group("Formato pagina")
         combo = QComboBox()
         combo.setObjectName("pageFormat")
+        combo.setProperty("i18nTranslateItems", True)
         for key, fmt in PAGE_FORMATS.items():
             combo.addItem(fmt.label, key)
         idx = combo.findData(s.format_key)
@@ -310,6 +313,7 @@ class PropertiesPanel(QScrollArea):
         lay.addWidget(self._row("Formato", combo))
         orient = QComboBox()
         orient.setObjectName("pageOrientation")
+        orient.setProperty("i18nTranslateItems", True)
         for key, lab in ORIENTATIONS.items():
             orient.addItem(lab, key)
         orient.setCurrentIndex(max(0, orient.findData(s.orientation)))
@@ -345,6 +349,7 @@ class PropertiesPanel(QScrollArea):
 
         lay = self._group("Sfondo")
         paper = QComboBox()
+        paper.setProperty("i18nTranslateItems", True)
         for key, lab in PAPER_KINDS.items():
             paper.addItem(lab, key)
         paper.setCurrentIndex(max(0, paper.findData(s.paper)))
@@ -436,9 +441,9 @@ class PropertiesPanel(QScrollArea):
             # con i dialoghi nativi del sistema operativo (incluso xdg-desktop-portal su Linux)
             path, _ = QFileDialog.getOpenFileName(
                 self,
-                "Scegli immagine di sfondo",
+                translate("Scegli immagine di sfondo"),
                 self.controller.last_photo_dir or current_path,
-                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)",
+                translate("Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif)"),
             )
             if path:
                 from PySide6.QtGui import QImage
@@ -624,6 +629,7 @@ class PropertiesPanel(QScrollArea):
         self._balloon_image_offset_rows = {}
         lay = self._group("Fumetto")
         kind = QComboBox()
+        kind.setProperty("i18nTranslateItems", True)
         for key, lab in BALLOON_KINDS.items():
             kind.addItem(lab, key)
         kind.setCurrentIndex(max(0, kind.findData(b.kind)))
@@ -1032,9 +1038,9 @@ class PropertiesPanel(QScrollArea):
             # con i dialoghi nativi del sistema operativo (incluso xdg-desktop-portal su Linux)
             path, _ = QFileDialog.getOpenFileName(
                 self,
-                "Scegli immagine per il fumetto",
+                translate("Scegli immagine per il fumetto"),
                 self.controller.last_photo_dir,
-                "Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)",
+                translate("Immagini (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)"),
             )
             if path:
                 from PySide6.QtGui import QImage

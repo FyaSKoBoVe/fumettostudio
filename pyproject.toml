@@ -42,6 +42,7 @@ packages = ["core", "effects", "export", "models", "ui"]
 
 [tool.setuptools.package-data]
 core = ["builtin_templates.json", "../assets/fonts/*", "../assets/icc/*"]
+ui = ["translations/*.json"]
 
 # ---------------------------------------------------------------------------
 # Ruff: linter + formatter

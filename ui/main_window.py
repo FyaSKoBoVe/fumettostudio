@@ -44,6 +44,7 @@ from export.project_io import PROJECT_SUFFIX, ProjectError, default_project_path
 from models.document import Balloon, ComicDocument, Panel, TextBox, new_id
 from ui.canvas import EditorView
 from ui.controller import EditorController
+from ui.i18n import current_language, localize_widget_tree, set_language, set_localized_value, translate
 from ui.panels import LayersPanel, PagesPanel
 from ui.print_preview import PrintPreviewDialog
 from ui.project_dialogs import project_dialog_directory, remember_project_path
@@ -267,6 +268,7 @@ class ToolsPanel(QWidget):
         preview_layout = QVBoxLayout(self._template_preview)
         preview_layout.setContentsMargins(6, 6, 6, 6)
         self._template_preview_name = QLabel()
+        self._template_preview_name.setProperty("i18nPreserveText", True)
         self._template_preview_name.setAlignment(Qt.AlignCenter)
         self._template_preview_image = QLabel()
         self._template_preview_image.setAlignment(Qt.AlignCenter)
@@ -291,6 +293,7 @@ class ToolsPanel(QWidget):
 
         lay.addWidget(section_label("Inserto fumetto", theme_aware=True))
         self.balloon_kind = QComboBox()
+        self.balloon_kind.setProperty("i18nTranslateItems", True)
         from models.document import BALLOON_KINDS
 
         for key, label in BALLOON_KINDS.items():
@@ -426,6 +429,7 @@ class MainWindow(QMainWindow):
         self.controller.page_changed.connect(self._update_title)
         self._dirty = recovered
         self._update_title()
+        localize_widget_tree(self)
 
     # ------------------------------------------------------------------ dock
     def _build_docks(self) -> None:
@@ -564,7 +568,7 @@ class MainWindow(QMainWindow):
             lambda: self.view.set_zoom(self.view.transform().m11() / self.view.BASE_PX_PER_MM / 1.25),
             "Ctrl+-",
         )
-        self.act_fit = self._act("Adatta", self.view.fit_page, "Ctrl+0")
+        self.act_fit = self._act("Adatta pagina", self.view.fit_page, "Ctrl+0")
         self.act_100 = self._act("1:1", self.view.zoom_100, "Ctrl+1")
         self.act_pages_add = self._act("Aggiungi pagina", self.pages_panel.add_page, "Ctrl+Shift+N")
         self.act_pages_dup = self._act("Duplica pagina", self.pages_panel.duplicate_page, "Ctrl+Shift+D")
@@ -878,6 +882,13 @@ class MainWindow(QMainWindow):
         m.addAction(
             self._act("Mostra guide personalizzate", lambda v: self.toggle_guide("show_guides", v), "Ctrl+Shift+U")
         )
+        language_menu = m.addMenu("Lingua")
+        self.act_language_it = self._act("Italiano", lambda: self._change_language("it"), checkable=True)
+        self.act_language_en = self._act("Inglese", lambda: self._change_language("en"), checkable=True)
+        self.act_language_it.setChecked(current_language() == "it")
+        self.act_language_en.setChecked(current_language() == "en")
+        language_menu.addAction(self.act_language_it)
+        language_menu.addAction(self.act_language_en)
         m = mb.addMenu("&Effetti")
         m.addAction(self._act("Pannello effetti", self.show_effects_panel, "Ctrl+Shift+F"))
         m.addSeparator()
@@ -906,6 +917,14 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self._act("Informazioni su Fumetto Studio", self.about))
 
+    def _change_language(self, language: str) -> None:
+        set_language(language)
+        self.act_language_it.setChecked(language == "it")
+        self.act_language_en.setChecked(language == "en")
+        self._update_title()
+        if hasattr(self, "_last_status_source"):
+            self._status(self._last_status_source)
+
     def _rebuild_template_menu(self) -> None:
         """Ordina alfabeticamente i template nel menu «Template di pagina»."""
         from core.templates import template_sort_key
@@ -919,6 +938,7 @@ class MainWindow(QMainWindow):
         for tpl in templates:
             label = tpl.name if tpl.builtin else f"★ {tpl.name}"
             act = QAction(label, self)
+            act.setProperty("i18nPreserveText", True)
             act.triggered.connect(lambda _checked=False, tid=tpl.id: self.apply_template_by_id(tid))
             menu.addAction(act)
             self._template_actions.append(act)
@@ -1043,8 +1063,11 @@ class MainWindow(QMainWindow):
     def _update_title(self, *_args) -> None:
         name = os.path.basename(self.doc.path) if self.doc.path else "nuovo fumetto"
         star = " •" if getattr(self, "_dirty", False) else ""
-        self.setWindowTitle(
-            f"Fumetto Studio — {name} — pagina {self.controller.page_index + 1}/{len(self.doc.pages)}{star}"
+        set_localized_value(
+            self,
+            "window_title",
+            f"Fumetto Studio — {name} — pagina {self.controller.page_index + 1}/{len(self.doc.pages)}{star}",
+            self.setWindowTitle,
         )
 
     def _mark_dirty(self) -> None:
@@ -1074,8 +1097,9 @@ class MainWindow(QMainWindow):
             self._status("Impossibile rimuovere il file di recupero.")
 
     def _status(self, message: str) -> None:
-        self.lbl_info.setText(message)
-        self.statusBar().showMessage(message, 6000)
+        self._last_status_source = message
+        set_localized_value(self.lbl_info, "text", message, self.lbl_info.setText)
+        self.statusBar().showMessage(translate(message), 6000)
 
     def _on_selection(self, element) -> None:
         self.properties.show_element(element)
@@ -1203,9 +1227,9 @@ class MainWindow(QMainWindow):
     def open_project(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Apri progetto",
+            translate("Apri progetto"),
             project_dialog_directory(),
-            f"Progetto Fumetto (*{PROJECT_SUFFIX})",
+            translate(f"Progetto Fumetto (*{PROJECT_SUFFIX})"),
         )
         if not path:
             return
@@ -1265,9 +1289,9 @@ class MainWindow(QMainWindow):
     def save_project_as(self) -> bool:
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Salva progetto",
+            translate("Salva progetto"),
             default_project_path(self.doc.title),
-            f"Progetto Fumetto (*{PROJECT_SUFFIX})",
+            translate(f"Progetto Fumetto (*{PROJECT_SUFFIX})"),
         )
         if not path:
             return False
@@ -1303,9 +1327,9 @@ class MainWindow(QMainWindow):
 
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Esporta pagina",
+            translate("Esporta pagina"),
             export_dialog_path(f"pagina_{self.controller.page_index + 1}.png"),
-            "Immagini (*.png *.jpg *.tif)",
+            translate("Immagini (*.png *.jpg *.tif)"),
         )
         if not path:
             return
@@ -1426,9 +1450,9 @@ class MainWindow(QMainWindow):
 
         paths, _ = QFileDialog.getOpenFileNames(
             self,
-            "Installa font",
+            translate("Installa font"),
             "",
-            "Font TrueType/OpenType (*.ttf *.otf)",
+            translate("Font TrueType/OpenType (*.ttf *.otf)"),
         )
         if not paths:
             return
@@ -1554,6 +1578,7 @@ class MainWindow(QMainWindow):
     def open_manual_file(self) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
+
         from ui.documentation_dialog import manual_path
 
         path = manual_path()
@@ -1566,6 +1591,7 @@ class MainWindow(QMainWindow):
     def open_docs_folder(self) -> None:
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
+
         from ui.documentation_dialog import manual_path
 
         docs_dir = manual_path().parent
@@ -1577,24 +1603,24 @@ class MainWindow(QMainWindow):
 
     def show_shortcuts(self) -> None:
         text = (
-            "<h3>Scorciatoie principali</h3>"
+            f"<h3>{translate('Scorciatoie principali')}</h3>"
             "<table cellpadding='3'>"
-            "<tr><td><b>F1</b></td><td>Documentazione ed utilizzo</td></tr>"
-            "<tr><td><b>F2</b></td><td>Modifica testo selezionato</td></tr>"
-            "<tr><td><b>Ctrl+Shift+&gt;</b></td><td>Ingrandisci font (+1 pt)</td></tr>"
-            "<tr><td><b>Ctrl+Shift+&lt;</b></td><td>Riduci font (-1 pt)</td></tr>"
-            "<tr><td><b>Ctrl+Shift+B</b></td><td>Grassetto</td></tr>"
-            "<tr><td><b>Ctrl+Shift+I</b></td><td>Corsivo</td></tr>"
-            "<tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>Annulla / Ripristina</td></tr>"
-            "<tr><td><b>Ctrl+S / Ctrl+Shift+S</b></td><td>Salva / Salva con nome</td></tr>"
-            "<tr><td><b>Ctrl+D</b></td><td>Duplica elemento</td></tr>"
-            "<tr><td><b>Del</b></td><td>Elimina selezione</td></tr>"
-            "<tr><td><b>← ↑ → ↓</b></td><td>Sposta selezione di 1 mm (Maiusc: 10 mm)</td></tr>"
-            "<tr><td><b>Ctrl+Shift+] / [</b></td><td>Porta avanti / In fondo</td></tr>"
-            "<tr><td><b>Ctrl+L</b></td><td>Blocca / Sblocca elemento</td></tr>"
-            "<tr><td><b>Ctrl+P</b></td><td>Anteprima/Esporta</td></tr>"
-            "<tr><td><b>Ctrl+Shift+P</b></td><td>Stampa</td></tr>"
-            "<tr><td><b>Ctrl+T</b></td><td>Attiva/Disattiva tema scuro</td></tr>"
+            f"<tr><td><b>F1</b></td><td>{translate('Documentazione ed utilizzo')}</td></tr>"
+            f"<tr><td><b>F2</b></td><td>{translate('Modifica testo selezionato')}</td></tr>"
+            f"<tr><td><b>Ctrl+Shift+&gt;</b></td><td>{translate('Ingrandisci font (+1 pt)')}</td></tr>"
+            f"<tr><td><b>Ctrl+Shift+&lt;</b></td><td>{translate('Riduci font (-1 pt)')}</td></tr>"
+            f"<tr><td><b>Ctrl+Shift+B</b></td><td>{translate('Grassetto')}</td></tr>"
+            f"<tr><td><b>Ctrl+Shift+I</b></td><td>{translate('Corsivo')}</td></tr>"
+            f"<tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>{translate('Annulla / Ripristina')}</td></tr>"
+            f"<tr><td><b>Ctrl+S / Ctrl+Shift+S</b></td><td>{translate('Salva / Salva con nome')}</td></tr>"
+            f"<tr><td><b>Ctrl+D</b></td><td>{translate('Duplica elemento')}</td></tr>"
+            f"<tr><td><b>Del</b></td><td>{translate('Elimina selezione')}</td></tr>"
+            f"<tr><td><b>← ↑ → ↓</b></td><td>{translate('Sposta selezione di 1 mm (Maiusc: 10 mm)')}</td></tr>"
+            f"<tr><td><b>Ctrl+Shift+] / [</b></td><td>{translate('Porta avanti / In fondo')}</td></tr>"
+            f"<tr><td><b>Ctrl+L</b></td><td>{translate('Blocca / Sblocca elemento')}</td></tr>"
+            f"<tr><td><b>Ctrl+P</b></td><td>{translate('Anteprima/Esporta')}</td></tr>"
+            f"<tr><td><b>Ctrl+Shift+P</b></td><td>{translate('Stampa')}</td></tr>"
+            f"<tr><td><b>Ctrl+T</b></td><td>{translate('Attiva/Disattiva tema scuro')}</td></tr>"
             "</table>"
         )
         QMessageBox.information(self, "Scorciatoie da tastiera", text)
@@ -1608,10 +1634,12 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "Fumetto Studio",
-            "<b>Fumetto Studio</b><br>Fumetti dalle fotografie, pronti per la stampa.<br><br>"
-            "Anteprima leggera e export nitido a 300/600 DPI.<br>"
-            "Bordi, fumetti e testi vettoriali; font liberi in <code>assets/fonts</code>.<br><br>"
-            "Scorciatoie: Ctrl+Z / Ctrl+Y, Ctrl+S, Del, Ctrl+D, Ctrl+P.<br><br>" + f"<small>{self._icc_info()}</small>",
+            f"<b>Fumetto Studio</b><br>{translate('Fumetti dalle fotografie, pronti per la stampa.')}<br><br>"
+            f"{translate('Anteprima leggera e export nitido a 300/600 DPI.')}<br>"
+            f"{translate('Bordi, fumetti e testi vettoriali; font liberi in')} "
+            "<code>assets/fonts</code>.<br><br>"
+            f"{translate('Scorciatoie: Ctrl+Z / Ctrl+Y, Ctrl+S, Del, Ctrl+D, Ctrl+P.')}<br><br>"
+            + f"<small>{self._icc_info()}</small>",
         )
 
     def keyPressEvent(self, event) -> None:

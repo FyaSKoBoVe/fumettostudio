@@ -23,6 +23,11 @@ seleziona uno o più file e li troverai subito nelle scelte font. L'installazion
 rimane disponibile anche ai prossimi avvii. Per i font predefiniti mancanti puoi
 eseguire `python tools/download_fonts.py`.
 
+L'interfaccia si apre in italiano. Puoi scegliere **English** o tornare a
+**Italiano** dal menu **Visualizza → Lingua**; la scelta è salvata per gli
+avvii successivi. La lingua dell'interfaccia non cambia il contenuto o i valori
+del progetto.
+
 **La finestra** è divisa in quattro zone:
 
 * **Strumenti** (sinistra, in alto): inserimento elementi, template, guide.

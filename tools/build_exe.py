@@ -73,6 +73,7 @@ def build(onefile: bool = False, clean: bool = False, console: bool = False) -> 
         f"{ROOT / 'assets' / 'checkbox-check.svg'}{separator}assets",
         f"{ROOT / 'assets' / 'stickers'}{separator}assets/stickers",
         f"{ROOT / 'core' / 'builtin_templates.json'}{separator}core",
+        f"{ROOT / 'ui' / 'translations'}{separator}ui/translations",
         f"{ROOT / 'docs' / 'MANUALE.md'}{separator}docs",
     ]
     icc = ROOT / "assets" / "icc"

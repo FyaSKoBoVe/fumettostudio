@@ -58,6 +58,10 @@ def main(argv: list[str] | None = None) -> int:
     app.setOrganizationName("FumettoStudio")
     app.setStyle("Fusion")
 
+    from ui.i18n import setup_language
+
+    setup_language(app)
+
     # Icona principale dell'app, derivata dall'immagine fornita.
     icon_path = ROOT / "assets" / "icon.png"
     if icon_path.exists():
