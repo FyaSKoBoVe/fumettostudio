@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fumetto-studio"
-version = "1.0.0"
+version = "0.5.20261201"
 description = "Crea fumetti dalle fotografie, pronti per la stampa (300/600 DPI, PDF con bleed e segni di taglio)"
 readme = "README.md"
 requires-python = ">=3.10"
