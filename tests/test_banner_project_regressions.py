@@ -82,8 +82,8 @@ class TestBannerProjectRegressions(unittest.TestCase):
             )
         properties.close()
 
-    def test_banner_color_picker_uses_widget_dialog_and_closes_cleanly(self) -> None:
-        button = ColorButton("#123456", use_native_dialog=False)
+    def test_banner_color_picker_uses_native_dialog_and_closes_cleanly(self) -> None:
+        button = ColorButton("#123456")
         selected = []
         closed = []
         button.color_selected.connect(selected.append)
@@ -100,9 +100,10 @@ class TestBannerProjectRegressions(unittest.TestCase):
         self.assertEqual(button.color(), "#abcdef")
         self.assertEqual(selected, ["#abcdef"])
         self.assertEqual(closed, [True])
-        self.assertTrue(options_seen[0] & QColorDialog.DontUseNativeDialog)
+        self.assertTrue(options_seen[0] & QColorDialog.ShowAlphaChannel)
+        self.assertFalse(options_seen[0] & QColorDialog.DontUseNativeDialog)
 
-    def test_banner_color_controls_use_widget_dialogs(self) -> None:
+    def test_banner_color_controls_use_native_dialogs(self) -> None:
         controller = EditorController(ComicDocument())
         title = controller.page.title
         title.banner = True
@@ -120,10 +121,10 @@ class TestBannerProjectRegressions(unittest.TestCase):
             )
         ]
         self.assertEqual(len(banner_colors), 2)
-        self.assertTrue(all(not button.use_native_dialog for button in banner_colors))
+        self.assertTrue(all(button.use_native_dialog for button in banner_colors))
         properties.close()
 
-    def test_title_color_controls_use_widget_dialogs_and_follow_banner_visibility(self) -> None:
+    def test_title_color_controls_use_native_dialogs_and_follow_banner_visibility(self) -> None:
         controller = EditorController(ComicDocument())
         title = controller.page.title
         properties = PropertiesPanel(controller)
@@ -133,7 +134,7 @@ class TestBannerProjectRegressions(unittest.TestCase):
         self.assertIn("Colore", labels)
         self.assertIn("Colore contorno", labels)
         self.assertNotIn("Colore bordo banner", labels)
-        self.assertTrue(all(not button.use_native_dialog for button in properties.findChildren(ColorButton)))
+        self.assertTrue(all(button.use_native_dialog for button in properties.findChildren(ColorButton)))
 
         title.banner = True
         properties.show_element(title)
@@ -143,6 +144,7 @@ class TestBannerProjectRegressions(unittest.TestCase):
             if label.text() == "Colore bordo banner"
         ]
         self.assertEqual(len(banner_border_labels), 1)
+        self.assertTrue(all(button.use_native_dialog for button in properties.findChildren(ColorButton)))
         properties.close()
 
     def test_title_color_change_updates_model_and_keeps_undo_redo(self) -> None:
