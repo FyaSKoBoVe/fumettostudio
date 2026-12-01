@@ -97,9 +97,9 @@ Su Windows l'eseguibile è `dist\FumettoStudio\FumettoStudio.exe`, su macOS
 La cartella `assets` (font, ICC, icona) viene inclusa nel bundle.
 La build macOS mira a **macOS 12 Monterey o successivo**. Per mantenere questo
 requisito, PySide6 è limitato alla serie 6.9 e OpenCV alla serie 4.10: le serie
-più recenti richiedono macOS più recente. L'architettura (Intel o Apple Silicon)
-dipende dal runner macOS configurato; la workflow attuale produce una sola
-architettura.
+più recenti richiedono macOS più recente. La workflow usa il runner GitHub
+`macos-15-intel` e produce un eseguibile per Intel (x86_64); Apple Silicon può
+eseguirlo tramite Rosetta.
 Su Windows la build è compatibile con **Windows 10 versione 1809 o successiva**
 (incluso Windows 10 22H2) e Windows 11; Qt 6.9 non supporta versioni di Windows
 10 precedenti alla 1809.
