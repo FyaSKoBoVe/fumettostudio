@@ -463,6 +463,29 @@ class TestBalloonInteraction(unittest.TestCase):
         unlock.trigger()
         self.assertFalse(self.balloon.locked)
 
+    def test_menu_contestuale_mostra_solo_azioni_gruppo_disponibili(self) -> None:
+        from PySide6.QtWidgets import QMenu
+        from models.document import Panel
+
+        def action_names() -> set[str]:
+            menu = QMenu()
+            self.c.populate_context_menu(menu, self.item)
+            return {action.text() for action in menu.actions()}
+
+        self.assertNotIn("Raggruppa selezione", action_names())
+        self.assertNotIn("Separa gruppo", action_names())
+
+        panel = Panel(x=120, y=80, w=45, h=30)
+        self.c.add_element(panel)
+        self.c.select(self.balloon)
+        panel_item = self.c.scene.item_for(panel)
+        panel_item.setSelected(True)
+        self.assertIn("Raggruppa selezione", action_names())
+        self.assertNotIn("Separa gruppo", action_names())
+
+        self.c.group_selection()
+        self.assertIn("Separa gruppo", action_names())
+
     def test_menu_contestuale_blocca_tutti_gli_elementi_selezionati(self) -> None:
         from PySide6.QtWidgets import QGraphicsItem, QMenu
         from models.document import Panel

@@ -1899,10 +1899,15 @@ class EditorController(QObject):
                     menu.addAction("Sposta in avanti", lambda: self.move_forward(element))
                     menu.addAction("Sposta dietro", lambda: self.move_behind(element))
                     menu.addAction("Sposta sul fondo", lambda: self.send_to_back(element))
-                menu.addSeparator()
-                menu.addAction("Raggruppa selezione", self.group_selection).setEnabled(self.can_group_selection())
-                menu.addAction("Separa gruppo", self.ungroup_selection).setEnabled(self.can_ungroup_selection())
-                menu.addSeparator()
+                can_group = self.can_group_selection()
+                can_ungroup = self.can_ungroup_selection()
+                if can_group or can_ungroup:
+                    menu.addSeparator()
+                    if can_group:
+                        menu.addAction("Raggruppa selezione", self.group_selection)
+                    if can_ungroup:
+                        menu.addAction("Separa gruppo", self.ungroup_selection)
+                    menu.addSeparator()
                 selected = self.selected_elements()
                 lock_elements = selected if element in selected else [element]
                 all_locked = all(getattr(target, "locked", False) for target in lock_elements)
