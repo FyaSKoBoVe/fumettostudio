@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6.QtCore import QStandardPaths
     from PySide6.QtWidgets import QApplication, QMessageBox
 
-    from core.fonts import missing_font_files, register_qt_fonts
+    from core.fonts import apply_ui_font, missing_font_files, register_qt_fonts
     from models.document import ComicDocument
     from ui.main_window import MainWindow
     from ui.recovery import RecoveryError, clear_recovery, load_recovery
@@ -69,8 +69,10 @@ def main(argv: list[str] | None = None) -> int:
 
         app.setWindowIcon(QIcon(str(icon_path)))
 
-    # Font dei fumetti presenti in assets/fonts (gli altri usano il ripiego).
+    # Registra i font inclusi e usa Noto Sans per tutta l'interfaccia.
     register_qt_fonts()
+    if not apply_ui_font(app):
+        print("[font] Noto Sans non disponibile: verrà usato il font di sistema")
     missing = missing_font_files()
     if missing:
         print(

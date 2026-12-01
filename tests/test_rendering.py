@@ -290,6 +290,23 @@ class TestRendering(unittest.TestCase):
         self.assertIn("Bubble Sans", registered)
         self.assertGreaterEqual(combo.findText("Bubble Sans"), 0)
 
+    def test_noto_sans_usato_per_font_interfaccia(self) -> None:
+        from PySide6.QtGui import QFontInfo
+        from PySide6.QtWidgets import QPushButton
+
+        from core.fonts import UI_FONT_FAMILY, apply_ui_font, register_qt_fonts
+        from ui.widgets import ColorButton
+
+        previous_font = self.app.font()
+        try:
+            registered = register_qt_fonts()
+            self.assertIn(UI_FONT_FAMILY, registered)
+            self.assertTrue(apply_ui_font(self.app))
+            for button in (QPushButton(), ColorButton()):
+                self.assertTrue(QFontInfo(button.font()).family().startswith(UI_FONT_FAMILY))
+        finally:
+            self.app.setFont(previous_font)
+
     def test_importazione_font_ttf_otf_per_uso_nell_app(self) -> None:
         from core.fonts import FontRegistry, install_font_file
 

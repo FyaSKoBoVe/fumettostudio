@@ -20,6 +20,10 @@ import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QApplication
 
 
 def _assets_dir() -> Path:
@@ -37,6 +41,20 @@ def _assets_dir() -> Path:
 ASSETS_DIR = _assets_dir()
 FONTS_DIR = ASSETS_DIR / "fonts"
 MANIFEST_PATH = FONTS_DIR / "fonts.json"
+UI_FONT_FAMILY = "Noto Sans"
+
+
+def apply_ui_font(application: QApplication) -> bool:
+    """Imposta Noto Sans, incluso nell'app, per i controlli dell'interfaccia."""
+    from PySide6.QtGui import QFontDatabase
+
+    if not QFontDatabase.hasFamily(UI_FONT_FAMILY):
+        return False
+
+    font = application.font()
+    font.setFamily(UI_FONT_FAMILY)
+    application.setFont(font)
+    return True
 
 
 def user_fonts_dir() -> Path:

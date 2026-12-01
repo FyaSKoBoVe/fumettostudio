@@ -80,7 +80,7 @@ class ColorButton(QPushButton):
         text = "#ffffff" if c.lightness() < 128 else "#000000"
         self.setStyleSheet(
             f"QPushButton {{ background: {self._color}; color: {text}; border: 1px solid #888; "
-            f"border-radius: 3px; font-family: monospace; }}"
+            "border-radius: 3px; }"
         )
         self.setText(self._color.upper())
 

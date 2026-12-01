@@ -95,6 +95,9 @@ python tools/build_exe.py --onefile  # singolo eseguibile
 Su Windows l'eseguibile è `dist\FumettoStudio\FumettoStudio.exe`, su macOS
 `dist/FumettoStudio.app`, su Linux `dist/FumettoStudio/FumettoStudio`.
 La cartella `assets` (font, ICC, icona) viene inclusa nel bundle.
+Menu, pulsanti e altri controlli usano **Noto Sans**, incluso con la licenza OFL,
+così la famiglia tipografica dell'interfaccia resta coerente tra Windows, macOS
+e Linux.
 La build macOS mira a **macOS 12 Monterey o successivo**. Per mantenere questo
 requisito, PySide6 è limitato alla serie 6.9 e OpenCV alla serie 4.10: le serie
 più recenti richiedono macOS più recente. La workflow compila sul runner GitHub
