@@ -7,7 +7,7 @@ name = "fumetto-studio"
 version = "0.5.20261201"
 description = "Crea fumetti dalle fotografie, pronti per la stampa (300/600 DPI, PDF con bleed e segni di taglio)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 license = { text = "Proprietary" }
 authors = [{ name = "Fumetto Studio" }]
 keywords = ["fumetto", "comic", "stampa", "print", "pyside6", "opencv", "pdf"]
@@ -17,11 +17,12 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Multimedia :: Graphics",
 ]
 dependencies = [
-    "pyside6>=6.5,<7",
-    "opencv-python>=4.8",
+    "pyside6>=6.9.3,<6.10",
+    "opencv-python>=4.8,<4.11",
     "numpy>=1.24",
     "Pillow>=10.0",
     "reportlab>=4.0",
@@ -31,7 +32,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7.4", "ruff>=0.5", "mypy>=1.8", "pyinstaller>=6.0"]
 # su server senza display si installa opencv-python-headless al posto di opencv-python
-headless = ["opencv-python-headless>=4.8"]
+headless = ["opencv-python-headless>=4.8,<4.11"]
 
 [project.gui-scripts]
 fumetto-studio = "main:main"

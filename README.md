@@ -7,7 +7,8 @@ di taglio, testo e forme **vettoriali** con font incorporati.
 L'interfaccia è disponibile in **italiano** (lingua predefinita) e **inglese**.
 Per cambiare lingua usa **Visualizza → Lingua**; la scelta viene ricordata tra
 gli avvii. La lingua dell'interfaccia non modifica testi, nomi o altri dati
-contenuti nei fumetti e nei progetti.
+contenuti nei fumetti e nei progetti. Anche la finestra della documentazione
+mostra il manuale italiano o inglese in base alla lingua selezionata.
 
 > **Stato del progetto: tutte e 5 le fasi implementate.**
 > Editor desktop completo: canvas in millimetri con guide bleed/safe area,
@@ -30,7 +31,7 @@ scorciatoie e problemi frequenti.
 ## 1. Installazione rapida
 
 ### Prerequisiti
-* Python **3.10+** (testato su 3.12)
+* Python **3.10–3.13** (testato su 3.12)
 * Su Linux servono le librerie Qt di sistema (sotto) e un server grafico.
 
 ### Windows (PowerShell)
@@ -94,6 +95,14 @@ python tools/build_exe.py --onefile  # singolo eseguibile
 Su Windows l'eseguibile è `dist\FumettoStudio\FumettoStudio.exe`, su macOS
 `dist/FumettoStudio.app`, su Linux `dist/FumettoStudio/FumettoStudio`.
 La cartella `assets` (font, ICC, icona) viene inclusa nel bundle.
+La build macOS mira a **macOS 12 Monterey o successivo**. Per mantenere questo
+requisito, PySide6 è limitato alla serie 6.9 e OpenCV alla serie 4.10: le serie
+più recenti richiedono macOS più recente. L'architettura (Intel o Apple Silicon)
+dipende dal runner macOS configurato; la workflow attuale produce una sola
+architettura.
+Su Windows la build è compatibile con **Windows 10 versione 1809 o successiva**
+(incluso Windows 10 22H2) e Windows 11; Qt 6.9 non supporta versioni di Windows
+10 precedenti alla 1809.
 
 ---
 

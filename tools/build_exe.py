@@ -75,6 +75,7 @@ def build(onefile: bool = False, clean: bool = False, console: bool = False) -> 
         f"{ROOT / 'core' / 'builtin_templates.json'}{separator}core",
         f"{ROOT / 'ui' / 'translations'}{separator}ui/translations",
         f"{ROOT / 'docs' / 'MANUALE.md'}{separator}docs",
+        f"{ROOT / 'docs' / 'MANUAL_EN.md'}{separator}docs",
     ]
     icc = ROOT / "assets" / "icc"
     if icc.exists():

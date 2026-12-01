@@ -26,7 +26,8 @@ eseguire `python tools/download_fonts.py`.
 L'interfaccia si apre in italiano. Puoi scegliere **English** o tornare a
 **Italiano** dal menu **Visualizza → Lingua**; la scelta è salvata per gli
 avvii successivi. La lingua dell'interfaccia non cambia il contenuto o i valori
-del progetto.
+del progetto. Anche la finestra della documentazione mostra il manuale nella
+lingua selezionata.
 
 **La finestra** è divisa in quattro zone:
 

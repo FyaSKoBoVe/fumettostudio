@@ -1,4 +1,4 @@
-# Dipendenze dell'applicazione (Python 3.10+).
+# Dipendenze dell'applicazione (Python 3.10–3.13).
 #
 # Installazione:
 #   python -m venv .venv
@@ -10,10 +10,11 @@
 
 # Interfaccia grafica (canvas QGraphicsScene/QGraphicsView)
 
-PySide6>=6.5,<7
+# Qt 6.9 is the newest line with macOS 12-compatible universal2 wheels.
+PySide6>=6.9.3,<6.10
 
 # Elaborazione immagini degli effetti "disegno"
-opencv-python>=4.8        # (su server senza display: opencv-python-headless)
+opencv-python>=4.8,<4.11  # PyInstaller macOS 12 target; headless alternative on servers
 numpy>=1.24
 Pillow>=10.0
 

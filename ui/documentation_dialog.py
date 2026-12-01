@@ -1,8 +1,7 @@
 """Finestra di consultazione della documentazione e del manuale utente.
 
-Carica il file ``docs/MANUALE.md`` e lo mostra formattato con supporto Markdown,
-ricerca interattiva nel testo e opzione per aprire il file nel visualizzatore
-di sistema.
+Carica il manuale nella lingua dell'interfaccia, con ricerca interattiva nel
+testo e opzione per aprire il file nel visualizzatore di sistema.
 """
 
 from __future__ import annotations
@@ -35,14 +34,16 @@ def _app_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def manual_path() -> Path:
-    """Percorso del file MANUALE.md."""
+def manual_path(language: str | None = None) -> Path:
+    """Return the user manual matching the selected UI language."""
+    from ui.i18n import current_language
+
     root = _app_root()
-    p = root / "docs" / "MANUALE.md"
+    filename = "MANUAL_EN.md" if (language or current_language()) == "en" else "MANUALE.md"
+    p = root / "docs" / filename
     if p.exists():
         return p
-    # Fallback se non trovato nella root
-    alt = Path(__file__).resolve().parent.parent / "docs" / "MANUALE.md"
+    alt = Path(__file__).resolve().parent.parent / "docs" / filename
     return alt
 
 
@@ -87,8 +88,8 @@ class DocumentationDialog(QDialog):
 
         top_bar.addSpacing(16)
 
-        btn_open_ext = QPushButton("Apri file esterno")
-        btn_open_ext.setToolTip("Apri MANUALE.md con l'applicazione di sistema predefinita")
+        btn_open_ext = QPushButton("Apri manuale esterno")
+        btn_open_ext.setToolTip("Apri il manuale con l'applicazione di sistema predefinita")
         btn_open_ext.clicked.connect(self._open_external)
         top_bar.addWidget(btn_open_ext)
 
@@ -111,7 +112,10 @@ class DocumentationDialog(QDialog):
         # Barra inferiore: percorso file e chiusura
         bottom_bar = QHBoxLayout()
         p = manual_path()
-        self.lbl_path = QLabel(f"File manuale: {p.name} ({p.parent})")
+        self.lbl_path = QLabel()
+        from ui.i18n import set_localized_value
+
+        set_localized_value(self.lbl_path, "text", f"File manuale: {p.name} ({p.parent})", self.lbl_path.setText)
         self.lbl_path.setStyleSheet("color: #777; font-size: 11px;")
         bottom_bar.addWidget(self.lbl_path)
         bottom_bar.addStretch(1)
@@ -125,7 +129,9 @@ class DocumentationDialog(QDialog):
         self._load_manual()
 
     def _load_manual(self) -> None:
-        """Carica il file MANUALE.md e lo converte in Markdown formattato."""
+        """Load the selected-language manual and render it as Markdown."""
+        from ui.i18n import translate
+
         p = manual_path()
         if p.exists():
             try:
@@ -134,12 +140,13 @@ class DocumentationDialog(QDialog):
                 self.browser.moveCursor(QTextCursor.Start)
                 return
             except Exception as exc:
-                self.browser.setPlainText(f"Impossibile leggere il file di documentazione {p}:\n{exc}")
+                message = translate("Impossibile leggere il file di documentazione {path}:\n{error}")
+                self.browser.setPlainText(message.format(path=p, error=exc))
         else:
-            self.browser.setPlainText(
-                f"File di documentazione non trovato nel percorso previsto:\n{p}\n\n"
-                "Verifica la presenza di docs/MANUALE.md."
+            message = translate(
+                "File di documentazione non trovato nel percorso previsto:\n{path}\n\nVerifica la presenza di {name}."
             )
+            self.browser.setPlainText(message.format(path=p, name=p.name))
 
     def _on_search_text_changed(self, text: str) -> None:
         if not text.strip():

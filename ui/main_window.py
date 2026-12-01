@@ -900,9 +900,9 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_docs)
         m.addAction(
             self._act(
-                "Apri file manuale (MANUALE.md)",
+                "Apri file manuale",
                 self.open_manual_file,
-                tip="Apri il file MANUALE.md con l'applicazione di sistema predefinita",
+                tip="Apri il manuale utente con l'applicazione di sistema predefinita",
             )
         )
         m.addAction(

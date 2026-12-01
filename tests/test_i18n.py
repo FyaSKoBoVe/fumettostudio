@@ -134,6 +134,28 @@ class TestInternationalization(unittest.TestCase):
             window._dirty = False
             window.close()
 
+    def test_documentation_dialog_uses_manual_matching_selected_language(self) -> None:
+        from ui.documentation_dialog import DocumentationDialog, manual_path
+
+        set_language("en")
+        self.assertEqual(manual_path().name, "MANUAL_EN.md")
+        english_dialog = DocumentationDialog()
+        english_dialog.show()
+        self.app.processEvents()
+        self.assertEqual(english_dialog.windowTitle(), "Documentation and usage — Fumetto Studio")
+        self.assertEqual(english_dialog.search_edit.placeholderText(), "Search the manual (Enter for next)…")
+        self.assertIn("Fumetto Studio User Manual", english_dialog.browser.toPlainText())
+        self.assertIn("Quick start", english_dialog.browser.toPlainText())
+        english_dialog.close()
+
+        set_language("it")
+        self.assertEqual(manual_path().name, "MANUALE.md")
+        italian_dialog = DocumentationDialog()
+        italian_dialog.show()
+        self.app.processEvents()
+        self.assertIn("Manuale di Fumetto Studio", italian_dialog.browser.toPlainText())
+        italian_dialog.close()
+
 
 if __name__ == "__main__":
     unittest.main()
