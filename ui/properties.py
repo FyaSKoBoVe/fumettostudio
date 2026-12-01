@@ -273,12 +273,11 @@ class PropertiesPanel(QScrollArea):
             str(getattr(obj, attr, "#000000")),
             use_native_dialog=use_native_dialog,
         )
-        # Prevenire rebuild del pannello durante il dialogo di selezione colore
+        # Prevenire il rebuild del pannello durante il dialogo di selezione colore.
         btn.dialog_about_to_open.connect(lambda: setattr(self, "_building", True))
-        # Ripristina _building quando il dialogo si chiude (accettato o annullato)
+        # Ripristinare lo stato del pannello quando il dialogo si chiude.
         btn.dialog_closed.connect(lambda: setattr(self, "_building", False))
-        # Applica il colore solo se il dialogo è stato accettato (color_selected)
-        # Viene emesso PRIMA di dialog_closed, quindi _building è ancora True
+        # Il colore viene applicato prima del segnale di chiusura del dialogo.
         btn.color_selected.connect(lambda c: self._change(obj, attr, c, "Cambia colore"))
         parent_layout.addWidget(self._row(label, btn))
         return btn
@@ -288,9 +287,16 @@ class PropertiesPanel(QScrollArea):
         idx = combo.findText(getattr(obj, "font_family", ""))
         if idx >= 0:
             combo.setCurrentIndex(idx)
-        combo.currentIndexChanged.connect(
-            lambda _i: self._change(obj, "font_family", combo.current_family(), "Cambia font")
-        )
+
+        def change_font(_index: int) -> None:
+            was_building = self._building
+            self._building = True
+            try:
+                self._change(obj, "font_family", combo.current_family(), "Cambia font")
+            finally:
+                self._building = was_building
+
+        combo.currentIndexChanged.connect(change_font)
         parent_layout.addWidget(self._row("Font", combo))
         return combo
 
@@ -835,20 +841,20 @@ class PropertiesPanel(QScrollArea):
             )
             self._combo(lay, "Forma bordo", BANNER_BORDER_STYLES, t, "banner_border_style")
             self._slider(lay, "Bordo banner", t, "banner_border_pt", 0, 12, 0.1, 1, " pt")
-        self._color(
-            lay,
-            "Colore bordo banner",
-            t,
-            "banner_border_color",
-            use_native_dialog=False,
-        )
+            self._color(
+                lay,
+                "Colore bordo banner",
+                t,
+                "banner_border_color",
+                use_native_dialog=False,
+            )
         self._slider(lay, "Posizione X", t, "x", -200, 200, 0.5, 1, " mm")
         self._slider(lay, "Posizione Y", t, "y", -200, 200, 0.5, 1, " mm")
         self._font_combo(lay, t)
         self._slider(lay, "Corpo", t, "font_size_pt", 8, 160, 1, 0, " pt")
-        self._color(lay, "Colore", t, "color")
+        self._color(lay, "Colore", t, "color", use_native_dialog=False)
         self._slider(lay, "Contorno", t, "outline_pt", 0, 12, 0.1, 1, " pt")
-        self._color(lay, "Colore contorno", t, "outline_color")
+        self._color(lay, "Colore contorno", t, "outline_color", use_native_dialog=False)
         self._check(lay, "Ombra", t, "shadow")
         width_row = self._slider(lay, "Larghezza", t, "w", 20, 400, 1, 0, " mm")
         height_row = self._slider(lay, "Altezza", t, "h", 5, 120, 1, 0, " mm")

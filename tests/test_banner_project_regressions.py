@@ -27,7 +27,7 @@ from models.document import Balloon, ComicDocument, Panel, PhotoState, Sticker
 from ui.controller import EditorController
 from ui.effects_panel import EffectsPanel
 from ui.properties import PropertiesPanel
-from ui.widgets import ColorButton
+from ui.widgets import ColorButton, FontPreviewCombo
 
 
 class TestBannerProjectRegressions(unittest.TestCase):
@@ -121,6 +121,82 @@ class TestBannerProjectRegressions(unittest.TestCase):
         ]
         self.assertEqual(len(banner_colors), 2)
         self.assertTrue(all(not button.use_native_dialog for button in banner_colors))
+        properties.close()
+
+    def test_title_color_controls_use_widget_dialogs_and_follow_banner_visibility(self) -> None:
+        controller = EditorController(ComicDocument())
+        title = controller.page.title
+        properties = PropertiesPanel(controller)
+        properties.show_element(title)
+
+        labels = {label.text() for label in properties.findChildren(QLabel)}
+        self.assertIn("Colore", labels)
+        self.assertIn("Colore contorno", labels)
+        self.assertNotIn("Colore bordo banner", labels)
+        self.assertTrue(all(not button.use_native_dialog for button in properties.findChildren(ColorButton)))
+
+        title.banner = True
+        properties.show_element(title)
+        banner_border_labels = [
+            label
+            for label in properties.findChildren(QLabel)
+            if label.text() == "Colore bordo banner"
+        ]
+        self.assertEqual(len(banner_border_labels), 1)
+        properties.close()
+
+    def test_title_color_change_updates_model_and_keeps_undo_redo(self) -> None:
+        controller = EditorController(ComicDocument())
+        title = controller.page.title
+        properties = PropertiesPanel(controller)
+        properties.show_element(title)
+        button = next(
+            button
+            for button in properties.findChildren(ColorButton)
+            if any(
+                label.text() == "Colore"
+                and label.parentWidget() is button.parentWidget()
+                for label in properties.findChildren(QLabel)
+            )
+        )
+        original_color = title.color
+        generation = properties._show_generation
+
+        with patch("ui.widgets.QColorDialog.getColor", return_value=QColor("#abcdef")):
+            button.click()
+
+        self.assertEqual(title.color, "#abcdef")
+        self.assertEqual(button.color(), "#abcdef")
+        self.assertEqual(properties._show_generation, generation)
+        self.assertFalse(properties._building)
+        controller.undo.undo()
+        self.assertEqual(title.color, original_color)
+        controller.undo.redo()
+        self.assertEqual(title.color, "#abcdef")
+        properties.close()
+
+    def test_title_font_change_does_not_rebuild_properties_panel(self) -> None:
+        controller = EditorController(ComicDocument())
+        title = controller.page.title
+        properties = PropertiesPanel(controller)
+        properties.show_element(title)
+        combo = next(
+            combo
+            for combo in properties.findChildren(FontPreviewCombo)
+            if combo.currentText() == title.font_family
+        )
+        old_font = title.font_family
+        generation = properties._show_generation
+
+        combo.setCurrentIndex((combo.currentIndex() + 1) % combo.count())
+
+        self.assertNotEqual(title.font_family, old_font)
+        self.assertEqual(title.font_family, combo.current_family())
+        self.assertEqual(properties._show_generation, generation)
+        controller.undo.undo()
+        self.assertEqual(title.font_family, old_font)
+        controller.undo.redo()
+        self.assertEqual(title.font_family, combo.current_family())
         properties.close()
 
     def test_reopened_project_keeps_panel_and_banner_photos_renderable(self) -> None:
