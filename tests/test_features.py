@@ -351,6 +351,28 @@ class TestTemplates(unittest.TestCase):
         self.assertFalse(icon.isNull())
         self.assertFalse(icon.pixmap(QSize(64, 64)).isNull())
 
+    def test_finestra_principale_mantiene_ridimensionamento(self) -> None:
+        from PySide6.QtCore import Qt
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        flags = window.windowFlags()
+        self.assertTrue(flags & Qt.WindowType.WindowMinimizeButtonHint)
+        self.assertTrue(flags & Qt.WindowType.WindowMaximizeButtonHint)
+        self.assertTrue(flags & Qt.WindowType.WindowCloseButtonHint)
+        self.assertLessEqual(window.minimumHeight(), 600)
+        window.showMaximized()
+        self.app.processEvents()
+        self.assertTrue(window.isMaximized())
+        self.assertFalse(window.isFullScreen())
+        self.assertTrue(window.statusBar().isSizeGripEnabled())
+        self.assertGreater(window.maximumWidth(), window.minimumWidth())
+        self.assertTrue(self.app.primaryScreen().availableGeometry().contains(window.frameGeometry()))
+        window.showNormal()
+        self.app.processEvents()
+        self.assertFalse(window.isMaximized())
+
     def test_predefiniti_presenti(self) -> None:
         names = [t.name for t in self.lib.all()]
         self.assertEqual(len(names), 23)

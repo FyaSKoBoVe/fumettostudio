@@ -393,6 +393,13 @@ class MainWindow(QMainWindow):
         recovered: bool = False,
     ) -> None:
         super().__init__()
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint
+            | Qt.WindowType.WindowSystemMenuHint
+        )
         self.doc = doc or ComicDocument()
         self._recovery_path = Path(recovery_path) if recovery_path is not None else None
         self._recovery_timer = QTimer(self)
@@ -405,6 +412,7 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_file)))
         self.setWindowTitle("Fumetto Studio — nuovo fumetto")
         self.resize(1500, 940)
+        self.setMinimumSize(720, 600)
         self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks)
 
         self.view = EditorView(self.controller.scene, self.controller, self)
@@ -1019,6 +1027,7 @@ class MainWindow(QMainWindow):
 
     def _build_statusbar(self) -> None:
         sb = QStatusBar()
+        sb.setSizeGripEnabled(True)
         self.setStatusBar(sb)
         self.lbl_pos = QLabel("0.0, 0.0 mm")
         self.lbl_zoom = QLabel("100%")
