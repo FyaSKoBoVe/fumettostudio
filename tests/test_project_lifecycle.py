@@ -266,6 +266,25 @@ class TestProjectLifecycle(unittest.TestCase):
         self.assertIsNot(self.window.doc, original)
         self.assertFalse(self.window._dirty)
 
+    def test_open_project_clears_custom_guides_left_by_previous_document(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = str(Path(temp_dir) / "altro-progetto.fum")
+            save_project(ComicDocument(), path)
+            self.window.controller.scene.add_guide("v", 42)
+            self.window.controller.scene.add_guide("o", 88)
+            self.assertEqual(self.window.controller.scene.guides_x, [42])
+            self.assertEqual(self.window.controller.scene.guides_y, [88])
+
+            with patch(
+                "ui.main_window.QFileDialog.getOpenFileName",
+                return_value=(path, ""),
+            ):
+                self.window.open_project()
+
+            self.assertEqual(self.window.controller.scene.guides_x, [])
+            self.assertEqual(self.window.controller.scene.guides_y, [])
+            self.assertIs(self.window.controller.scene.doc, self.window.doc)
+
 
 if __name__ == "__main__":
     unittest.main()

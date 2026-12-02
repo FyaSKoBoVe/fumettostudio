@@ -452,6 +452,12 @@ class PageScene(QGraphicsScene):
         Gli elementi precedenti vengono rimossi uno a uno (``clear``): è
         necessario perché la scena deve restare viva per i segnali di selezione.
         """
+        document_changed = self.doc is not doc
+        if document_changed:
+            self.guides_x.clear()
+            self.guides_y.clear()
+            self._drag_guide = None
+            self._new_guide_hint = None
         self.clearSelection()
         for item in list(self.items()):
             if item in (
@@ -464,6 +470,8 @@ class PageScene(QGraphicsScene):
         self.items_by_id.clear()
         self.doc = doc
         self.page = page
+        if document_changed:
+            self._sync_guides_item()
         self._background_source_path = ""
         self.refresh_background_image()
         w, h = page.settings.size()
