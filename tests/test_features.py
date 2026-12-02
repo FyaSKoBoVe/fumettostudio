@@ -215,6 +215,25 @@ class TestEffectPresetLibrary(unittest.TestCase):
         window.show_effects_panel()
         self.assertIs(tabs.currentWidget(), window.effects)
 
+    def test_pannello_sinistro_ha_schede_strumenti_e_pagine_livelli(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QDockWidget, QTabWidget
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        dock = window.findChild(QDockWidget, "dock_tools")
+        tabs = window.findChild(QTabWidget, "left_panel_tabs")
+
+        self.assertIsNotNone(dock)
+        self.assertIsNotNone(tabs)
+        self.assertEqual(window.dockWidgetArea(dock), Qt.LeftDockWidgetArea)
+        self.assertEqual([tabs.tabText(i) for i in range(tabs.count())], ["Strumenti", "Pagine e livelli"])
+        self.assertIs(tabs.widget(0), window.tools_panel)
+        self.assertIs(tabs.currentWidget(), window.tools_panel)
+        self.assertIs(window.pages_panel.parentWidget(), tabs.widget(1))
+        self.assertIs(window.layers_panel.parentWidget(), tabs.widget(1))
+
 
 class TestPhotoDialogDirectory(unittest.TestCase):
     """La scelta della foto parte dalla Home e poi ricorda l'ultima cartella."""
@@ -901,6 +920,67 @@ class TestGuides(unittest.TestCase):
         scene = self._scene()
         scene.add_guide("v", 9999)
         self.assertLessEqual(scene.guides_x[0], scene.page.settings.size()[0])
+
+    def test_guide_agganciate_con_snap_attivo_e_libere_con_snap_disattivo(self) -> None:
+        scene = self._scene()
+        scene.grid_mm = 10
+        scene.add_guide("v", 49.2)
+        self.assertEqual(scene.guides_x, [50.0])
+
+        scene.move_guide("v", 0, 59.2)
+        self.assertEqual(scene.guides_x, [60.0])
+
+        scene.snap_enabled = False
+        scene.add_guide("o", 49.2)
+        self.assertEqual(scene.guides_y, [49.2])
+        scene.move_guide("o", 0, 59.2)
+        self.assertEqual(scene.guides_y, [59.2])
+
+    def test_guide_agganciata_al_bordo_di_un_oggetto(self) -> None:
+        from models.document import Panel
+
+        scene = self._scene()
+        scene.grid_mm = 0
+        scene.add_panel_item(Panel(x=30, y=30, w=40, h=40))
+        scene.add_guide("v", 72.0)
+        self.assertEqual(scene.guides_x, [72.5])
+
+    def test_menu_guide_e_impostazioni_dimensione_griglia(self) -> None:
+        from PySide6.QtCore import QSettings
+        from ui.main_window import MainWindow
+
+        settings = QSettings()
+        had_saved_size = settings.contains("editor/grid_mm")
+        previous_size = settings.value("editor/grid_mm") if had_saved_size else None
+
+        def restore_grid_setting() -> None:
+            if had_saved_size:
+                settings.setValue("editor/grid_mm", previous_size)
+            else:
+                settings.remove("editor/grid_mm")
+
+        self.addCleanup(restore_grid_setting)
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        menus = {action.text(): action.menu() for action in window.menuBar().actions()}
+        insert_menu = menus["&Inserisci"]
+        view_menu = menus["&Visualizza"]
+        edit_menu = menus["&Modifica"]
+        self.assertIn(window.act_guide_mode, insert_menu.actions())
+        self.assertNotIn(window.act_guide_mode, view_menu.actions())
+
+        settings_menu = next(action.menu() for action in edit_menu.actions() if action.text() == "Impostazioni")
+        grid_menu = next(action.menu() for action in settings_menu.actions() if action.text() == "Dimensione griglia")
+        self.assertEqual(set(window.grid_size_actions), {1, 2, 2.5, 4, 5, 8, 10, 20})
+
+        window.grid_size_actions[10].trigger()
+        self.assertEqual(window.controller.scene.grid_mm, 10.0)
+        self.assertEqual(settings.value("editor/grid_mm", type=float), 10.0)
+        self.assertTrue(window.grid_size_actions[10].isChecked())
+        self.assertEqual(len(grid_menu.actions()), 8)
+        reopened_window = MainWindow()
+        self.addCleanup(lambda: (setattr(reopened_window, "_dirty", False), reopened_window.close()))
+        self.assertEqual(reopened_window.controller.scene.grid_mm, 10.0)
 
     def test_snap_alle_guide_personalizzate_e_rispetto_assi(self) -> None:
         from PySide6.QtCore import QPointF

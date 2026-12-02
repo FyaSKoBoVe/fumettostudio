@@ -747,6 +747,25 @@ class PageScene(QGraphicsScene):
                 return ("o", i)
         return None
 
+    def _snap_guide_value(self, kind: str, value: float, index: int | None = None) -> float:
+        if self.page is None:
+            return value
+        limit = self.page.settings.size()[0 if kind == "v" else 1]
+        value = max(0.0, min(limit, value))
+        if not self.snap_enabled:
+            return round(value, 2)
+
+        candidates_x, candidates_y = self._snap_candidates(
+            exclude_guide=(kind, index) if index is not None else None
+        )
+        candidates = candidates_x if kind == "v" else candidates_y
+        if self.show_grid and self.grid_mm > 0:
+            candidates.append(round(value / self.grid_mm) * self.grid_mm)
+        nearest = min(candidates, key=lambda candidate: abs(value - candidate), default=value)
+        if abs(value - nearest) < 1.6:
+            value = nearest
+        return round(max(0.0, min(limit, value)), 2)
+
     def add_guide(self, kind: str, value: float) -> None:
         """Aggiunge una guida verticale (``v``) o orizzontale (``o``) in mm.
 
@@ -756,9 +775,7 @@ class PageScene(QGraphicsScene):
         """
         if self.page is None:
             return
-        w, h = self.page.settings.size()
-        value = max(0.0, min(w if kind == "v" else h, value))
-        (self.guides_x if kind == "v" else self.guides_y).append(round(value, 2))
+        (self.guides_x if kind == "v" else self.guides_y).append(self._snap_guide_value(kind, value))
         self._sync_guides_item()
 
     def remove_guide(self, kind: str, index: int) -> None:
@@ -769,19 +786,11 @@ class PageScene(QGraphicsScene):
             self._sync_guides_item()
 
     def move_guide(self, kind: str, index: int, value: float) -> None:
-        """Sposta una guida (con snap alle altre guide e ai margini)."""
-        if self.page is None:
-            return
-        w, h = self.page.settings.size()
-        limit = w if kind == "v" else h
-        value = max(0.0, min(limit, value))
+        """Sposta una guida (con snap a griglia, guide, bordi e oggetti)."""
         target = self.guides_x if kind == "v" else self.guides_y
-        if self.snap_enabled:
-            candidates = [0.0, limit, *(coordinate for i, coordinate in enumerate(target) if i != index)]
-            nearest = min(candidates, key=lambda coordinate: abs(value - coordinate))
-            if abs(value - nearest) < self.GUIDE_TOL_MM:
-                value = nearest
-        target[index] = round(value, 2)
+        if not 0 <= index < len(target):
+            return
+        target[index] = self._snap_guide_value(kind, value, index)
         self._sync_guides_item()
 
     def clear_guides(self) -> None:
@@ -941,7 +950,11 @@ class PageScene(QGraphicsScene):
         nearest = min(corrections, key=abs, default=0.0)
         return nearest if abs(nearest) < threshold else 0.0
 
-    def _snap_candidates(self, exclude=None) -> tuple[list[float], list[float]]:
+    def _snap_candidates(
+        self,
+        exclude=None,
+        exclude_guide: tuple[str, int | None] | None = None,
+    ) -> tuple[list[float], list[float]]:
         """Coordinate di guide e bordi che possono ricevere l'aggancio."""
         if self.page is None:
             return [], []
@@ -954,8 +967,16 @@ class PageScene(QGraphicsScene):
         candidates_x += [safe.x, safe.right]
         candidates_y += [safe.y, safe.bottom]
         if self.show_guides:
-            candidates_x.extend(self.guides_x)
-            candidates_y.extend(self.guides_y)
+            candidates_x.extend(
+                coordinate
+                for index, coordinate in enumerate(self.guides_x)
+                if exclude_guide != ("v", index)
+            )
+            candidates_y.extend(
+                coordinate
+                for index, coordinate in enumerate(self.guides_y)
+                if exclude_guide != ("o", index)
+            )
         excluded_items = exclude if isinstance(exclude, set) else {exclude}
         for item in self.items_by_id.values():
             if item in excluded_items or not item.isVisible():

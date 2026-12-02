@@ -19,8 +19,8 @@ import sys
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal, QSettings
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -408,6 +408,9 @@ class MainWindow(QMainWindow):
         self._recovery_timer.setInterval(1500)
         self._recovery_timer.timeout.connect(self._save_recovery)
         self.controller = EditorController(self.doc)
+        settings = QSettings()
+        grid_mm = settings.value("editor/grid_mm", 5.0, type=float)
+        self.controller.scene.grid_mm = grid_mm if grid_mm in (1, 2, 2.5, 4, 5, 8, 10, 20) else 5.0
         icon_file = _assets_dir() / "icon.png"
         if icon_file.exists():
             self.setWindowIcon(QIcon(str(icon_file)))
@@ -444,11 +447,6 @@ class MainWindow(QMainWindow):
     def _build_docks(self) -> None:
         tools = ToolsPanel(self)
         self.tools_panel = tools
-        dock_tools = QDockWidget("Strumenti", self)
-        dock_tools.setObjectName("dock_tools")
-        dock_tools.setWidget(tools)
-        self.addDockWidget(Qt.LeftDockWidgetArea, dock_tools)
-
         self.pages_panel = PagesPanel(self.controller)
         self.layers_panel = LayersPanel(self.controller)
         bottom = QWidget()
@@ -456,10 +454,14 @@ class MainWindow(QMainWindow):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(self.pages_panel, 3)
         bl.addWidget(self.layers_panel, 2)
-        dock_pages = QDockWidget("Pagine e livelli", self)
-        dock_pages.setObjectName("dock_pages")
-        dock_pages.setWidget(bottom)
-        self.addDockWidget(Qt.LeftDockWidgetArea, dock_pages)
+        self.left_panel_tabs = QTabWidget()
+        self.left_panel_tabs.setObjectName("left_panel_tabs")
+        self.left_panel_tabs.addTab(tools, "Strumenti")
+        self.left_panel_tabs.addTab(bottom, "Pagine e livelli")
+        self.left_panel_dock = QDockWidget("Pannello sinistro", self)
+        self.left_panel_dock.setObjectName("dock_tools")
+        self.left_panel_dock.setWidget(self.left_panel_tabs)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.left_panel_dock)
         self.pages_panel.refresh()
 
         # A destra: un unico pannello con schede sempre visibili in alto.
@@ -835,12 +837,28 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_select_all)
         m.addAction(self.act_deselect)
         m.addAction(self.act_crop)
+        settings_menu = m.addMenu("Impostazioni")
+        grid_menu = settings_menu.addMenu("Dimensione griglia")
+        self.grid_size_actions: dict[float, QAction] = {}
+        self.grid_size_action_group = QActionGroup(self)
+        self.grid_size_action_group.setExclusive(True)
+        for size in (1, 2, 2.5, 4, 5, 8, 10, 20):
+            action = self._act(
+                f"{size:g} mm",
+                lambda _checked=False, value=size: self._set_grid_size(value),
+                checkable=True,
+            )
+            action.setChecked(self.controller.scene.grid_mm == size)
+            self.grid_size_action_group.addAction(action)
+            grid_menu.addAction(action)
+            self.grid_size_actions[size] = action
         m = mb.addMenu("&Inserisci")
         m.addAction(self._act("Vignetta", self.add_panel))
         m.addAction(self._act("Fumetto", self.add_balloon))
         m.addAction(self._act("Testo libero", self.add_text))
         m.addAction(self._act("Foto…", self.choose_photo))
         m.addAction(self._act("Titolo/banner", self.controller.show_title))
+        m.addAction(self.act_guide_mode)
         tpl = m.addMenu("Template di pagina")
         self.template_menu = tpl
         self._rebuild_template_menu()
@@ -886,7 +904,6 @@ class MainWindow(QMainWindow):
         m.addAction(self._act("Guide: bleed", lambda v: self.toggle_guide("show_bleed", v), "Ctrl+B"))
         m.addAction(self._act("Guide: safe area", lambda v: self.toggle_guide("show_safe", v), "Ctrl+M"))
         m.addSeparator()
-        m.addAction(self.act_guide_mode)
         m.addAction(self.act_clear_guides)
         m.addAction(
             self._act("Mostra guide personalizzate", lambda v: self.toggle_guide("show_guides", v), "Ctrl+Shift+U")
@@ -971,6 +988,11 @@ class MainWindow(QMainWindow):
             if active
             else "Modalità guida disattivata."
         )
+
+    def _set_grid_size(self, size: float) -> None:
+        self.controller.scene.grid_mm = float(size)
+        QSettings().setValue("editor/grid_mm", float(size))
+        self.view.viewport().update()
 
     def clear_guides(self) -> None:
         """Rimuove tutte le guide personalizzate."""
