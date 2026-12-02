@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from export.project_io import load_project, save_project
@@ -78,6 +79,38 @@ class TestProjectLifecycle(unittest.TestCase):
     def tearDown(self) -> None:
         self.window._dirty = False
         self.window.close()
+
+    def test_document_unchanged_after_noop_notification_does_not_prompt(self) -> None:
+        self.window.controller.document_changed.emit()
+        self.assertFalse(self.window._dirty)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = str(Path(temp_dir) / "altro-progetto.fum")
+            save_project(ComicDocument(), path)
+            with (
+                patch("ui.main_window.QMessageBox") as message_box,
+                patch("ui.main_window.QFileDialog.getOpenFileName", return_value=(path, "")),
+            ):
+                self.window.new_document()
+                self.window.close_project()
+                self.window.open_project()
+                close_event = QCloseEvent()
+                self.window.closeEvent(close_event)
+                self.assertTrue(close_event.isAccepted())
+
+        message_box.assert_not_called()
+        self.assertFalse(self.window._dirty)
+
+    def test_undoing_back_to_saved_document_clears_dirty_state(self) -> None:
+        title = self.window.doc.pages[0].title
+        original_text = title.text
+        self.window.controller.set_property(title, "text", "Titolo temporaneo")
+        self.assertTrue(self.window._dirty)
+
+        self.window.controller.undo.undo()
+
+        self.assertEqual(title.text, original_text)
+        self.assertFalse(self.window._dirty)
 
     def test_unsaved_changes_buttons_are_in_italian(self) -> None:
         self.window._dirty = True

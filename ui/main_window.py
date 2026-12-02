@@ -439,6 +439,7 @@ class MainWindow(QMainWindow):
         self.controller.templates_changed.connect(self._rebuild_template_menu)
         self.controller.page_changed.connect(lambda i: self.pages_panel.refresh(i))
         self.controller.page_changed.connect(self._update_title)
+        self._clean_document_state = None if recovered else self.doc.to_dict()
         self._dirty = recovered
         self._update_title()
         localize_widget_tree(self)
@@ -592,18 +593,21 @@ class MainWindow(QMainWindow):
             "Ingrandisci font",
             lambda: self.font_increase(1.0),
             "Ctrl+Shift+>",
+            icon="A⁺",
             tip="Ingrandisci font (+1 pt) [Ctrl+Shift+>]",
         )
         self.act_font_smaller = self._act(
             "Riduci font",
             lambda: self.font_decrease(1.0),
             "Ctrl+Shift+<",
+            icon="A⁻",
             tip="Riduci font (-1 pt) [Ctrl+Shift+<]",
         )
         self.act_font_bold = self._act(
             "Grassetto",
             self.font_toggle_bold,
             "Ctrl+Shift+B",
+            icon="B",
             checkable=True,
             tip="Attiva/disattiva grassetto [Ctrl+Shift+B]",
         )
@@ -611,12 +615,14 @@ class MainWindow(QMainWindow):
             "Corsivo",
             self.font_toggle_italic,
             "Ctrl+Shift+I",
+            icon="I",
             checkable=True,
             tip="Attiva/disattiva corsivo [Ctrl+Shift+I]",
         )
         self.act_font_uppercase = self._act(
             "MAIUSCOLO",
             self.font_toggle_uppercase,
+            icon="AA",
             checkable=True,
             tip="Converti testo in MAIUSCOLO",
         )
@@ -715,14 +721,6 @@ class MainWindow(QMainWindow):
         tb2.addAction(self._act("🖼 Foto", self.choose_photo))
         self.addToolBar(tb2)
 
-        # barra formattazione testo e fumetto
-        tb_font = QToolBar("Testo e Fumetto", self)
-        tb_font.setObjectName("toolbar_font")
-        tb_font.setIconSize(QSize(20, 20))
-        tb_font.setMovable(False)
-
-        tb_font.addSeparator()
-
         from core.fonts import registry
 
         self.font_combo = QComboBox()
@@ -736,8 +734,7 @@ class MainWindow(QMainWindow):
         self.toolbar_main.addSeparator()
         self.toolbar_main.addWidget(lbl_f)
         self.toolbar_main.addWidget(self.font_combo)
-
-        tb_font.addSeparator()
+        self.toolbar_main.addSeparator()
 
         self.font_size_spin = NumericSpinBox()
         self.font_size_spin.setToolTip("Dimensione carattere in punti tipografici (pt)")
@@ -748,44 +745,47 @@ class MainWindow(QMainWindow):
         self.font_size_spin.setValue(11.0)
         self.font_size_spin.setFixedWidth(82)
         self.font_size_spin.valueChanged.connect(self._on_toolbar_font_size_changed)
-        tb_font.addWidget(self.font_size_spin)
+        font_size_action = self.toolbar_main.addWidget(self.font_size_spin)
 
         btn_bigger = QToolButton()
         btn_bigger.setDefaultAction(self.act_font_bigger)
-        btn_bigger.setText("A⁺")
-        btn_bigger.setToolTip("Ingrandisci font (+1 pt) [Ctrl+Shift+>]")
-        tb_font.addWidget(btn_bigger)
+        btn_bigger.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        bigger_action = self.toolbar_main.addWidget(btn_bigger)
 
         btn_smaller = QToolButton()
         btn_smaller.setDefaultAction(self.act_font_smaller)
-        btn_smaller.setText("A⁻")
-        btn_smaller.setToolTip("Riduci font (-1 pt) [Ctrl+Shift+<]")
-        tb_font.addWidget(btn_smaller)
-
-        tb_font.addSeparator()
+        btn_smaller.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        smaller_action = self.toolbar_main.addWidget(btn_smaller)
 
         btn_bold = QToolButton()
         btn_bold.setDefaultAction(self.act_font_bold)
-        btn_bold.setText("G")
-        btn_bold.setStyleSheet("font-weight: bold;")
-        btn_bold.setToolTip("Grassetto [Ctrl+Shift+B]")
-        tb_font.addWidget(btn_bold)
+        btn_bold.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        bold_action = self.toolbar_main.addWidget(btn_bold)
 
         btn_italic = QToolButton()
         btn_italic.setDefaultAction(self.act_font_italic)
-        btn_italic.setText("C")
-        btn_italic.setStyleSheet("font-style: italic;")
-        btn_italic.setToolTip("Corsivo [Ctrl+Shift+I]")
-        tb_font.addWidget(btn_italic)
+        btn_italic.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        italic_action = self.toolbar_main.addWidget(btn_italic)
 
         btn_upper = QToolButton()
         btn_upper.setDefaultAction(self.act_font_uppercase)
-        btn_upper.setText("aA")
-        btn_upper.setToolTip("MAIUSCOLO")
-        tb_font.addWidget(btn_upper)
-
-        self.addToolBar(tb_font)
-        self.toolbar_font = tb_font
+        btn_upper.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        uppercase_action = self.toolbar_main.addWidget(btn_upper)
+        self.font_toolbar_buttons = {
+            "bigger": btn_bigger,
+            "smaller": btn_smaller,
+            "bold": btn_bold,
+            "italic": btn_italic,
+            "uppercase": btn_upper,
+        }
+        self.font_toolbar_widget_actions = {
+            "size": font_size_action,
+            "bigger": bigger_action,
+            "smaller": smaller_action,
+            "bold": bold_action,
+            "italic": italic_action,
+            "uppercase": uppercase_action,
+        }
         for toolbar in self.findChildren(QToolBar):
             for button in toolbar.findChildren(QToolButton):
                 button.setFixedHeight(32)
@@ -1074,6 +1074,11 @@ class MainWindow(QMainWindow):
             (self.act_undo, "↶"),
             (self.act_redo, "↷"),
             (self.act_print, "🖨"),
+            (self.act_font_bigger, "A⁺"),
+            (self.act_font_smaller, "A⁻"),
+            (self.act_font_bold, "B"),
+            (self.act_font_italic, "I"),
+            (self.act_font_uppercase, "AA"),
             *((self.align_actions[mode], icon) for mode, _label, icon in ALIGNMENT_COMMANDS),
             *((self.anchor_align_actions[mode], icon) for mode, _label, icon in ANCHOR_ALIGNMENT_COMMANDS),
             *((self.spacing_actions[axis], icon) for axis, _label, icon in SPACING_COMMANDS),
@@ -1103,10 +1108,13 @@ class MainWindow(QMainWindow):
         )
 
     def _mark_dirty(self) -> None:
-        self._dirty = True
+        self._dirty = (
+            self._clean_document_state is None
+            or self.doc.to_dict() != self._clean_document_state
+        )
         self._update_title()
         self.pages_panel.refresh()
-        if self._recovery_path is not None:
+        if self._dirty and self._recovery_path is not None:
             self._recovery_timer.start()
 
     def _save_recovery(self) -> None:
@@ -1253,6 +1261,7 @@ class MainWindow(QMainWindow):
         self.tools_panel.guide_buttons["show_grid"].setChecked(True)
         self.controller.load_page(0)
         self.pages_panel.refresh()
+        self._clean_document_state = self.doc.to_dict()
         self._dirty = False
         self._update_title()
 
@@ -1279,6 +1288,7 @@ class MainWindow(QMainWindow):
         self.controller.undo.clear()
         self.controller.load_page(0)
         self.pages_panel.refresh()
+        self._clean_document_state = self.doc.to_dict()
         self._dirty = False
         self._update_title()
         self._status(f"Progetto aperto: {os.path.basename(path)}")
@@ -1316,6 +1326,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
             return False
         self._clear_recovery()
+        self._clean_document_state = self.doc.to_dict()
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
@@ -1345,6 +1356,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Salvataggio non riuscito", str(exc))
             return False
         self._clear_recovery()
+        self._clean_document_state = self.doc.to_dict()
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")

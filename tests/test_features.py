@@ -635,8 +635,27 @@ class TestTemplates(unittest.TestCase):
             self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonIconOnly)
             self.assertEqual(button.height(), 32)
         self.assertIs(window.font_combo.parentWidget(), toolbar)
-        self.assertIs(toolbar.widgetForAction(toolbar.actions()[-1]), window.font_combo)
-        self.assertIsNot(window.font_combo.parentWidget(), window.toolbar_font)
+        self.assertIs(window.font_size_spin.parentWidget(), toolbar)
+        toolbar_actions = toolbar.actions()
+        combo_action = next(action for action in toolbar_actions if toolbar.widgetForAction(action) is window.font_combo)
+        self.assertLess(toolbar_actions.index(combo_action), toolbar_actions.index(window.font_toolbar_widget_actions["size"]))
+        for action_name, button in window.font_toolbar_buttons.items():
+            action = {
+                "bigger": window.act_font_bigger,
+                "smaller": window.act_font_smaller,
+                "bold": window.act_font_bold,
+                "italic": window.act_font_italic,
+                "uppercase": window.act_font_uppercase,
+            }[action_name]
+            self.assertIs(button.defaultAction(), action)
+            self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonIconOnly)
+            self.assertFalse(action.icon().isNull())
+            self.assertEqual(button.height(), 32)
+            self.assertIs(
+                toolbar.widgetForAction(window.font_toolbar_widget_actions[action_name]),
+                button,
+            )
+        self.assertEqual(toolbar_actions[-1], window.font_toolbar_widget_actions["uppercase"])
         toolbar_buttons = window.findChildren(QToolBar)
         self.assertTrue(all(button.height() == 32 for bar in toolbar_buttons for button in bar.findChildren(QToolButton)))
         button = QPushButton(window)
