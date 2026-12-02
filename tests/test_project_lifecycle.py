@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
+from export.project_io import load_project, save_project
 from models.document import ComicDocument
 from ui.main_window import MainWindow
 
@@ -55,6 +58,8 @@ class _Prompt:
         self._clicked = self._buttons.get(self.choice, self.choice)
 
     def clickedButton(self):
+        if isinstance(self._clicked, _PromptButton):
+            return _PromptButton(self._clicked.standard_button)
         return self._clicked
 
     @staticmethod
@@ -109,6 +114,143 @@ class TestProjectLifecycle(unittest.TestCase):
             self.window.new_document()
         self.assertIsNot(self.window.doc, original)
         self.assertFalse(self.window._dirty)
+
+    def test_save_from_unsaved_prompt_opens_widget_save_dialog_for_new_document(self) -> None:
+        self.window._dirty = True
+        _Prompt.choice = QMessageBox.Save
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = str(Path(temp_dir) / "nuovo.fum")
+            dialog_instances = []
+
+            def accept_save_dialog(dialog) -> int:
+                dialog_instances.append(dialog)
+                return QDialog.DialogCode.Accepted
+
+            with (
+                patch("ui.main_window.QMessageBox", _Prompt),
+                patch(
+                    "ui.main_window.QFileDialog.exec",
+                    new=accept_save_dialog,
+                ),
+                patch(
+                    "ui.main_window.QFileDialog.selectedFiles",
+                    return_value=[path],
+                ),
+                patch.object(self.window, "_show_save_success") as show_success,
+            ):
+                saved = self.window._confirm_save_changes("chiudere il progetto")
+
+            self.assertTrue(saved)
+            self.assertEqual(self.window.doc.path, path)
+            self.assertTrue(Path(path).exists())
+            self.assertFalse(self.window._dirty)
+            dialog = dialog_instances[0]
+            self.assertEqual(dialog.acceptMode(), QFileDialog.AcceptMode.AcceptSave)
+            self.assertEqual(dialog.fileMode(), QFileDialog.FileMode.AnyFile)
+            self.assertEqual(dialog.defaultSuffix(), "fum")
+            self.assertTrue(dialog.testOption(QFileDialog.Option.DontUseNativeDialog))
+            show_success.assert_called_once_with()
+
+    def test_new_document_action_saves_current_document_before_starting_new_one(self) -> None:
+        original = self.window.doc
+        self.window.controller.set_property(
+            self.window.doc.pages[0].title,
+            "text",
+            "Titolo modificato",
+        )
+        _Prompt.choice = QMessageBox.Save
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = str(Path(temp_dir) / "prima-del-nuovo.fum")
+            with (
+                patch("ui.main_window.QMessageBox", _Prompt),
+                patch(
+                    "ui.main_window.QFileDialog.exec",
+                    return_value=QDialog.DialogCode.Accepted,
+                ),
+                patch("ui.main_window.QFileDialog.selectedFiles", return_value=[path]),
+                patch.object(self.window, "_show_save_success") as show_success,
+            ):
+                self.window.act_new.trigger()
+
+            self.assertTrue(Path(path).exists())
+            self.assertEqual(load_project(path).pages[0].title.text, "Titolo modificato")
+            self.assertIsNot(self.window.doc, original)
+            self.assertEqual(self.window.doc.path, "")
+            self.assertFalse(self.window._dirty)
+            show_success.assert_called_once_with()
+
+    def test_new_document_action_overwrites_previously_saved_project(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = str(Path(temp_dir) / "gia-salvato.fum")
+            save_project(self.window.doc, path)
+            self.window.controller.set_property(
+                self.window.doc.pages[0].title,
+                "text",
+                "Modifica da salvare",
+            )
+            _Prompt.choice = QMessageBox.Save
+
+            with (
+                patch("ui.main_window.QMessageBox", _Prompt),
+                patch("ui.main_window.QFileDialog.exec") as save_dialog,
+                patch.object(self.window, "_show_save_success") as show_success,
+            ):
+                self.window.act_new.trigger()
+
+            self.assertEqual(
+                load_project(path).pages[0].title.text,
+                "Modifica da salvare",
+            )
+            self.assertEqual(self.window.doc.path, "")
+            self.assertFalse(self.window._dirty)
+            save_dialog.assert_not_called()
+            show_success.assert_called_once_with()
+
+    def test_save_from_unsaved_prompt_overwrites_existing_project_without_dialog(self) -> None:
+        _Prompt.choice = QMessageBox.Save
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = str(Path(temp_dir) / "esistente.fum")
+            save_project(self.window.doc, path)
+            self.window.doc.title = "Titolo aggiornato"
+            self.window._dirty = True
+
+            with (
+                patch("ui.main_window.QMessageBox", _Prompt),
+                patch("ui.main_window.QFileDialog.getSaveFileName") as save_dialog,
+                patch.object(self.window, "_show_save_success") as show_success,
+            ):
+                saved = self.window._confirm_save_changes("chiudere il progetto")
+
+            self.assertTrue(saved)
+            self.assertEqual(self.window.doc.path, path)
+            self.assertEqual(load_project(path).title, "Titolo aggiornato")
+            self.assertFalse(self.window._dirty)
+            save_dialog.assert_not_called()
+            show_success.assert_called_once_with()
+
+    def test_save_success_message_is_auto_closed_after_two_seconds(self) -> None:
+        scheduled = []
+        exec_calls = []
+
+        def capture_single_shot(delay, callback, *args) -> None:
+            scheduled.append((delay, callback, args))
+
+        def accept_message(message) -> int:
+            exec_calls.append(message)
+            return QDialog.DialogCode.Accepted
+
+        with (
+            patch("ui.main_window.QTimer.singleShot", side_effect=capture_single_shot),
+            patch("ui.main_window.QMessageBox.exec", new=accept_message),
+        ):
+            self.window._show_save_success()
+
+        self.assertEqual(len(scheduled), 1)
+        self.assertEqual(scheduled[0][0], 2000)
+        self.assertEqual(len(exec_calls), 1)
+        self.assertEqual(exec_calls[0].windowTitle(), "Salvataggio completato")
+        scheduled[0][1](*scheduled[0][2])
+        self.assertFalse(exec_calls[0].isVisible())
 
     def test_close_project_action_is_in_file_menu_and_clears_document(self) -> None:
         file_menu = self.window.menuBar().actions()[0].menu()

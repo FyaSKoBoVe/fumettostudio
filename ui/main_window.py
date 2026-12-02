@@ -24,6 +24,7 @@ from PySide6.QtGui import QAction, QColor, QFont, QGuiApplication, QIcon, QKeySe
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QDockWidget,
     QFileDialog,
     QFrame,
@@ -1277,9 +1278,12 @@ class MainWindow(QMainWindow):
         message.setDefaultButton(save_button)
         message.exec()
         clicked = message.clickedButton()
-        if clicked is save_button:
+        if clicked is None:
+            return False
+        clicked_standard_button = message.standardButton(clicked)
+        if clicked_standard_button == QMessageBox.Save:
             return self.save_project()
-        return clicked is not None and message.standardButton(clicked) == QMessageBox.Discard
+        return clicked_standard_button == QMessageBox.Discard
 
     def save_project(self) -> bool:
         if not self.doc.path:
@@ -1293,17 +1297,26 @@ class MainWindow(QMainWindow):
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
+        self._show_save_success()
         return True
 
     def save_project_as(self) -> bool:
-        path, _ = QFileDialog.getSaveFileName(
+        dialog = QFileDialog(
             self,
             translate("Salva progetto"),
             default_project_path(self.doc.title),
-            translate(f"Progetto Fumetto (*{PROJECT_SUFFIX})"),
         )
-        if not path:
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setFileMode(QFileDialog.FileMode.AnyFile)
+        dialog.setNameFilter(translate(f"Progetto Fumetto (*{PROJECT_SUFFIX})"))
+        dialog.setDefaultSuffix(PROJECT_SUFFIX.lstrip("."))
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
+        selected_files = dialog.selectedFiles()
+        if not selected_files:
+            return False
+        path = selected_files[0]
         try:
             save_project(self.doc, path)
         except ProjectError as exc:
@@ -1313,7 +1326,19 @@ class MainWindow(QMainWindow):
         self._dirty = False
         self._update_title()
         self._status(f"Salvato: {self.doc.path}")
+        self._show_save_success()
         return True
+
+    def _show_save_success(self) -> None:
+        message = QMessageBox(
+            QMessageBox.Icon.Information,
+            "Salvataggio completato",
+            "Il progetto è stato salvato correttamente.",
+            QMessageBox.StandardButton.NoButton,
+            self,
+        )
+        QTimer.singleShot(2000, message.accept)
+        message.exec()
 
     def print_preview(self) -> None:
         dlg = PrintPreviewDialog(self.doc, self.controller.page_index, self)
