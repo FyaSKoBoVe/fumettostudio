@@ -1909,6 +1909,41 @@ class TestObjectGroups(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_ridimensionamento_sticker_dagli_angoli_mantiene_le_proporzioni(self) -> None:
+        from PySide6.QtCore import QPointF
+        from models.document import Sticker
+        from ui.controller import EditorController
+
+        controller = EditorController(ComicDocument())
+        sticker = Sticker(x=30, y=40, w=40, h=20, rotation_deg=0)
+        controller.add_element(sticker)
+        controller.scene.snap_enabled = False
+        selection = controller.scene._group_selection_item
+
+        start = selection._handle_centers()["se"]
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        end = QPointF(start.x() + 80, start.y() + 10)
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+
+        self.assertAlmostEqual(sticker.w / sticker.h, 2.0)
+        self.assertAlmostEqual(sticker.w, 120.0)
+        self.assertAlmostEqual(sticker.h, 60.0)
+
+        controller.undo.undo()
+        self.assertAlmostEqual(sticker.w, 40.0)
+        self.assertAlmostEqual(sticker.h, 20.0)
+
+        start = selection._handle_centers()["se"]
+        selection.mousePressEvent(_FakePanelMouse(start, start))
+        end = QPointF(start.x() - 20, start.y() - 5)
+        selection.mouseMoveEvent(_FakePanelMouse(end, end))
+        selection.mouseReleaseEvent(_FakePanelMouse(end, end))
+
+        self.assertAlmostEqual(sticker.w / sticker.h, 2.0)
+        self.assertAlmostEqual(sticker.w, 20.0)
+        self.assertAlmostEqual(sticker.h, 10.0)
+
     def test_il_blocco_di_un_membro_impedisce_il_trascinamento_parziale(self) -> None:
         from PySide6.QtWidgets import QGraphicsItem
 

@@ -386,6 +386,13 @@ class GroupSelectionItem(QGraphicsItem):
                     0.05,
                     (position.y() - self._anchor.y()) / (vertical_sign * self._initial_height),
                 )
+        if (
+            self._active_handle in ("nw", "ne", "sw", "se")
+            and len(self._elements) == 1
+            and isinstance(self._elements[0], Sticker)
+        ):
+            scale = max((scale_x, scale_y), key=lambda value: abs(value - 1.0))
+            scale_x = scale_y = scale
         self._scene_ref.controller.update_group_resize(
             scale_x,
             scale_y,
