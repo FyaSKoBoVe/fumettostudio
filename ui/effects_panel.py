@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from core.effect_presets import EffectPresetLibrary
 from effects.engine import list_effects
 from models.document import Balloon, EffectParams, Page, Panel, TitleStyle
+from ui.effect_preset_order import effect_preset_order
 from ui.widgets import SliderRow, section_label, separator, set_slider_row_enabled
 
 PRESETS: dict[str, dict[str, object]] = {
@@ -271,46 +272,17 @@ class EffectsPanel(QWidget):
 
         # --- preset
         self.body.addWidget(section_label("Preset"))
-        presets = QWidget()
-        pl = QHBoxLayout(presets)
-        pl.setContentsMargins(0, 0, 0, 0)
-        for name in ("Comic classico", "Inchiostro", "Sin City"):
-            b = QPushButton(name)
-            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
-            pl.addWidget(b)
-        self.body.addWidget(presets)
-        presets2 = QWidget()
-        pl2 = QHBoxLayout(presets2)
-        pl2.setContentsMargins(0, 0, 0, 0)
-        for name in ("Manga B/N", "Acquerello", "Schizzo a matita"):
-            b = QPushButton(name)
-            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
-            pl2.addWidget(b)
-        self.body.addWidget(presets2)
-        presets3 = QWidget()
-        pl3 = QHBoxLayout(presets3)
-        pl3.setContentsMargins(0, 0, 0, 0)
-        for name in ("Ink Brush", "Cross‑Hatch"):
-            b = QPushButton(name)
-            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
-            pl3.addWidget(b)
-        self.body.addWidget(presets3)
-        presets4 = QWidget()
-        pl4 = QHBoxLayout(presets4)
-        pl4.setContentsMargins(0, 0, 0, 0)
-        for name in ("Cartoon adattivo", "Colori piatti", "Retino CMYK"):
-            b = QPushButton(name)
-            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
-            pl4.addWidget(b)
-        self.body.addWidget(presets4)
-        presets5 = QWidget()
-        pl5 = QHBoxLayout(presets5)
-        pl5.setContentsMargins(0, 0, 0, 0)
-        for name in ("Matita colorata", "Mezzatinta", "Stampa vintage"):
-            b = QPushButton(name)
-            b.clicked.connect(lambda _c=False, n=name: self._apply_preset(n))
-            pl5.addWidget(b)
-        self.body.addWidget(presets5)
+        preset_order = effect_preset_order()
+        for start in range(0, len(preset_order), 3):
+            row = QWidget()
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            for name in preset_order[start : start + 3]:
+                button = QPushButton(name)
+                button.setProperty("effectPresetName", name)
+                button.clicked.connect(lambda _checked=False, preset=name: self._apply_preset(preset))
+                row_layout.addWidget(button)
+            self.body.addWidget(row)
 
         self.body.addWidget(section_label("Le mie configurazioni"))
         custom_row = QWidget()

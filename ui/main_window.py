@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QDockWidget,
     QFileDialog,
     QFrame,
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMessageBox,
+    QListWidget,
     QPushButton,
     QStatusBar,
     QTabWidget,
@@ -855,6 +857,7 @@ class MainWindow(QMainWindow):
             self.grid_size_action_group.addAction(action)
             grid_menu.addAction(action)
             self.grid_size_actions[size] = action
+        settings_menu.addAction(self._act("Ordine preset effetti…", self.edit_effect_preset_order))
         m = mb.addMenu("&Inserisci")
         m.addAction(self._act("Vignetta", self.add_panel))
         m.addAction(self._act("Fumetto", self.add_balloon))
@@ -923,6 +926,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         self.effect_menu = m
         self._effect_presets_populated = False
+        self.act_show_effects_panel = self._act("Pannello effetti", self.show_effects_panel, "Ctrl+Shift+F")
+        self.effect_menu.addAction(self.act_show_effects_panel)
+        self.effect_menu.addSeparator()
         m.aboutToShow.connect(self._populate_effect_preset_menu)
         m = mb.addMenu("&Aiuto")
         m.addAction(self.act_docs)
@@ -1061,11 +1067,67 @@ class MainWindow(QMainWindow):
     def _populate_effect_preset_menu(self) -> None:
         if self._effect_presets_populated:
             return
+        from ui.effect_preset_order import effect_preset_order
         from ui.effects_panel import PRESETS
 
-        for name in PRESETS:
+        ordered_names = effect_preset_order()
+        ordered_names.extend(name for name in PRESETS if name not in ordered_names)
+        for name in ordered_names:
             self.effect_menu.addAction(self._act(f"Preset: {name}", lambda _c=False, n=name: self._apply_preset(n)))
         self._effect_presets_populated = True
+
+    def edit_effect_preset_order(self) -> None:
+        from ui.effect_preset_order import effect_preset_order, save_effect_preset_order
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Ordine preset effetti")
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel("Seleziona un preset e usa i pulsanti per cambiare la posizione."))
+        preset_list = QListWidget(dialog)
+        preset_list.setObjectName("effectPresetOrderList")
+        preset_list.addItems(effect_preset_order())
+        preset_list.setCurrentRow(0)
+        layout.addWidget(preset_list)
+
+        controls = QHBoxLayout()
+        move_up = QPushButton("Sposta su", dialog)
+        move_up.setObjectName("movePresetUp")
+        move_down = QPushButton("Sposta giù", dialog)
+        move_down.setObjectName("movePresetDown")
+        controls.addWidget(move_up)
+        controls.addWidget(move_down)
+        layout.addLayout(controls)
+
+        def move_selected(delta: int) -> None:
+            row = preset_list.currentRow()
+            target = row + delta
+            if row < 0 or not 0 <= target < preset_list.count():
+                return
+            item = preset_list.takeItem(row)
+            preset_list.insertItem(target, item)
+            preset_list.setCurrentRow(target)
+
+        move_up.clicked.connect(lambda: move_selected(-1))
+        move_down.clicked.connect(lambda: move_selected(1))
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            parent=dialog,
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        localize_widget_tree(dialog)
+
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        order = [preset_list.item(index).text() for index in range(preset_list.count())]
+        save_effect_preset_order(order)
+        self._effect_presets_populated = False
+        self.effect_menu.clear()
+        self.effect_menu.addAction(self.act_show_effects_panel)
+        self.effect_menu.addSeparator()
+        if self._effects_panel is not None:
+            self._effects_panel.show_element(self.controller.selection)
 
     def _on_inspector_tab_changed(self, index: int) -> None:
         widget = self.right_panel_tabs.widget(index)

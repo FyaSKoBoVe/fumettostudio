@@ -113,6 +113,75 @@ class TestEffectPresetLibrary(unittest.TestCase):
             with self.assertRaises(ValueError):
                 library.save("Parametri errati", {"mono": "colore inventato"})
 
+    def test_effect_preset_order_is_persisted_and_repairs_outdated_settings(self) -> None:
+        from PySide6.QtCore import QSettings
+        from ui.effect_preset_order import (
+            PANEL_PRESET_ORDER,
+            effect_preset_order,
+            save_effect_preset_order,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            settings = QSettings(str(Path(temp_dir) / "settings.ini"), QSettings.Format.IniFormat)
+            settings.setValue("editor/effect_preset_order", ["Sin City", "Sin City", "Removed preset"])
+
+            repaired = effect_preset_order(settings)
+            self.assertEqual(repaired[0], "Sin City")
+            self.assertEqual(repaired[1:], [name for name in PANEL_PRESET_ORDER if name != "Sin City"])
+
+            expected = list(reversed(PANEL_PRESET_ORDER))
+            save_effect_preset_order(expected, settings)
+            self.assertEqual(effect_preset_order(settings), expected)
+
+            with self.assertRaises(ValueError):
+                save_effect_preset_order(expected[:-1], settings)
+
+    def test_order_dialog_reorders_effect_preset_buttons(self) -> None:
+        from PySide6.QtWidgets import QDialog, QListWidget, QPushButton
+        from ui.effect_preset_order import PANEL_PRESET_ORDER
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        panel = window.effects
+        selected_panel = Panel(photo=PhotoState(path="immagine-di-test.png"))
+        window.controller.selection = selected_panel
+        panel.show_element(selected_panel)
+        saved_orders = []
+        expected = list(PANEL_PRESET_ORDER)
+        expected[0], expected[1] = expected[1], expected[0]
+
+        def move_and_accept(dialog) -> int:
+            preset_list = dialog.findChild(QListWidget, "effectPresetOrderList")
+            dialog.findChild(QPushButton, "movePresetDown").click()
+            dialog.accept()
+            return QDialog.DialogCode.Accepted if preset_list.count() else QDialog.DialogCode.Rejected
+
+        from unittest.mock import patch
+
+        with (
+            patch("ui.effect_preset_order.effect_preset_order", return_value=list(PANEL_PRESET_ORDER)),
+            patch("ui.effect_preset_order.save_effect_preset_order", side_effect=saved_orders.append),
+            patch("ui.effects_panel.effect_preset_order", return_value=expected),
+            patch.object(QDialog, "exec", new=move_and_accept),
+        ):
+            window.edit_effect_preset_order()
+        self.app.processEvents()
+
+        self.assertEqual(saved_orders, [expected])
+        actual_order = []
+        for index in range(panel.body.count()):
+            row = panel.body.itemAt(index).widget()
+            if row is not None and row.layout() is not None:
+                for item_index in range(row.layout().count()):
+                    button = row.layout().itemAt(item_index).widget()
+                    if button is not None and button.property("effectPresetName"):
+                        actual_order.append(button.property("effectPresetName"))
+        self.assertEqual(
+            expected,
+            actual_order,
+        )
+
     def test_pannello_mostra_azioni_configurazioni_personalizzate(self) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QPushButton, QScrollArea
@@ -235,17 +304,26 @@ class TestEffectPresetLibrary(unittest.TestCase):
         self.assertEqual(tabs.tabText(1), "Effetti")
 
     def test_menu_preset_non_crea_il_pannello_effetti(self) -> None:
+        from unittest.mock import patch
+        from ui.effect_preset_order import PANEL_PRESET_ORDER
         from ui.main_window import MainWindow
 
         window = MainWindow()
         self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        expected = list(reversed(PANEL_PRESET_ORDER))
 
         self.assertIsNone(window._effects_panel)
-        window._populate_effect_preset_menu()
+        with patch("ui.effect_preset_order.effect_preset_order", return_value=expected):
+            window._populate_effect_preset_menu()
 
         self.assertIsNone(window._effects_panel)
         self.assertTrue(window._effect_presets_populated)
-        self.assertTrue(any(action.text() == "Preset: Comic classico" for action in window.effect_menu.actions()))
+        preset_names = [
+            action.text().removeprefix("Preset: ")
+            for action in window.effect_menu.actions()
+            if action.text().startswith("Preset: ")
+        ]
+        self.assertEqual(preset_names[: len(expected)], expected)
 
     def test_pannello_sinistro_ha_schede_strumenti_e_pagine_livelli(self) -> None:
         from PySide6.QtCore import Qt
