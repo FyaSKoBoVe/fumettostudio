@@ -215,6 +215,38 @@ class TestEffectPresetLibrary(unittest.TestCase):
         window.show_effects_panel()
         self.assertIs(tabs.currentWidget(), window.effects)
 
+    def test_pannello_effetti_viene_creato_solo_quando_aperto(self) -> None:
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+        tabs = window.right_panel_tabs
+
+        self.assertIsNone(window._effects_panel)
+        self.assertIs(tabs.widget(1), window._effects_placeholder)
+        self.assertEqual(tabs.tabText(1), "Effetti")
+
+        tabs.setCurrentWidget(window._effects_placeholder)
+        self.app.processEvents()
+
+        self.assertIsNotNone(window._effects_panel)
+        self.assertIs(tabs.currentWidget(), window._effects_panel)
+        self.assertEqual(tabs.widget(1), window._effects_panel)
+        self.assertEqual(tabs.tabText(1), "Effetti")
+
+    def test_menu_preset_non_crea_il_pannello_effetti(self) -> None:
+        from ui.main_window import MainWindow
+
+        window = MainWindow()
+        self.addCleanup(lambda: (setattr(window, "_dirty", False), window.close()))
+
+        self.assertIsNone(window._effects_panel)
+        window._populate_effect_preset_menu()
+
+        self.assertIsNone(window._effects_panel)
+        self.assertTrue(window._effect_presets_populated)
+        self.assertTrue(any(action.text() == "Preset: Comic classico" for action in window.effect_menu.actions()))
+
     def test_pannello_sinistro_ha_schede_strumenti_e_pagine_livelli(self) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QDockWidget, QTabWidget

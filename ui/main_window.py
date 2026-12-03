@@ -17,6 +17,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import shiboken6
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal, QSettings
@@ -47,12 +48,14 @@ from ui.canvas import EditorView
 from ui.controller import EditorController
 from ui.i18n import current_language, localize_widget_tree, set_language, set_localized_value, translate
 from ui.panels import LayersPanel, PagesPanel
-from ui.print_preview import PrintPreviewDialog
 from ui.project_dialogs import project_dialog_directory, remember_project_path
 from ui.properties import PropertiesPanel
 from ui.recovery import clear_recovery, save_recovery
 from ui.template_dialogs import SaveTemplateDialog, TemplateManagerDialog
 from ui.widgets import NumericSpinBox, section_label
+
+if TYPE_CHECKING:
+    from ui.effects_panel import EffectsPanel
 
 DARK_STYLE = """
 QMainWindow, QWidget { background: #2b2d31; color: #e4e6eb; }
@@ -467,17 +470,17 @@ class MainWindow(QMainWindow):
 
         # A destra: un unico pannello con schede sempre visibili in alto.
         self.properties = PropertiesPanel(self.controller)
-        from ui.effects_panel import EffectsPanel
         from ui.kinetic_panel import KineticLinesPanel
         from ui.stickers_panel import StickersPanel
 
-        self.effects = EffectsPanel(self.controller)
+        self._effects_panel: EffectsPanel | None = None
+        self._effects_placeholder = QWidget()
         self.kinetic_lines = KineticLinesPanel(self.controller)
         self.stickers = StickersPanel(self.controller)
         self.right_panel_tabs = QTabWidget()
         self.right_panel_tabs.setObjectName("right_panel_tabs")
         self.right_panel_tabs.addTab(self.properties, "Proprietà")
-        self.right_panel_tabs.addTab(self.effects, "Effetti")
+        self.right_panel_tabs.addTab(self._effects_placeholder, "Effetti")
         self.right_panel_tabs.addTab(self.kinetic_lines, "Linee cinetiche")
         self.right_panel_tabs.addTab(self.stickers, "Stickers")
         self.right_panel_tabs.currentChanged.connect(self._on_inspector_tab_changed)
@@ -918,10 +921,9 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Effetti")
         m.addAction(self._act("Pannello effetti", self.show_effects_panel, "Ctrl+Shift+F"))
         m.addSeparator()
-        from ui.effects_panel import PRESETS
-
-        for name in PRESETS:
-            m.addAction(self._act(f"Preset: {name}", lambda _c=False, n=name: self._apply_preset(n)))
+        self.effect_menu = m
+        self._effect_presets_populated = False
+        m.aboutToShow.connect(self._populate_effect_preset_menu)
         m = mb.addMenu("&Aiuto")
         m.addAction(self.act_docs)
         m.addAction(
@@ -1028,16 +1030,50 @@ class MainWindow(QMainWindow):
         """Dock condiviso dai pannelli di ispezione."""
         return self.right_panel_dock
 
+    @property
+    def effects(self) -> EffectsPanel:
+        return self._ensure_effects_panel()
+
+    def _ensure_effects_panel(self) -> EffectsPanel:
+        if self._effects_panel is not None:
+            return self._effects_panel
+
+        from ui.effects_panel import EffectsPanel
+
+        panel = EffectsPanel(self.controller)
+        self._effects_panel = panel
+        index = self.right_panel_tabs.indexOf(self._effects_placeholder)
+        was_current = self.right_panel_tabs.currentWidget() is self._effects_placeholder
+        if index >= 0:
+            self.right_panel_tabs.removeTab(index)
+            self.right_panel_tabs.insertTab(index, panel, "Effetti")
+            if was_current:
+                self.right_panel_tabs.setCurrentWidget(panel)
+        localize_widget_tree(panel)
+        panel.show_element(self.controller.selection)
+        return panel
+
     def show_effects_panel(self) -> None:
         """Mostra la scheda Effetti nel pannello destro."""
-        self.right_panel_tabs.setCurrentWidget(self.effects)
+        self.right_panel_tabs.setCurrentWidget(self._ensure_effects_panel())
         self.right_panel_dock.raise_()
+
+    def _populate_effect_preset_menu(self) -> None:
+        if self._effect_presets_populated:
+            return
+        from ui.effects_panel import PRESETS
+
+        for name in PRESETS:
+            self.effect_menu.addAction(self._act(f"Preset: {name}", lambda _c=False, n=name: self._apply_preset(n)))
+        self._effect_presets_populated = True
 
     def _on_inspector_tab_changed(self, index: int) -> None:
         widget = self.right_panel_tabs.widget(index)
+        if widget is self._effects_placeholder:
+            widget = self._ensure_effects_panel()
         self.controller.scene.set_kinetic_editing(widget is self.kinetic_lines)
-        if widget is self.effects:
-            self.effects.show_element(self.controller.selection)
+        if widget is self._effects_panel:
+            widget.show_element(self.controller.selection)
 
     def _apply_preset(self, name: str) -> None:
         """Applica un preset d'effetto all'immagine selezionata."""
@@ -1375,6 +1411,8 @@ class MainWindow(QMainWindow):
         message.exec()
 
     def print_preview(self) -> None:
+        from ui.print_preview import PrintPreviewDialog
+
         dlg = PrintPreviewDialog(self.doc, self.controller.page_index, self)
         dlg.exec()
 
