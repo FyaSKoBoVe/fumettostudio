@@ -11,18 +11,6 @@ tipografia. Ogni sezione corrisponde a un pannello dell'interfaccia.
 
 ## 1. Primo avvio
 
-| Sistema | Avvio |
-|---|---|
-| Windows | `python main.py` oppure `dist\FumettoStudio\FumettoStudio.exe` |
-| macOS | `python main.py` oppure `dist/FumettoStudio.app` |
-| Linux | `python main.py` oppure `dist/FumettoStudio/FumettoStudio` |
-
-All'avvio l'app cerca i font in `assets/fonts` e carica anche i font aggiunti
-dall'utente. Per installare altri font TTF/OTF usa **Testo → Installa font…**:
-seleziona uno o più file e li troverai subito nelle scelte font. L'installazione
-rimane disponibile anche ai prossimi avvii. Per i font predefiniti mancanti puoi
-eseguire `python tools/download_fonts.py`.
-
 L'interfaccia si apre in italiano. Puoi scegliere **English** o tornare a
 **Italiano** dal menu **Visualizza → Lingua**; la scelta è salvata per gli
 avvii successivi. La lingua dell'interfaccia non cambia il contenuto o i valori
